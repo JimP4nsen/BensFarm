@@ -2,6 +2,7 @@
 #include <godot_cpp/core/class_db.hpp>
 #include <godot_cpp/godot.hpp>
 
+#include "farm_sim.h"
 #include "world_sim.h"
 
 using namespace godot;
@@ -11,6 +12,8 @@ static void initialize_module(ModuleInitializationLevel level) {
         return;
     }
     GDREGISTER_CLASS(WorldSim);
+    GDREGISTER_CLASS(FarmSim);
+    GDREGISTER_CLASS(WinchSim);
 }
 
 static void uninitialize_module(ModuleInitializationLevel level) {}

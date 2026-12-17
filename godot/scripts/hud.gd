@@ -1,17 +1,24 @@
 class_name Hud
 extends Control
-## Health, the rope, the wave, and messages. Drawn in pixels of the font, shown at twice the size.
+## Fighting: health, the rope, the wave, loot, food. Farm: the day, money, what is in hand. Messages. Drawn in pixels of the font, shown at twice the size.
 
 const FONT := preload("res://fonts/text.fnt")
 const FONT_SIZE := 11
 const SCALE := 2.0
 const DARK := Color("1a1418")
+const CAN := preload("res://art/can.png")
 const MESSAGE_STEPS := 100
 
 var sim: WorldSim
 var prompt := ""      ## a line at the bottom, e.g. what the interact button does here
 var rope_button := ""
-var fighting := false ## shows the wave
+var fighting := false ## shows health and the wave instead of the day and the money
+var farm: FarmSim
+var goal := ""
+var shows_can := false ## how much water is left
+var slots: Array = [] ## of [column of items.png, count], bottom left
+var slot := 0         ## the chosen one
+var slot_hint := ""
 
 var _message := ""
 var _message_age := 0
@@ -43,6 +50,61 @@ func _draw() -> void:
 	if sim == null:
 		return
 	var screen := get_viewport_rect().size / SCALE
+	if fighting:
+		_draw_fight(screen)
+	elif farm:
+		_draw_farm(screen)
+	_draw_slots(screen)
+	if _message != "" and _message_age < MESSAGE_STEPS:
+		var alpha := clampf((MESSAGE_STEPS - _message_age) / 25.0, 0.0, 1.0)
+		draw_set_transform(Vector2(screen.x / 2.0 - _width(_message), screen.y * 0.3), 0.0, Vector2(2, 2))
+		_text(Vector2.ZERO, _message, Color(1.0, 0.95, 0.75, alpha))
+		draw_set_transform(Vector2.ZERO)
+	if prompt != "":
+		var width := _width(prompt)
+		draw_rect(Rect2(roundf((screen.x - width) / 2.0) - 6, screen.y - 48, width + 12, 17), Color(DARK, 0.75))
+		_text(Vector2(roundf((screen.x - width) / 2.0), screen.y - 35), prompt)
+
+
+func _draw_farm(screen: Vector2) -> void:
+	var minute := farm.get_minute() / 10 * 10
+	var time := "Day %d   %d:%02d" % [farm.get_day(), minute / 60, minute % 60]
+	draw_rect(Rect2(8, 8, maxf(_width(time), 60) + 12, 32), Color(DARK, 0.75))
+	_text(Vector2(14, 20), time)
+	_icon(Items.COIN, Vector2(13, 25), 12)
+	_text(Vector2(29, 35), str(farm.get_money()), Color("ffe9a0"))
+	if shows_can:
+		var full := farm.get_water() / float(farm.get_can_size())
+		draw_rect(Rect2(8, 43, maxf(_width(time), 60) + 12, 18), Color(DARK, 0.75))
+		draw_texture_rect(CAN, Rect2(11, 44, 20, 15), false)
+		draw_rect(Rect2(35, 49, 42, 6), DARK)
+		draw_rect(Rect2(36, 50, 40 * full, 4), Color("5aaed8"))
+		draw_rect(Rect2(36, 50, 40 * full, 1), Color("a9e2f2"))
+		if full == 0.0:
+			draw_rect(Rect2(35, 49, 42, 6), Color("ff6a5a"), false, 1.0)
+	if goal != "":
+		draw_rect(Rect2(screen.x - 20 - _width(goal), 8, _width(goal) + 12, 17), Color(DARK, 0.75))
+		_text(Vector2(screen.x - 14 - _width(goal), 20), goal)
+
+
+func _draw_slots(screen: Vector2) -> void:
+	for i in slots.size():
+		var at := Vector2(8 + i * 23, screen.y - 29)
+		draw_rect(Rect2(at, Vector2(21, 21)), Color(DARK, 0.8))
+		draw_rect(Rect2(at, Vector2(21, 21)), Color("ffe9a0") if i == slot else Color(1, 1, 1, 0.2), false, 1.0)
+		_icon(slots[i][0], at + Vector2(2, 1), 16, 1.0 if slots[i][1] else 0.35)
+		var count := str(slots[i][1])
+		_text(at + Vector2(20 - _width(count), 20), count)
+	if slots and slot_hint != "":
+		draw_rect(Rect2(8 + slots.size() * 23, screen.y - 25, _width(slot_hint) + 8, 17), Color(DARK, 0.75))
+		_text(Vector2(12 + slots.size() * 23, screen.y - 14), slot_hint, Color(1, 1, 1, 0.7))
+
+
+func _icon(column: int, at: Vector2, side: float, alpha := 1.0) -> void:
+	draw_texture_rect_region(Items.ICONS, Rect2(at, Vector2(side, side)), Items.region(column), Color(1, 1, 1, alpha))
+
+
+func _draw_fight(screen: Vector2) -> void:
 	draw_rect(Rect2(8, 8, 104, 10), DARK)
 	draw_rect(Rect2(10, 10, 100 * _shown_health, 6), Color("f0c860"))
 	draw_rect(Rect2(10, 10, 100 * _health(), 6), Color("c8382c"))
@@ -53,18 +115,23 @@ func _draw() -> void:
 	draw_rect(Rect2(9, 22, 42 * ready, 3), Color("d23c34") if ready >= 1.0 else Color("7c4a48"))
 	_text(Vector2(56, 28), "Rope  " + rope_button, Color.WHITE if ready >= 1.0 else Color(1, 1, 1, 0.5))
 
-	if fighting and sim.get_wave() > 0:
-		var text := "Wave %d   %d left" % [sim.get_wave(), sim.get_enemies_left()]
-		_text(Vector2(screen.x - 8 - _width(text), 18), text)
-	if _message != "" and _message_age < MESSAGE_STEPS:
-		var alpha := clampf((MESSAGE_STEPS - _message_age) / 25.0, 0.0, 1.0)
-		draw_set_transform(Vector2(screen.x / 2.0 - _width(_message), screen.y * 0.3), 0.0, Vector2(2, 2))
-		_text(Vector2.ZERO, _message, Color(1.0, 0.95, 0.75, alpha))
-		draw_set_transform(Vector2.ZERO)
-	if prompt != "":
-		var width := _width(prompt)
-		draw_rect(Rect2(roundf((screen.x - width) / 2.0) - 6, screen.y - 30, width + 12, 17), Color(DARK, 0.75))
-		_text(Vector2(roundf((screen.x - width) / 2.0), screen.y - 17), prompt)
+	if sim.is_spiced():
+		_icon(FarmSim.PEPPER, Vector2(115, 5), 14)
+	var in_cellar := sim.get_room() > 0
+	var text := "Level %d   Room %d of %d" % [sim.get_depth() + 1, sim.get_room(), sim.get_room_count()] if in_cellar else ""
+	if sim.get_wave() > 0 and not sim.is_room_clear():
+		var wave := "Wave %d of %d" % [sim.get_wave(), sim.get_room_waves()] if in_cellar else "Wave %d" % sim.get_wave()
+		text += "%s%s   %d left" % ["   " if in_cellar else "", wave, sim.get_enemies_left()]
+	_text(Vector2(screen.x - 8 - _width(text), 18), text)
+	if in_cellar:
+		var x := screen.x - 8
+		for kind in Items.LOOT.size():
+			var count := str(sim.get_loot(kind))
+			x -= _width(count)
+			_text(Vector2(x, 35), count, Color("ffe9a0"))
+			x -= 16
+			_icon(Items.LOOT[kind], Vector2(x, 24), 14)
+			x -= 8
 
 
 func _width(text: String) -> float:

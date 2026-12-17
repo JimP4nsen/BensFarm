@@ -1,18 +1,54 @@
-"""Generate terrain, fences, lily pads, and launcher art into godot/art/ with Pillow.
+"""Generate terrain, fences, lily pads, and launcher art with Pillow.
 
-    python tools/art/make_art.py [name ...]   (no name generates everything)
+    python tools/art/make_art.py [--output-dir DIR] [name ...]
 """
+import argparse
 import random
-import sys
+from io import BytesIO
 from pathlib import Path
 
 from PIL import Image, ImageDraw
 
 ART = Path(__file__).resolve().parents[2] / "godot" / "art"
+PREVIEWS = ART.parents[1] / "build" / "art-preview"
 T = 16
 GRASS = "#86a046"
 WOOD = "#906039"
 WOOD_DARK = "#513a2a"
+
+
+def generate_missing(pictures):
+    parser = argparse.ArgumentParser(description="Generate preview PNGs without replacing existing files.")
+    parser.add_argument("--output-dir", type=Path, default=PREVIEWS, help="PNG destination (default: build/art-preview)")
+    parser.add_argument("names", nargs="*", help="sprite names without .png (default: all)")
+    args = parser.parse_args()
+    unknown = set(args.names) - {picture.__name__ for picture in pictures}
+    if unknown:
+        parser.error("unknown: " + ", ".join(sorted(unknown)))
+
+    output_dir = args.output_dir.resolve()
+    project_dir = ART.parent.resolve()
+    if output_dir == project_dir or project_dir in output_dir.parents:
+        parser.error("preview output must be outside the Godot project")
+
+    output_dir.mkdir(parents=True, exist_ok=True)
+    for picture in pictures:
+        name = picture.__name__
+        if args.names and name not in args.names:
+            continue
+        path = output_dir / f"{name}.png"
+        if path.exists():
+            print(f"kept {path.name}")
+            continue
+        png = BytesIO()
+        picture().save(png, format="PNG")
+        try:
+            with path.open("xb") as file:
+                file.write(png.getbuffer())
+        except FileExistsError:
+            print(f"kept {path.name}")
+        else:
+            print(f"created {path.name}")
 
 
 def canvas(width, height):
@@ -196,12 +232,4 @@ PICTURES = [
 ]
 
 if __name__ == "__main__":
-    names = sys.argv[1:]
-    unknown = set(names) - {p.__name__ for p in PICTURES}
-    if unknown:
-        sys.exit("unknown: " + ", ".join(sorted(unknown)))
-    ART.mkdir(parents=True, exist_ok=True)
-    for picture in PICTURES:
-        if not names or picture.__name__ in names:
-            picture().save(ART / (picture.__name__ + ".png"))
-            print(picture.__name__)
+    generate_missing(PICTURES)

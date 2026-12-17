@@ -1,0 +1,210 @@
+#pragma once
+
+#include <array>
+#include <cstdint>
+#include <optional>
+#include <set>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include "tile_map.h"
+#include "world.h"
+
+namespace bf {
+
+// Everything that lasts from one day to the next: the day, money, things, the field, what is
+// repaired. The fight and the walking are in World; a run through the cellar takes a Setup along
+// and gives it back at the end.
+
+enum class Crop : std::uint8_t { Carrot = 0, Cabbage, Pepper };
+inline constexpr int kCropCount = 3;
+
+enum class Item : std::uint8_t { CarrotSeed = 0, CabbageSeed, PepperSeed, Compost, Carrot, Cabbage, Pepper, Ore };
+inline constexpr int kItemCount = 8;
+
+struct CropSpec {
+    int days; // watered days until it is ripe
+    Item seed, fruit;
+};
+inline constexpr std::array<CropSpec, kCropCount> kCrops{{
+    {2, Item::CarrotSeed, Item::Carrot},   // heals in the cellar
+    {3, Item::CabbageSeed, Item::Cabbage}, // only good for money
+    {4, Item::PepperSeed, Item::Pepper},   // makes strong in the cellar
+}};
+constexpr const CropSpec &spec(Crop crop) { return kCrops[static_cast<std::size_t>(crop)]; }
+
+struct ItemSpec {
+    const char *key; // in the save
+    int buy;         // 0: not for sale
+    int sell;        // 0: nobody wants it
+};
+inline constexpr std::array<ItemSpec, kItemCount> kItems{{
+    {"carrot_seed", 3, 0},
+    {"cabbage_seed", 8, 0},
+    {"pepper_seed", 12, 0},
+    {"compost", 0, 4},
+    {"carrot", 0, 8},
+    {"cabbage", 0, 20},
+    {"pepper", 0, 28},
+    {"ore", 0, 6},
+}};
+constexpr const ItemSpec &spec(Item item) { return kItems[static_cast<std::size_t>(item)]; }
+std::optional<Item> find_item(std::string_view key);
+
+// The people of Hollowmere. Friendship is counted in points; its level says what they do for Ben:
+// 1 they tell something about themselves, 2 they help him (see where Farm asks for friend_level).
+enum class Person : std::uint8_t { Marta = 0, Iwan, Grete, Lo, Tobias, Aas, Quill, Wick };
+inline constexpr int kPersonCount = 8;
+
+struct PersonSpec {
+    const char *key;
+    Item loves;
+};
+inline constexpr std::array<PersonSpec, kPersonCount> kPeople{{
+    {"marta", Item::Ore},
+    {"iwan", Item::Carrot},
+    {"grete", Item::Pepper},
+    {"lo", Item::Cabbage},
+    {"tobias", Item::Pepper},
+    {"aas", Item::Ore},
+    {"quill", Item::Cabbage},
+    {"wick", Item::Carrot},
+}};
+constexpr const PersonSpec &spec(Person person) { return kPeople[static_cast<std::size_t>(person)]; }
+std::optional<Person> find_person(std::string_view key);
+
+inline constexpr std::array<int, 2> kFriendLevels{5, 12}; // points
+inline constexpr int kPresent = 1; // points
+inline constexpr int kLovedPresent = 3;
+
+// Flags are what the story remembers (core/story.h): small letters, digits and _.
+bool valid_flag(std::string_view name);
+
+// The scythe at the anvil, from level 0 on.
+struct Upgrade {
+    int ore, money;
+};
+inline constexpr std::array<Upgrade, 3> kUpgrades{{{12, 60}, {28, 150}, {44, 300}}};
+inline constexpr int kMaxWeapon = static_cast<int>(kUpgrades.size());
+
+inline constexpr int kStepsPerMinute = 40; // of the game: a day from 6:00 to 24:00 takes 12 minutes
+inline constexpr int kMorning = 6 * 60;    // minutes
+inline constexpr int kEvening = 22 * 60;   // when a run through the cellar ends
+inline constexpr int kMidnight = 24 * 60;
+
+inline constexpr int kStartMoney = 30;
+inline constexpr int kStartSeeds = 8; // carrots
+inline constexpr int kWellPrice = 80;
+inline constexpr int kWellBack = 25;  // saved material for each star after the first
+inline constexpr int kCan = 12;       // plots the watering can is good for
+inline constexpr int kBigCan = 20;    // after Tobias has worked on it
+inline constexpr int kGrant = 10;     // coins every morning for a friend of the mayor
+inline constexpr int kCarry = 3;      // of each food, taken along into the cellar
+
+struct Plot {
+    int x = 0; // tile
+    int y = 0;
+    bool planted = false;
+    Crop crop = Crop::Carrot;
+    int grown = 0; // days
+    bool wet = false;
+
+    bool ripe() const { return planted && grown >= spec(crop).days; }
+    bool operator==(const Plot &) const = default;
+};
+
+enum class Work : std::uint8_t { None, Plant, Water, Feed, Harvest };
+
+class Farm {
+public:
+    static constexpr int kSaveVersion = 3;
+
+    // A new game. The field is the soil on the map with what grows there.
+    void start(const TileMap &map);
+
+    // One step of the clock; true when it is midnight and Ben has to sleep.
+    bool step();
+    void sleep(); // until the next morning
+
+    int water() const { return water_; } // left in the can
+    int can_size() const { return friend_level(Person::Tobias) >= 2 ? kBigCan : kCan; }
+    void fill_can() { water_ = can_size(); }
+    bool thirsty(int x, int y) const; // something grows here that still wants water today
+
+    // What the tool would do here with this item in hand. Without water there is no watering.
+    Work work_at(int x, int y, Item in_hand) const;
+    // Does it. With `only`, nothing else than this: holding the button must not go on to the next job.
+    Work work(int x, int y, Item in_hand, Work only = Work::None);
+
+    int buy_price(Item item, int count) const;  // 0: not for sale. Grete's friends pay less
+    int sell_price(Item item, int count) const; // Lo's friends get more
+    bool buy(Item item, int count);
+    bool sell(Item item, int count);
+    int sell_offer(Item item) const; // how many are sold at once: food for the next run stays
+
+    bool can_repair_well() const { return !well_ && flag("winch_parts") && money_ >= kWellPrice; } // parts: from Marta
+    bool repair_well(int stars); // 1 to 3
+    std::optional<Upgrade> next_upgrade() const; // cheaper for Marta's friends; nothing at the last level
+    bool upgrade_weapon();
+
+    bool flag(const std::string &name) const { return flags_.contains(name); }
+    void set_flag(const std::string &name, bool on);
+    // What the story can ask for: money, day, weapon, well (0 or 1), ripe (plots), an item, level_<person>.
+    // Else nothing.
+    std::optional<int> value(std::string_view name) const;
+
+    int friendship(Person person) const { return friends_[static_cast<std::size_t>(person)]; }
+    int friend_level(Person person) const;
+    void befriend(Person person, int points) { friends_[static_cast<std::size_t>(person)] += points; }
+    // Once a day for each person; seeds and compost are no presents. Returns the points, 0 if it was not possible.
+    int give_present(Person person, Item item);
+    bool can_give(Person person, Item item) const;
+
+    bool can_descend() const { return well_ && !descended_; }
+    int carry() const { return kCarry + (friend_level(Person::Iwan) >= 2); } // of each food; Iwan packs it well
+    Setup begin_run(int depth = 0);             // takes food along; depth: at most depth()
+    // Puts everything back. With a death half of the loot is lost, for friends of Dr. Aas a quarter. Coming
+    // back from the last room opens the next level.
+    void end_run(const Setup &left, bool died);
+    int depth() const { return depth_; } // the deepest level of the cellar that is open
+
+    int day() const { return day_; }
+    int minute() const { return minute_; }
+    int money() const { return money_; }
+    int count(Item item) const { return items_[static_cast<std::size_t>(item)]; }
+    int weapon() const { return weapon_; }
+    bool well() const { return well_; }
+    bool descended() const { return descended_; }
+    const std::vector<Plot> &plots() const { return plots_; }
+
+    std::string save() const;
+    // Returns an empty string, or the problem (then nothing changes). Plots that are no longer
+    // soil on the map are dropped, new ones start empty.
+    std::string load(std::string_view text, const TileMap &map);
+
+    void add(Item item, int count) { items_[static_cast<std::size_t>(item)] += count; }
+    void add_money(int amount) { money_ += amount; }
+
+    bool operator==(const Farm &) const = default;
+
+private:
+    const Plot *find_plot(int x, int y) const;
+    Plot *find_plot(int x, int y);
+
+    int day_ = 1;
+    int minute_ = kMorning;
+    int steps_ = 0; // of this minute
+    int money_ = 0;
+    std::array<int, kItemCount> items_{};
+    int weapon_ = 0;
+    bool well_ = false;
+    int water_ = kCan;
+    int depth_ = 0;
+    bool descended_ = false; // today
+    std::vector<Plot> plots_;
+    std::set<std::string> flags_;
+    std::array<int, kPersonCount> friends_{};
+};
+
+} // namespace bf

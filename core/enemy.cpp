@@ -12,7 +12,8 @@ int World::spawn(EnemyKind kind, int x, int y) {
     e.kind = kind;
     e.x = x;
     e.y = y;
-    e.health = spec(kind).health;
+    e.max_health = spec(kind).health * (100 + kDepthHealth * setup_.depth) / 100;
+    e.health = e.max_health;
     e.pause = spec(kind).pause / 2 + static_cast<int>(rng_.uniform(0, 30));
     enemies_.push_back(e);
     return e.id;
@@ -40,15 +41,37 @@ void World::remove_dead() {
     std::erase_if(enemies_, [](const Enemy &e) { return e.health <= 0; });
 }
 
+namespace {
+
+// Whether the lid of a spud is between it and a blow that pushes it this way. It is down during and
+// after its own attack. A blow strong enough to unbalance it at once goes right through.
+bool blocks(const Enemy &e, int poise, Vec push) {
+    return e.kind == EnemyKind::Spud && (e.state == EnemyState::Chase || e.state == EnemyState::Windup) &&
+           poise < spec(e.kind).poise && cosine(e.dir, push) < 0;
+}
+
+} // namespace
+
 void World::hit_enemy(Enemy &e, int damage, int poise, Vec knock) {
     const EnemySpec &s = spec(e.kind);
+    if (blocks(e, poise, knock)) {
+        damage = 0;
+        knock = {knock.x / 4, knock.y / 4};
+    }
     if (e.state == EnemyState::Stunned) damage *= 2;
     e.health -= damage;
     e.knock = s.heavy ? Vec{knock.x / 4, knock.y / 4} : knock;
-    event(EventType::Hit, e.pos(), damage);
+    if (damage > 0) event(EventType::Hit, e.pos(), damage);
+    else event(EventType::Block, e.pos());
     if (e.health <= 0) {
         event(EventType::Kill, e.pos(), static_cast<int>(e.kind));
         freeze(4);
+        if (setup_.room > 0) {
+            const Drop &loot = kDrops[static_cast<std::size_t>(e.kind)];
+            if (rng_.chance(loot.chance)) {
+                for (int i = 0; i < loot.count; ++i) drop(loot.kind, e.pos() + Vec{px(i * 8), 0});
+            }
+        }
         return;
     }
     e.poise_lost += poise;
@@ -95,6 +118,7 @@ void World::step_enemy(Enemy &e) {
         if (e.timer >= s.windup) {
             set_enemy_state(e, EnemyState::Act);
             if (e.kind == EnemyKind::Onion) shoot(e);
+            if (e.kind == EnemyKind::Puffball) burst(e);
         }
         break;
     case EnemyState::Act:
@@ -121,12 +145,12 @@ void World::chase(Enemy &e, Vec to_player, int distance) {
         const auto attackers = std::count_if(enemies_.begin(), enemies_.end(), [](const Enemy &o) {
             return o.state == EnemyState::Windup || o.state == EnemyState::Act;
         });
-        if (attackers < kMaxAttackers) {
+        if (attackers < kMaxAttackers + setup_.depth) {
             set_enemy_state(e, EnemyState::Windup);
             return;
         }
     }
-    // Where to wait: turnips crowd in, casks keep charging distance, onions stay far away.
+    // Where to wait: most crowd in, casks keep charging distance, onions stay far away.
     int near_by = 30;
     int far_off = 38;
     if (e.kind == EnemyKind::Onion) {
@@ -146,7 +170,8 @@ void World::chase(Enemy &e, Vec to_player, int distance) {
 void World::act(Enemy &e, Vec to_player, int distance) {
     const EnemySpec &s = spec(e.kind);
     const bool free = move_enemy(e, with_length(e.dir, s.act_speed));
-    if (e.kind != EnemyKind::Onion && distance <= px(s.radius + kPlayerRadius)) {
+    const bool touches = e.kind != EnemyKind::Onion && e.kind != EnemyKind::Puffball;
+    if (touches && distance <= px(s.radius + kPlayerRadius)) {
         hurt_player(s.damage, to_player.zero() ? e.dir : to_player);
     }
     if (e.kind == EnemyKind::Cask) {
@@ -186,6 +211,19 @@ void World::separate() {
             if (pushable(a)) move_enemy(a, -push);
             if (pushable(b)) move_enemy(b, push);
         }
+    }
+}
+
+// All at once in the first step, so that a roll at the right moment passes through it.
+void World::burst(const Enemy &e) {
+    event(EventType::Burst, e.pos());
+    const Vec to_player = player_.pos() - e.pos();
+    if (length(to_player) <= px(kBurstReach)) hurt_player(spec(e.kind).damage, to_player.zero() ? e.dir : to_player);
+    for (Enemy &other : enemies_) {
+        if (other.id == e.id || other.health <= 0 || other.state == EnemyState::Emerge) continue;
+        const Vec to = other.pos() - e.pos();
+        if (length(to) > px(kBurstReach)) continue;
+        hit_enemy(other, kBurstDamage, 20, with_length(to.zero() ? e.dir : to, speed(220)));
     }
 }
 
@@ -246,14 +284,23 @@ void World::step_waves() {
         if (!wave_cleared_) {
             wave_cleared_ = true;
             wave_timer_ = 0;
-            player_.health = std::min(kPlayerHealth, player_.health + kWaveHeal);
             event(EventType::WaveClear, player_.pos(), wave_);
+            if (setup_.room == 0) {
+                player_.health = std::min(kPlayerHealth, player_.health + kWaveHeal);
+            } else if (wave_ >= kRoomWaves) {
+                clear_room();
+                return;
+            }
         }
         if (wave_timer_ < kWavePause) return;
         ++wave_;
         wave_cleared_ = false;
         wave_timer_ = 0;
-        const Wave wave = wave_spec(wave_);
+        const Wave wave = setup_.room == 0
+                              ? wave_spec(wave_)
+                              : kRooms[static_cast<std::size_t>(setup_.depth)][static_cast<std::size_t>(setup_.room - 1)][static_cast<std::size_t>(wave_ - 1)];
+        to_spawn_.insert(to_spawn_.end(), static_cast<std::size_t>(wave.spuds), EnemyKind::Spud);
+        to_spawn_.insert(to_spawn_.end(), static_cast<std::size_t>(wave.puffballs), EnemyKind::Puffball);
         to_spawn_.insert(to_spawn_.end(), static_cast<std::size_t>(wave.casks), EnemyKind::Cask);
         to_spawn_.insert(to_spawn_.end(), static_cast<std::size_t>(wave.onions), EnemyKind::Onion);
         to_spawn_.insert(to_spawn_.end(), static_cast<std::size_t>(wave.turnips), EnemyKind::Turnip);

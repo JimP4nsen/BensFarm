@@ -23,12 +23,25 @@ public:
     String load_map(const String &text, int64_t seed);
     String check_replay(const String &text) const; // plays it and compares the end
 
+    // For FarmSim: a map with what Ben brings along.
+    String load(const String &text, int64_t seed, const bf::Setup &setup);
+    const bf::World &world() const { return world_; }
+    // Training with the scythe as it is now.
+    String load_training(const String &text, int64_t seed, int weapon);
+    void stand_below(const String &tile);
+    void come_from(const String &tile); // a road
+
     // Once per physics frame. move and aim are at most 1 long; aim zero: where Ben walks or looks.
     void step(const Vector2 &move, const Vector2 &aim, int buttons);
 
     Vector2i get_map_size() const;       // in tiles
     String get_tile(int x, int y) const; // one character, see core/tile_map.h
     bool near_tile(const String &tile, int pixels) const;
+    int distance_to(const String &tile, int pixels) const; // -1: further away
+    String get_tile_below() const { return String::chr(world_.standing_on()); } // Ben stands on it
+    // Per person who strolls: character of the tile, x, y, facing, 1 if moving.
+    PackedInt32Array get_walkers() const;
+    Vector2i find_tile(const String &tile) const; // the first one, or (-1, -1)
 
     Vector2 get_player_position() const; // the feet
     int get_player_facing() const;
@@ -53,9 +66,21 @@ public:
     PackedFloat32Array get_enemies() const;
     // Per shot: id, x, y, direction x, y, 1 if it was batted back.
     PackedFloat32Array get_shots() const;
+    // Per thing on the floor: id, LOOT_*, x, y, steps it has been there.
+    PackedInt32Array get_pickups() const;
     // What happened in the last step. Per event: EVENT_*, x, y, value.
     PackedInt32Array get_events() const;
     int get_enemy_radius(int kind) const;
+    int get_burst_reach() const { return bf::kBurstReach; }
+
+    int get_room() const { return world_.setup().room; } // 0: no room of the cellar
+    int get_depth() const { return world_.setup().depth; } // level of the cellar, from 0
+    int get_room_count() const { return bf::kRoomCount; }
+    int get_room_waves() const { return bf::kRoomWaves; }
+    bool is_room_clear() const { return world_.room_clear(); }
+    int get_food(int kind) const; // FOOD_*
+    int get_loot(int kind) const; // LOOT_*
+    bool is_spiced() const { return world_.setup().spiced; }
 
     int get_wave() const { return world_.wave(); }
     int get_enemies_left() const { return world_.enemies_left(); }

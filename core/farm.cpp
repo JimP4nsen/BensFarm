@@ -1,0 +1,398 @@
+// The farm. The save is text, one item per line, the first word says what it is:
+//   bensfarm 3                 version
+//   day 3
+//   money 45
+//   weapon 1
+//   well 1
+//   water 7                    left in the can
+//   depth 1                    open levels of the cellar after the first
+//   item carrot_seed 8
+//   plot 5 14 carrot 1 0       x, y, what grows there (or -), days grown, wet
+//   flag met_marta             what the story remembers
+//   friend marta 7             points
+//   end
+// The game is saved in the morning only, so there is no time in it.
+// Version history:
+//   1: M2
+//   2: M3: flag, friend
+//   3: water, depth
+// When the format changes, raise Farm::kSaveVersion, keep reading the older versions, and keep
+// a save of each version in tests/saves.
+
+#include "farm.h"
+
+#include <algorithm>
+#include <sstream>
+#include <utility>
+
+namespace bf {
+
+namespace {
+
+constexpr int kMaxNumber = 1'000'000'000;
+
+const char *crop_key(Crop crop) { return spec(spec(crop).fruit).key; }
+
+constexpr std::string_view kToday = "today_"; // flags that start with it are forgotten over night
+
+std::string present_flag(Person person) { return std::string(kToday) + "present_" + spec(person).key; }
+
+std::vector<Plot> soil_of(const TileMap &map) {
+    std::vector<Plot> plots;
+    for (int y = 0; y < map.height(); ++y) {
+        for (int x = 0; x < map.width(); ++x) {
+            if (!map.soil(x, y)) continue;
+            Plot plot;
+            plot.x = x;
+            plot.y = y;
+            plots.push_back(plot);
+        }
+    }
+    return plots;
+}
+
+template <typename T, typename Specs>
+std::optional<T> find_key(const Specs &specs, std::string_view key) {
+    const auto it = std::find_if(specs.begin(), specs.end(), [key](const auto &s) { return key == s.key; });
+    if (it == specs.end()) return {};
+    return static_cast<T>(it - specs.begin());
+}
+
+} // namespace
+
+std::optional<Item> find_item(std::string_view key) { return find_key<Item>(kItems, key); }
+std::optional<Person> find_person(std::string_view key) { return find_key<Person>(kPeople, key); }
+
+bool valid_flag(std::string_view name) {
+    return !name.empty() && std::all_of(name.begin(), name.end(), [](char c) {
+        return (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_';
+    });
+}
+
+void Farm::start(const TileMap &map) {
+    *this = Farm{};
+    money_ = kStartMoney;
+    add(Item::CarrotSeed, kStartSeeds);
+    plots_ = soil_of(map);
+    for (Plot &plot : plots_) {
+        const char tile = map.at(plot.x, plot.y);
+        plot.wet = tile == 'm';
+        plot.planted = tile == 'c' || tile == 'l' || tile == 'p';
+        plot.crop = tile == 'l' ? Crop::Cabbage : Crop::Carrot;
+        if (plot.planted) plot.grown = tile == 'p' ? 1 : spec(plot.crop).days;
+    }
+}
+
+bool Farm::step() {
+    if (minute_ < kMidnight && ++steps_ >= kStepsPerMinute) {
+        steps_ = 0;
+        ++minute_;
+    }
+    return minute_ >= kMidnight;
+}
+
+void Farm::sleep() {
+    for (Plot &plot : plots_) {
+        if (plot.planted && plot.wet && !plot.ripe()) ++plot.grown;
+        plot.wet = false;
+    }
+    if (friend_level(Person::Quill) >= 2) money_ += kGrant;
+    if (friend_level(Person::Wick) >= 2) add(Item::Compost, 1); // Wick finds it, better not to ask where
+    ++day_;
+    minute_ = kMorning;
+    steps_ = 0;
+    descended_ = false;
+    std::erase_if(flags_, [](const std::string &flag) { return flag.starts_with(kToday); });
+}
+
+// --- The field -----------------------------------------------------------------
+
+const Plot *Farm::find_plot(int x, int y) const {
+    const auto it = std::find_if(plots_.begin(), plots_.end(), [=](const Plot &p) { return p.x == x && p.y == y; });
+    return it == plots_.end() ? nullptr : &*it;
+}
+
+Plot *Farm::find_plot(int x, int y) {
+    return const_cast<Plot *>(std::as_const(*this).find_plot(x, y));
+}
+
+Work Farm::work_at(int x, int y, Item in_hand) const {
+    const Plot *plot = find_plot(x, y);
+    if (!plot) return Work::None;
+    if (plot->ripe()) return Work::Harvest;
+    if (!plot->planted) {
+        const bool is_seed =
+            std::any_of(kCrops.begin(), kCrops.end(), [=](const CropSpec &c) { return c.seed == in_hand; });
+        return is_seed && count(in_hand) > 0 ? Work::Plant : Work::None;
+    }
+    if (in_hand == Item::Compost && count(Item::Compost) > 0) return Work::Feed;
+    return plot->wet || water_ == 0 ? Work::None : Work::Water;
+}
+
+bool Farm::thirsty(int x, int y) const {
+    const Plot *plot = find_plot(x, y);
+    return plot && plot->planted && !plot->ripe() && !plot->wet;
+}
+
+Work Farm::work(int x, int y, Item in_hand, Work only) {
+    const Work what = work_at(x, y, in_hand);
+    if (what == Work::None || (only != Work::None && what != only)) return Work::None;
+    Plot &plot = *find_plot(x, y);
+    switch (what) {
+    case Work::Plant:
+        plot.planted = true;
+        plot.grown = 0;
+        for (std::size_t i = 0; i < kCrops.size(); ++i) {
+            if (kCrops[i].seed == in_hand) plot.crop = static_cast<Crop>(i);
+        }
+        add(in_hand, -1);
+        break;
+    case Work::Water:
+        plot.wet = true;
+        --water_;
+        break;
+    case Work::Feed: // a day's growth at once
+        ++plot.grown;
+        add(Item::Compost, -1);
+        break;
+    case Work::Harvest:
+        add(spec(plot.crop).fruit, 1);
+        plot.planted = false;
+        plot.grown = 0;
+        break;
+    case Work::None:
+        break;
+    }
+    return what;
+}
+
+// --- Trade and repairs ---------------------------------------------------------
+
+int Farm::buy_price(Item item, int number) const {
+    const int price = spec(item).buy * number;
+    return friend_level(Person::Grete) >= 2 ? (price * 4 + 4) / 5 : price;
+}
+
+int Farm::sell_price(Item item, int number) const {
+    const int price = spec(item).sell * number;
+    return friend_level(Person::Lo) >= 2 ? price * 11 / 10 : price;
+}
+
+bool Farm::buy(Item item, int number) {
+    const int price = buy_price(item, number);
+    if (price <= 0 || money_ < price) return false;
+    money_ -= price;
+    add(item, number);
+    return true;
+}
+
+int Farm::sell_offer(Item item) const {
+    const int have = count(item);
+    if (spec(item).sell == 0) return 0;
+    if (item == Item::Ore || item == Item::Compost) return std::min(have, 1);
+    const bool food = item == Item::Carrot || item == Item::Pepper;
+    return food && have > carry() ? have - carry() : have;
+}
+
+bool Farm::sell(Item item, int number) {
+    if (number <= 0 || spec(item).sell == 0 || count(item) < number) return false;
+    add(item, -number);
+    money_ += sell_price(item, number);
+    return true;
+}
+
+bool Farm::repair_well(int stars) {
+    if (!can_repair_well()) return false;
+    money_ -= kWellPrice - (std::clamp(stars, 1, 3) - 1) * kWellBack;
+    well_ = true;
+    return true;
+}
+
+std::optional<Upgrade> Farm::next_upgrade() const {
+    if (weapon_ >= kMaxWeapon) return {};
+    Upgrade price = kUpgrades[static_cast<std::size_t>(weapon_)];
+    if (friend_level(Person::Marta) >= 2) price.money = price.money * 3 / 4;
+    return price;
+}
+
+bool Farm::upgrade_weapon() {
+    const std::optional<Upgrade> price = next_upgrade();
+    if (!price || count(Item::Ore) < price->ore || money_ < price->money) return false;
+    add(Item::Ore, -price->ore);
+    money_ -= price->money;
+    ++weapon_;
+    return true;
+}
+
+// --- Story and people ----------------------------------------------------------
+
+void Farm::set_flag(const std::string &name, bool on) {
+    if (on) {
+        flags_.insert(name);
+    } else {
+        flags_.erase(name);
+    }
+}
+
+std::optional<int> Farm::value(std::string_view name) const {
+    if (name == "money") return money_;
+    if (name == "day") return day_;
+    if (name == "weapon") return weapon_;
+    if (name == "well") return well_;
+    if (name == "ripe") return static_cast<int>(std::count_if(plots_.begin(), plots_.end(), [](const Plot &p) { return p.ripe(); }));
+    if (const auto item = find_item(name)) return count(*item);
+    constexpr std::string_view kLevel = "level_";
+    if (name.starts_with(kLevel)) {
+        if (const auto person = find_person(name.substr(kLevel.size()))) return friend_level(*person);
+    }
+    return {};
+}
+
+int Farm::friend_level(Person person) const {
+    return static_cast<int>(std::count_if(kFriendLevels.begin(), kFriendLevels.end(),
+                                          [points = friendship(person)](int needed) { return points >= needed; }));
+}
+
+bool Farm::can_give(Person person, Item item) const {
+    return count(item) > 0 && item >= Item::Carrot && !flag(present_flag(person));
+}
+
+int Farm::give_present(Person person, Item item) {
+    if (!can_give(person, item)) return 0;
+    const int points = spec(person).loves == item ? kLovedPresent : kPresent;
+    add(item, -1);
+    befriend(person, points);
+    set_flag(present_flag(person), true);
+    return points;
+}
+
+// --- The cellar ----------------------------------------------------------------
+
+Setup Farm::begin_run(int depth) {
+    Setup setup;
+    setup.depth = std::clamp(depth, 0, depth_);
+    setup.room = 1;
+    setup.weapon = weapon_;
+    setup.food = {std::min(carry(), count(Item::Carrot)), std::min(carry(), count(Item::Pepper))};
+    add(Item::Carrot, -setup.food[0]);
+    add(Item::Pepper, -setup.food[1]);
+    descended_ = true;
+    return setup;
+}
+
+void Farm::end_run(const Setup &left, bool died) {
+    add(Item::Carrot, left.food[0]);
+    add(Item::Pepper, left.food[1]);
+    const bool patched_up = friend_level(Person::Aas) >= 2;
+    const auto kept = [=](int number) { return !died ? number : patched_up ? (number * 3 + 3) / 4 : (number + 1) / 2; };
+    add(Item::Ore, kept(left.loot[static_cast<std::size_t>(Loot::Ore)]));
+    add(Item::Compost, kept(left.loot[static_cast<std::size_t>(Loot::Compost)]));
+    if (!died && left.room == kRoomCount && left.depth == depth_) depth_ = std::min(depth_ + 1, kDepthCount - 1);
+    minute_ = std::max(minute_, kEvening);
+    steps_ = 0;
+}
+
+// --- Saving --------------------------------------------------------------------
+
+std::string Farm::save() const {
+    std::ostringstream out;
+    out << "bensfarm " << kSaveVersion << "\nday " << day_ << "\nmoney " << money_ << "\nweapon " << weapon_
+        << "\nwell " << well_ << "\nwater " << water_ << "\ndepth " << depth_ << '\n';
+    for (std::size_t i = 0; i < kItems.size(); ++i) out << "item " << kItems[i].key << ' ' << items_[i] << '\n';
+    for (const Plot &p : plots_) {
+        if (!p.planted && !p.wet) continue;
+        out << "plot " << p.x << ' ' << p.y << ' ' << (p.planted ? crop_key(p.crop) : "-") << ' ' << p.grown << ' '
+            << p.wet << '\n';
+    }
+    for (const std::string &flag : flags_) out << "flag " << flag << '\n';
+    for (std::size_t i = 0; i < kPeople.size(); ++i) {
+        if (friends_[i]) out << "friend " << kPeople[i].key << ' ' << friends_[i] << '\n';
+    }
+    out << "end\n"; // so a file that was cut off is noticed
+    return out.str();
+}
+
+std::string Farm::load(std::string_view text, const TileMap &map) {
+    Farm farm;
+    farm.plots_ = soil_of(map);
+    std::istringstream lines{std::string(text)};
+    int number = 0;
+    int version = 0;
+    bool complete = false;
+    for (std::string line; !complete && std::getline(lines, line);) {
+        ++number;
+        const std::string problem = "line " + std::to_string(number) + ": ";
+        std::istringstream words(line);
+        std::string first;
+        words >> first;
+        const auto read = [&words](int &value, int low, int high) {
+            if (words >> value && (value < low || value > high)) words.setstate(std::ios::failbit);
+        };
+        if (number == 1) {
+            if (first != "bensfarm" || !(words >> version) || version < 1) return "not a save of this game";
+            if (version > kSaveVersion) return "saved by a newer version of the game";
+        } else if (first == "day") {
+            read(farm.day_, 1, kMaxNumber);
+        } else if (first == "money") {
+            read(farm.money_, 0, kMaxNumber);
+        } else if (first == "weapon") {
+            read(farm.weapon_, 0, kMaxWeapon);
+        } else if (first == "well") {
+            words >> farm.well_;
+        } else if (first == "water") {
+            read(farm.water_, 0, kBigCan);
+        } else if (first == "depth") {
+            read(farm.depth_, 0, kDepthCount - 1);
+        } else if (first == "item") {
+            std::string key;
+            words >> key;
+            const auto item = find_item(key);
+            if (!item) return problem + "unknown item " + key;
+            read(farm.items_[static_cast<std::size_t>(*item)], 0, kMaxNumber);
+        } else if (first == "plot") {
+            Plot plot;
+            std::string key;
+            words >> plot.x >> plot.y >> key;
+            read(plot.grown, 0, 1000);
+            words >> plot.wet;
+            plot.planted = key != "-";
+            bool known = !plot.planted;
+            for (int i = 0; i < kCropCount; ++i) {
+                if (key != crop_key(static_cast<Crop>(i))) continue;
+                plot.crop = static_cast<Crop>(i);
+                known = true;
+            }
+            if (!known) return problem + "unknown crop " + key;
+            if (Plot *place = farm.find_plot(plot.x, plot.y)) *place = plot;
+        } else if (first == "flag") {
+            std::string name;
+            words >> name;
+            if (!valid_flag(name)) return problem + "bad flag";
+            farm.set_flag(name, true);
+        } else if (first == "friend") {
+            std::string key;
+            words >> key;
+            const auto person = find_person(key);
+            if (!person) return problem + "unknown person " + key;
+            read(farm.friends_[static_cast<std::size_t>(*person)], 0, kMaxNumber);
+        } else if (first == "end") {
+            complete = true;
+        } else {
+            return problem + "not understood";
+        }
+        if (!words) return problem + "bad value";
+    }
+    if (!complete) return "the save is incomplete";
+    if (version < 2) { // from before the story: Ben has arrived long ago, and what led to the well is over
+        farm.set_flag("arrived", true);
+        if (farm.well_) {
+            for (const char *done : {"footprints", "met_lunch", "asked_down", "winch_parts", "well_done"}) {
+                farm.set_flag(done, true);
+            }
+        }
+    }
+    *this = std::move(farm);
+    return {};
+}
+
+} // namespace bf

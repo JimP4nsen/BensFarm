@@ -12,7 +12,8 @@ const HURT := 4
 const DETAIL_SCALE := 0.5
 const FLASH := preload("res://shaders/flash.gdshader")
 ## By WorldSim.ENEMY_* kind.
-const SHEETS := [preload("res://art/turnip.png"), preload("res://art/cask.png"), preload("res://art/onion.png")]
+const SHEETS := [preload("res://art/turnip.png"), preload("res://art/cask.png"), preload("res://art/onion.png"),
+	preload("res://art/puffball.png"), preload("res://art/spud.png")]
 const WHEEL_RADIUS := 23.0  # of the rolling cask, in pixels of its sheet
 
 var health := 1.0
@@ -58,6 +59,8 @@ func show_state(at: Vector2, state: int, direction: Vector2, health_now: float, 
 			frame = WINDUP
 			position.x += 1 if _steps % 4 < 2 else 0
 			glow = 0.35 * progress
+			if _kind == WorldSim.ENEMY_PUFFBALL:
+				scale *= 1.0 + 0.3 * progress
 		WorldSim.ENEMY_ACT:
 			frame = ATTACK
 			if _kind == WorldSim.ENEMY_TURNIP:
@@ -71,6 +74,9 @@ func show_state(at: Vector2, state: int, direction: Vector2, health_now: float, 
 		WorldSim.ENEMY_STAGGER, WorldSim.ENEMY_STUNNED, WorldSim.ENEMY_HOOKED:
 			frame = HURT
 			rotation = 0.12 * sin(_steps * 0.5)
+		WorldSim.ENEMY_RECOVER:
+			# Deflated, or with the lid down: the moment to hit back.
+			frame = HURT if _kind in [WorldSim.ENEMY_PUFFBALL, WorldSim.ENEMY_SPUD] else STAND
 		_:
 			frame = STAND
 	_material.set_shader_parameter("colour", Color.WHITE if _flash > 0 else Color("ff5a2a"))

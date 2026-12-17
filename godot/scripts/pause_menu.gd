@@ -1,6 +1,6 @@
 class_name PauseMenu
 extends Control
-## The pause menu. The owner gives it the lines; the game stands still while it is open.
+## The pause menu, also used for trading. The owner gives it the lines; the game stands still while it is open.
 
 signal closed
 
@@ -9,6 +9,8 @@ const FONT_SIZE := 11
 const SCALE := 2.0
 
 var _list := VBoxContainer.new()
+var _title := Label.new()
+var _title_text: Variant = ""
 var _items: Array = []
 
 
@@ -30,22 +32,38 @@ func _ready() -> void:
 	_list.scale = Vector2.ONE * SCALE
 	_list.add_theme_constant_override("separation", 3)
 	add_child(_list)
+	_title.theme = look
+	_title.scale = Vector2.ONE * SCALE
+	_title.add_theme_color_override("font_color", Color("ffe9a0"))
+	_title.add_theme_color_override("font_shadow_color", Color.BLACK)
+	_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	add_child(_title)
 
 
-## items: Arrays of [text or a Callable that returns it, Callable to run, closes the menu].
-func open(items: Array) -> void:
+## items: Arrays of [text or a Callable that returns it, Callable to run, closes the menu] and, if
+## wanted, [..., Callable that returns whether it can be chosen, column of items.png].
+func open(items: Array, title: Variant = "", width := 190) -> void:
 	_items = items
+	_title_text = title
 	for old in _list.get_children():
 		_list.remove_child(old)
 		old.queue_free()
 	for item in items:
 		var button := Button.new()
-		button.custom_minimum_size = Vector2(190, 19)
+		button.custom_minimum_size = Vector2(width, 19)
+		if item.size() > 4:
+			button.icon = Items.icon(item[4])
+			button.expand_icon = true
+			button.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		button.pressed.connect(_press.bind(item))
 		_list.add_child(button)
 	_label()
 	_list.reset_size()
-	_list.position = ((size - _list.get_combined_minimum_size() * SCALE) / 2.0).round()
+	var room := _list.get_combined_minimum_size() * SCALE
+	_title.reset_size()
+	var above := _title.get_combined_minimum_size() * SCALE if _title.text else Vector2.ZERO
+	_list.position = ((size - room + Vector2(0, above.y)) / 2.0).round()
+	_title.position = Vector2(roundf((size.x - above.x) / 2.0), _list.position.y - above.y - 8)
 	show()
 	get_tree().paused = true
 	(_list.get_child(0) as Button).grab_focus()
@@ -69,7 +87,11 @@ func _press(item: Array) -> void:
 func _label() -> void:
 	for i in _items.size():
 		var text: Variant = _items[i][0]
-		(_list.get_child(i) as Button).text = text.call() if text is Callable else text
+		var button: Button = _list.get_child(i)
+		button.text = text.call() if text is Callable else text
+		if _items[i].size() > 3:
+			button.disabled = not _items[i][3].call()
+	_title.text = _title_text.call() if _title_text is Callable else _title_text
 
 
 func _unhandled_input(event: InputEvent) -> void:

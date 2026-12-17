@@ -1,0 +1,131 @@
+#pragma once
+
+#include <godot_cpp/classes/ref_counted.hpp>
+#include <godot_cpp/classes/ref.hpp>
+#include <godot_cpp/variant/array.hpp>
+#include <godot_cpp/variant/packed_int32_array.hpp>
+#include <godot_cpp/variant/packed_string_array.hpp>
+#include <godot_cpp/variant/string.hpp>
+#include <godot_cpp/variant/vector2i.hpp>
+
+#include "convert.h"
+#include "farm.h"
+#include "story.h"
+#include "winch.h"
+#include "world_sim.h"
+
+namespace godot {
+
+// Godot-facing wrapper around core/farm.h: the day, the field, money, things, repairs, and
+// around core/story.h: conversations, goals, friendship.
+class FarmSim : public RefCounted {
+    GDCLASS(FarmSim, RefCounted)
+
+public:
+    // Both take the farm map as text. They return an empty string, or what is wrong.
+    String start(const String &map);
+    String load_save(const String &text, const String &map);
+    String get_save() const;
+
+    bool step() { return farm_.step(); } // true: midnight
+    void sleep() { farm_.sleep(); }
+
+    int work_at(int x, int y, int item) const; // WORK_*
+    int work(int x, int y, int item, int only);
+
+    bool buy(int item, int count);
+    bool sell(int item, int count);
+    int get_sell_offer(int item) const;
+    int get_buy_price(int item, int count) const;
+    int get_sell_price(int item, int count) const;
+
+    int get_well_price() const { return bf::kWellPrice; }
+    bool can_repair_well() const { return farm_.can_repair_well(); }
+    bool repair_well(int stars) { return farm_.repair_well(stars); }
+    bool upgrade_weapon() { return farm_.upgrade_weapon(); }
+    Vector2i get_upgrade_price() const; // ore, money; zero at the last level
+
+    PackedStringArray load_story(const String &text); // returns what is wrong with it
+    // Starts a conversation; false if there is nothing to say now.
+    bool talk(const String &node) { return talk_.start(story_, farm_, to_std(node)); }
+    bool is_talking() const { return talk_.active(); }
+    String get_speaker() const { return to_godot(talk_.speaker()); }
+    String get_line() const { return to_godot(talk_.text()); }
+    PackedStringArray get_choices() const { return to_array(talk_.choices()); }
+    void talk_on() { talk_.next(story_, farm_); }
+    void choose(int index) { talk_.choose(story_, farm_, index); }
+    PackedStringArray take_talk_events() { return to_array(talk_.take_events()); }
+    PackedStringArray take_talk_sounds() { return to_array(talk_.take_sounds()); }
+
+    bool has_flag(const String &name) const { return farm_.flag(to_std(name)); }
+    PackedStringArray get_goals() const { return to_array(story_.goals(farm_)); }
+    // People by their key in the story, e.g. "marta".
+    bool has_news(const String &person) const { return story_.has_news(to_std(person), farm_); }
+    int get_news(const String &person) const { return static_cast<int>(story_.news(to_std(person), farm_)); } // NEWS_*
+    // What open errands will take of an item (-1: money): [number, why], number 0 if nothing.
+    Array get_need(int item) const;
+    int get_friend_level(const String &person) const;
+    int get_loved_present(const String &person) const; // an item
+    bool can_give(const String &person, int item) const;
+    int give_present(const String &person, int item); // returns the points
+
+    // Loads the first room (or the next one after it) into the world with what Ben has on him.
+    String begin_run(const Ref<WorldSim> &world, const String &map, int64_t seed, int depth);
+    String next_room(const Ref<WorldSim> &world, const String &map, int64_t seed) const;
+    void end_run(const Ref<WorldSim> &world, bool died);
+
+    int get_depth() const { return farm_.depth(); }
+    int get_water() const { return farm_.water(); }
+    int get_can_size() const { return farm_.can_size(); }
+    void fill_can() { farm_.fill_can(); }
+    bool is_thirsty(int x, int y) const { return farm_.thirsty(x, y); }
+
+    int get_day() const { return farm_.day(); }
+    int get_minute() const { return farm_.minute(); }
+    int get_money() const { return farm_.money(); }
+    int get_count(int item) const;
+    int get_weapon() const { return farm_.weapon(); }
+    bool has_well() const { return farm_.well(); }
+    bool can_descend() const { return farm_.can_descend(); }
+
+    // Per plot: x, y, crop (-1: none), stage (0 seeds to 3 ripe), 1 if wet.
+    PackedInt32Array get_plots() const;
+
+    void cheat(); // debug: money, ore and one of everything
+
+protected:
+    static void _bind_methods();
+
+private:
+    static PackedStringArray to_array(const std::vector<std::string> &texts);
+
+    bf::Farm farm_;
+    bf::Story story_;
+    bf::Talk talk_;
+};
+
+// The mini-game of the well, see core/winch.h.
+class WinchSim : public RefCounted {
+    GDCLASS(WinchSim, RefCounted)
+
+public:
+    void start(int64_t seed) { winch_ = bf::Winch(static_cast<std::uint64_t>(seed)); }
+    void step(float steer, bool cranking); // steer: -1 to 1
+
+    float get_height() const { return static_cast<float>(winch_.height()) / bf::kWinchTop; }  // 0 to 1
+    float get_swing() const { return static_cast<float>(winch_.swing()) / bf::kWinchLimit; } // -1 to 1
+    float get_straight() const { return static_cast<float>(bf::kWinchStraight) / bf::kWinchLimit; }
+    float get_wide() const { return static_cast<float>(bf::kWinchWide) / bf::kWinchLimit; }
+    int get_slips() const { return winch_.slips(); }
+    int get_stars() const { return winch_.stars(); }
+    bool is_slipping() const { return winch_.slipping(); }
+    bool is_done() const { return winch_.done(); }
+
+protected:
+    static void _bind_methods();
+
+private:
+    bf::Winch winch_;
+};
+
+} // namespace godot

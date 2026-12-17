@@ -7,9 +7,11 @@ const WALK_FPS := 8.0
 const BODY := preload("res://art/player.png")
 const EMPTY_HANDS := preload("res://art/ben_walk.png")
 const FIGHT := preload("res://art/ben_fight.png")
+const POUR := preload("res://art/ben_pour.png")
 const WALK_FRAMES := Vector2i(4, 4)
 const FIGHT_FRAMES := Vector2i(18, 4)
-const FIGHT_SIZE := Vector2(96, 96)
+const POUR_FRAMES := Vector2i(3, 4)
+const POSE_SIZE := Vector2(96, 96)
 const DETAIL_SCALE := 0.5
 
 ## Columns of ben_fight.png. A swing has three: pull back, strike, follow through.
@@ -21,6 +23,16 @@ const POSE_HURT := 14
 const POSE_THROW := 15
 const POSE_FLY := 16
 const POSE_DOWN := 17
+const POUR_STEPS := 24
+const POUR_LIFT_STEPS := 5
+const POUR_LOWER_STEPS := 7
+## Spout in pixels of the frame, per facing, for the two pouring poses.
+const POUR_SPOUTS := [
+	[Vector2(63, 74), Vector2(63, 81)],
+	[Vector2(22, 68), Vector2(24, 78)],
+	[Vector2(21, 69), Vector2(21, 78)],
+	[Vector2(73, 67), Vector2(73, 77)],
+]
 const FALL_STEPS := 12  # from the last hit until he lies on the ground
 
 ## Where the scythe is held, in pixels of the frame: per facing, columns 1 to 10.
@@ -45,6 +57,9 @@ var _steps := 0
 var _in_cellar: bool
 var _body := Sprite2D.new()
 var _scythe := Sprite2D.new()
+var _water := Node2D.new()
+var _pouring := 0  # steps left
+var _pour_facing := 0
 
 
 func _init(in_cellar := false) -> void:
@@ -58,6 +73,13 @@ func _init(in_cellar := false) -> void:
 	_scythe.scale = Vector2.ONE * DETAIL_SCALE
 	_scythe.hide()
 	add_child(_scythe)
+	_water.draw.connect(_draw_water)
+	add_child(_water)
+
+
+## Ben waters the plot in front of him. Again and again it goes on without a break.
+func pour() -> void:
+	_pouring = POUR_STEPS - POUR_LIFT_STEPS if _pouring > 0 else POUR_STEPS
 
 
 ## Called once per physics step.
@@ -68,7 +90,12 @@ func show_state(sim: WorldSim) -> void:
 	var facing := sim.get_player_facing()
 	_walked = _walked + WALK_FPS / Engine.physics_ticks_per_second if sim.is_player_moving() else 0.0
 	var pose := _pose(sim, state)
-	if pose < 0:
+	_pouring = maxi(0, _pouring - 1) if pose < 0 else 0
+	_pour_facing = facing
+	_water.queue_redraw()
+	if _pouring > 0:
+		_show_frame(POUR, POUR_FRAMES, Vector2i(_pour_frame(), facing))
+	elif pose < 0:
 		_show_frame(EMPTY_HANDS if _in_cellar else BODY, WALK_FRAMES, Vector2i(int(_walked) % WALK_FRAMES.x, facing))
 	else:
 		_show_frame(FIGHT, FIGHT_FRAMES, Vector2i(pose, facing))
@@ -77,6 +104,25 @@ func show_state(sim: WorldSim) -> void:
 	var blinks := sim.is_player_safe() and state != WorldSim.STATE_DEAD and state != WorldSim.STATE_FLY
 	modulate.a = 0.45 if blinks and _steps % 8 < 4 else 1.0
 	_show_scythe(sim, state, facing, pose)
+
+
+func _pour_frame() -> int:
+	if _pouring >= POUR_STEPS - POUR_LIFT_STEPS:
+		return 0
+	return 2 if _pouring <= POUR_LOWER_STEPS else 1
+
+
+## Drops on their way from the spout to the ground.
+func _draw_water() -> void:
+	var frame := _pour_frame()
+	if _pouring == 0 or frame == 0:
+		return
+	var spout := _from_feet(POUR_SPOUTS[_pour_facing][frame - 1])
+	var side := signf(spout.x)
+	for i in 7:
+		var fall := fposmod(_steps * 0.09 + i / 7.0, 1.0)
+		var at := spout + Vector2(side * fall * (3.0 + i % 3 * 2.0), fall * fall * (1.0 - spout.y))
+		_water.draw_rect(Rect2(at.round(), Vector2(1, 2)), Color("a9e2f2") if i % 2 else Color("5aaed8"))
 
 
 func _show_frame(sheet: Texture2D, frames: Vector2i, at: Vector2i) -> void:
@@ -120,9 +166,9 @@ static func _shift(state: int, facing: int) -> float:
 	return THROW_UP_SHIFT if state == WorldSim.STATE_HITCH and facing == WorldSim.FACING_UP else 0.0
 
 
-## From a pixel of a fight frame to a place seen from the feet.
+## From a pixel of a fight or watering frame to a place seen from the feet.
 static func _from_feet(pixel: Vector2) -> Vector2:
-	return (pixel - Vector2(FIGHT_SIZE.x / 2.0, FIGHT_SIZE.y)) * DETAIL_SCALE
+	return (pixel - Vector2(POSE_SIZE.x / 2.0, POSE_SIZE.y)) * DETAIL_SCALE
 
 
 ## Where the rope leaves Ben's hand, on the map.

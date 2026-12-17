@@ -1,6 +1,8 @@
 #include "world.h"
 
 #include <algorithm>
+#include <array>
+#include <cstdlib>
 #include <utility>
 
 namespace bf {
@@ -18,29 +20,89 @@ int tile_of(int sub) {
 }
 
 // Where somebody stands on a tile.
-Vec standing_on(int x, int y) {
+Vec place_on(int x, int y) {
     return {x * kTile + kTile / 2, y * kTile + kTile * 3 / 4};
 }
 
 } // namespace
 
-std::string World::load_map(std::string_view text, std::uint64_t seed) {
+std::string World::load_map(std::string_view text, std::uint64_t seed, const Setup &setup) {
     TileMap map;
     std::string problem = map.load(text);
     if (!problem.empty()) return problem;
     *this = World{};
     map_ = std::move(map);
     rng_ = Rng(seed);
-    const Vec start = standing_on(map_.spawn_x(), map_.spawn_y());
+    setup_ = setup;
+    setup_.room = std::clamp(setup.room, 0, kRoomCount);
+    setup_.depth = std::clamp(setup.depth, 0, kDepthCount - 1);
+    player_.health = std::clamp(setup.health, 1, kPlayerHealth);
+    const Vec start = place_on(map_.spawn_x(), map_.spawn_y());
     player_.x = start.x;
     player_.y = start.y;
     for (int y = 0; y < map_.height(); ++y) {
         for (int x = 0; x < map_.width(); ++x) {
-            if (map_.at(x, y) == 'e') gates_.push_back(standing_on(x, y));
+            const char tile = map_.at(x, y);
+            if (tile == 'e') gates_.push_back(place_on(x, y));
+            if (tile >= '5' && tile <= '9') {
+                Walker walker;
+                walker.tile = tile;
+                walker.target = place_on(x, y);
+                walker.x = walker.target.x;
+                walker.y = walker.target.y;
+                walker.home_x = x;
+                walker.home_y = y;
+                walkers_.push_back(walker);
+            }
         }
     }
     waves_ = !gates_.empty();
     return {};
+}
+
+void World::stand_below(char tile) {
+    if (const Walker *walker = find_walker(tile)) {
+        player_.x = walker->x;
+        player_.y = walker->y;
+        move_player({0, px(12)});
+        return;
+    }
+    for (int y = 0; y + 1 < map_.height(); ++y) {
+        for (int x = 0; x < map_.width(); ++x) {
+            if (map_.at(x, y) != tile || map_.solid(x, y + 1)) continue;
+            const Vec at = place_on(x, y + 1);
+            player_.x = at.x;
+            player_.y = at.y;
+            return;
+        }
+    }
+}
+
+void World::come_from(char tile) {
+    constexpr std::array<std::pair<Vec, Facing>, 4> kSides{{
+        {{-1, 0}, Facing::Left}, {{1, 0}, Facing::Right}, {{0, -1}, Facing::Up}, {{0, 1}, Facing::Down}}};
+    for (int y = 0; y < map_.height(); ++y) {
+        for (int x = 0; x < map_.width(); ++x) {
+            if (map_.at(x, y) != tile) continue;
+            for (const auto &[side, facing] : kSides) {
+                if (map_.solid(x + side.x, y + side.y) || map_.at(x + side.x, y + side.y) == tile) continue;
+                const Vec at = place_on(x + side.x, y + side.y);
+                player_.x = at.x;
+                player_.y = at.y;
+                player_.facing = facing;
+                player_.dir = {side.x * kUnit, side.y * kUnit};
+                return;
+            }
+        }
+    }
+}
+
+char World::standing_on() const { return map_.at(tile_of(player_.x), tile_of(player_.y - 1)); }
+
+Setup World::setup() const {
+    Setup now = setup_;
+    now.health = player_.health;
+    return now;
 }
 
 void World::step(Input input) {
@@ -55,9 +117,12 @@ void World::step(Input input) {
         --freeze_;
         return;
     }
+    eat(pressed);
     step_player(input);
     step_enemies();
     step_shots();
+    step_pickups();
+    step_walkers();
     if (waves_) step_waves();
     attack_buffer_ = std::max(0, attack_buffer_ - 1);
     dodge_buffer_ = std::max(0, dodge_buffer_ - 1);
@@ -109,19 +174,122 @@ bool World::move_enemy(Enemy &enemy, Vec by) const {
     return free_x && free_y;
 }
 
-bool World::near_tile(char tile, int pixels) const {
+// --- People who stroll ----------------------------------------------------------
+
+const Walker *World::find_walker(char tile) const {
+    const auto it = std::find_if(walkers_.begin(), walkers_.end(), [tile](const Walker &w) { return w.tile == tile; });
+    return it == walkers_.end() ? nullptr : &*it;
+}
+
+bool World::path(int x, int y) const {
+    const char tile = map_.at(x, y);
+    return tile == ',' || tile == '@' || (tile >= '5' && tile <= '9');
+}
+
+// A few tiles straight ahead, as far as the path goes.
+void World::choose_way(Walker &walker) {
+    constexpr std::array<std::pair<Vec, Facing>, 4> kWays{{
+        {{-1, 0}, Facing::Left}, {{1, 0}, Facing::Right}, {{0, -1}, Facing::Up}, {{0, 1}, Facing::Down}}};
+    const auto &[way, facing] = kWays[static_cast<std::size_t>(rng_.uniform(0, 3))];
+    int x = tile_of(walker.x);
+    int y = tile_of(walker.y);
+    for (int steps = static_cast<int>(rng_.uniform(1, 6)); steps > 0; --steps) {
+        const int next_x = x + way.x;
+        const int next_y = y + way.y;
+        if (!path(next_x, next_y) || std::abs(next_x - walker.home_x) > kWalkerRange ||
+            std::abs(next_y - walker.home_y) > kWalkerRange) {
+            break;
+        }
+        x = next_x;
+        y = next_y;
+    }
+    walker.target = place_on(x, y);
+    if (walker.target != walker.pos()) walker.facing = facing;
+}
+
+void World::step_walkers() {
+    for (Walker &w : walkers_) {
+        const Vec to_player = player_.pos() - w.pos();
+        w.moving = false;
+        if (length(to_player) < px(kWalkerStops)) {
+            if (std::abs(to_player.x) > px(3)) w.facing = to_player.x < 0 ? Facing::Left : Facing::Right;
+            continue;
+        }
+        if (w.wait > 0) {
+            --w.wait;
+            continue;
+        }
+        const Vec way = w.target - w.pos();
+        if (way.zero()) {
+            w.wait = static_cast<int>(rng_.uniform(40, 260));
+            choose_way(w);
+            continue;
+        }
+        w.moving = true;
+        if (way.x != 0) w.facing = way.x < 0 ? Facing::Left : Facing::Right;
+        w.x += std::clamp(way.x, -kWalkerSpeed, kWalkerSpeed);
+        w.y += std::clamp(way.y, -kWalkerSpeed, kWalkerSpeed);
+    }
+}
+
+int World::distance_to(char tile, int pixels) const {
+    if (const Walker *walker = find_walker(tile)) {
+        const int distance = length(walker->pos() - player_.pos());
+        return distance <= px(pixels) ? distance / kSub : -1;
+    }
     const int reach = pixels / kTileSize + 1;
     const int column = tile_of(player_.x);
     const int row = tile_of(player_.y);
+    int nearest = px(pixels) + 1;
     for (int y = row - reach; y <= row + reach; ++y) {
         for (int x = column - reach; x <= column + reach; ++x) {
             if (map_.at(x, y) != tile) continue;
             const Vec closest{std::clamp(player_.x, x * kTile, (x + 1) * kTile),
                               std::clamp(player_.y, y * kTile, (y + 1) * kTile)};
-            if (length(closest - player_.pos()) <= px(pixels)) return true;
+            nearest = std::min(nearest, length(closest - player_.pos()));
         }
     }
-    return false;
+    return nearest <= px(pixels) ? nearest / kSub : -1;
+}
+
+// --- Loot ------------------------------------------------------------------------
+
+void World::drop(Loot kind, Vec at) {
+    pickups_.push_back({next_id_++, kind, at.x, at.y});
+}
+
+void World::step_pickups() {
+    std::erase_if(pickups_, [this](Pickup &p) {
+        if (++p.steps < kPickupRest || player_.state == PlayerState::Dead) return false;
+        const Vec to = player_.pos() - p.pos();
+        // Once the room is empty everything comes by itself.
+        if (!room_clear_ && length(to) > px(kPickupReach)) return false;
+        const Vec by = with_length(to, std::min(kPickupSpeed, length(to)));
+        p.x += by.x;
+        p.y += by.y;
+        if (length(player_.pos() - p.pos()) > px(kPickupTaken)) return false;
+        ++setup_.loot[static_cast<std::size_t>(p.kind)];
+        event(EventType::Pickup, p.pos(), static_cast<int>(p.kind));
+        return true;
+    });
+}
+
+void World::clear_room() {
+    room_clear_ = true;
+    waves_ = false;
+    event(EventType::RoomClear, player_.pos(), setup_.room);
+    for (int y = 0; y < map_.height(); ++y) {
+        for (int x = 0; x < map_.width(); ++x) {
+            if (map_.at(x, y) != 'k') continue;
+            int place = 0;
+            for (std::size_t kind = 0; kind < kChest.size(); ++kind) {
+                const int count = kChest[kind] + (static_cast<Loot>(kind) == Loot::Ore ? setup_.depth * kDepthOre : 0);
+                for (int i = 0; i < count; ++i, ++place) {
+                    drop(static_cast<Loot>(kind), place_on(x, y + 1) + Vec{px(place % 6 * 7 - 17), px(place % 2 * 6 + place / 6 * 5)});
+                }
+            }
+        }
+    }
 }
 
 std::uint64_t World::checksum() const {
@@ -134,6 +302,9 @@ std::uint64_t World::checksum() const {
     add_int(static_cast<int>(player_.state));
     add_int(player_.timer);
     add_int(wave_);
+    for (const int count : setup_.food) add_int(count);
+    for (const int count : setup_.loot) add_int(count);
+    add_int(static_cast<int>(pickups_.size()));
     for (const Enemy &e : enemies_) {
         add_int(e.id);
         add_int(e.x);
@@ -145,6 +316,10 @@ std::uint64_t World::checksum() const {
     for (const Shot &s : shots_) {
         add_int(s.x);
         add_int(s.y);
+    }
+    for (const Walker &w : walkers_) {
+        add_int(w.x);
+        add_int(w.y);
     }
     for (const std::uint64_t word : rng_.state()) add(word);
     return hash;

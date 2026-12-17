@@ -11,10 +11,13 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 # Game core: rules and simulation. No Godot dependency.
 add_library(bf_core STATIC
     core/enemy.cpp
+    core/farm.cpp
     core/player.cpp
     core/replay.cpp
     core/rng.cpp
+    core/story.cpp
     core/tile_map.cpp
+    core/winch.cpp
     core/world.cpp
 )
 target_include_directories(bf_core PUBLIC core)
@@ -26,6 +29,7 @@ target_compile_options(bf_core PRIVATE ${BF_WARNINGS})
 
 # GDExtension library loaded by Godot.
 add_library(bensfarm SHARED
+    bindings/farm_sim.cpp
     bindings/register_types.cpp
     bindings/world_sim.cpp
 )
@@ -46,11 +50,17 @@ if(NOT CMAKE_CROSSCOMPILING)
     enable_testing()
     add_executable(core_tests
         tests/test_main.cpp
+        tests/test_story.cpp
         tests/test_combat.cpp
+        tests/test_farm.cpp
         tests/test_world.cpp
     )
     target_link_libraries(core_tests PRIVATE bf_core)
     target_compile_options(core_tests PRIVATE ${BF_WARNINGS})
-    target_compile_definitions(core_tests PRIVATE BF_MAP_DIR="${CMAKE_SOURCE_DIR}/godot/maps")
+    target_compile_definitions(core_tests PRIVATE
+        BF_MAP_DIR="${CMAKE_SOURCE_DIR}/godot/maps"
+        BF_STORY_DIR="${CMAKE_SOURCE_DIR}/godot/story"
+        BF_SAVE_DIR="${CMAKE_SOURCE_DIR}/tests/saves"
+    )
     add_test(NAME core COMMAND core_tests)
 endif()

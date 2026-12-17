@@ -1,6 +1,18 @@
 # Bens Farm: Roadmap and Handover
 
-Last updated: 2026-12-17 (M1 built: fight in the training room; waiting for the owner's playtest)
+Last updated 2026-12-17. M2 passed. M3 and M3b are built and still need the owner's playthrough.
+
+## What to do next
+
+1. **Play the opening from a fresh save** with Ben and the owner. Start with [M3c](#m3c-the-first-three-days).
+   Watch where they get stuck and when they first want to fight. Keep the existing save safe.
+2. **Give Ben two ways to win the same fight** in M4. Try them in the training room and the existing cellar.
+3. **Finish one adventure** in M5, all the way to the morning after the Rootmother. Then expand the farm and the world.
+
+The plan from M3c onward is a proposal. The moment to aim for comes from [the concept](design/concept/README.md).
+Ben grows peppers to burn the Rootmother's roots, brings living wood home and grows a fence overnight.
+In the morning Lunch is stranded on the wrong side, spoon in hand. **Let the player put the little gate in.**
+That one job should make the player care about the harvest, learn a fight and change a place they know.
 
 ## How to use this file
 Read this first in a new session. Tick items off as they are finished and record new decisions here. Build
@@ -30,7 +42,7 @@ Every reward must be useful on the other side. A feature that serves only one ha
 
 ### Time
 - One day is about 12 minutes. Time stands still in menus, conversations and **in the dungeon**: a run costs a fixed
-  part of the day instead (proposal: the evening), so fighting is never against the clock.
+  part of the day instead (built in M2: one run a day, afterwards it is 22:00), so fighting is never against the clock.
 - Sleeping ends the day, grows the crops and saves. No stamina bar: the day is the limit.
 
 ### Farming (deliberately simple)
@@ -46,7 +58,7 @@ barn (raise the frame in time), forge (keep the heat). Each project also unlocks
 
 | Project | Unlocks |
 |---|---|
-| House | saving, storage, cooking |
+| House | storage and more recipes. Morning saves already work from day 1 |
 | Well | the portal |
 | Fence | fields safe at night, second field |
 | Barn | potion brewing |
@@ -75,8 +87,8 @@ each boss. After the first win: harder tiers with better loot.
   screen is 960 x 540 (x2 on the Retroid).
 - Maps are text files, so that core and tests read the same source. To be reviewed in M1: draw them in the Godot
   editor instead (as in PirateIsland) once they get bigger.
-- Items, crops, enemies and skills are tables in the core, not code. Texts go through keys from M3 on, in case we
-  want German and English.
+- Items, crops, enemies and skills are tables in the core, not code. The game is in English only, so texts stand where
+  they are used, without keys; conversations are in `godot/story/`.
 - Saving: versioned text format like BGT's `core/save.cpp`, with old saves kept as test data.
 - App id `org.bensfarm.game`. It can change until somebody has a save they want to keep.
 
@@ -90,12 +102,12 @@ owner plays and decides; nothing is built on top before that.
 - [x] Farm map, placeholder art generator, controls bound by label, debug line
 - [x] Runs on Windows and on the Retroid (60 fps in two spot checks; pad recognised, label A = attack)
 
-### M1: The fight feels good (built 2026-12-17, gate open)
+### M1: The fight feels good (built and passed 2026-12-17)
 - [x] Ben: three swings, held heavy attack, roll (safe for its first 14 of 20 steps, interrupts everything), health
 - [x] Three enemies: turnip (swarms, leaps), cask (rolls, stuns itself on walls, then takes double damage, hurts other
       enemies on its way), onion (spits seeds that can be batted back). At most 3 attack at the same time
 - [x] **Hitch**, the rope from the concept: pulls light enemies in, flies to casks (and interrupts them), posts, fences
-- [x] Training room with endless waves, reached through the well or the pause menu; some health back after each wave
+- [x] Training room with endless waves, reached through the pause menu; some health back after each wave
 - [x] Feel: hit stop, knock-back, flashes, numbers, sparks, shake, vibration, generated sounds
 - [x] Aim with the right stick or the mouse, aim help in a 45 degree cone
 - [x] Pause menu with switches for sound, vibration, shake and the A button
@@ -106,42 +118,247 @@ owner plays and decides; nothing is built on top before that.
 - [ ] Owner checks by hand: gamepad in the fight, menu with the pad, vibration, sound (cannot be tested with adb)
 - [x] Art integration: `ben_fight.png` in `player_view.gd` (a table there says where the hands are in each frame, for the
       scythe and the rope; change it together with the sheet), enemies, cellar, posts, decorations in `training.txt`
-- [ ] **Gate:** ten minutes in the training room are fun without any loot
+- [x] Added after the gate: two enemies from wave 7 on, only in the training room. Puffball (swells, bursts all round, hurts
+      its friends too), spud (a pot lid stops light swings from the front; heavy swing, rope, whole combo or from behind).
+      Bot: wave 12.8 rolling, 7.5 not rolling. Replacement pixel art for both and nine training-room decorations
+- [ ] Owner checks by hand: are the two new enemies fun and easy to read? Then decide whether the cellar gets them
+- [x] **Gate:** ten minutes in the training room are fun without any loot
 
-### M2: One small round of the whole game
-- [ ] Day, sleep, save and load; money; inventory
-- [ ] Plant, water, harvest with 3 crops; selling
-- [ ] Well as the first mini-game, the portal opens; 3 dungeon rooms with loot; one weapon upgrade
-- [ ] **Gate:** farm, dungeon and upgrade pull us round the loop for 30 minutes
+### M2: One small round of the whole game (built and passed 2026-12-17)
+- [x] Day of 12 minutes (6:00 to 24:00), daylight, sleeping, saving every morning with a backup, new game; money; bag
+- [x] Field: one button plants, waters, harvests, spreads compost; held down it goes on with the same job. Carrots heal
+      in the cellar, peppers make strong there, cabbages are only good for money
+- [x] Market cart (buy seeds, sell) and Marta's anvil (scythe +1 to +3) stand on the farm until there is a town
+- [x] Well: winch mini-game (`core/winch`), three stars save 50 of the 80 coins; it opens the cellar
+- [x] Three rooms in a fixed order with two waves each, loot (ore, compost), food, a chest in the last one. After each
+      room: deeper, or up the rope with the loot. One run a day, it ends at 22:00. Death: half of the loot is lost
+- [x] 55 core tests; the smoke test plays the whole round; a save of version 1 in `tests/saves`
+- [x] Original pixel art for crop growth, item icons, market cart, anvil, broken well, cellar door, chest, exit rope, and the winch repair
+- [x] Balance by bot (never rolls, 60 runs): bare 2.0 of 3 rooms, with food 2.9, with scythe +3 2.3, with both 3.0.
+      So food matters most for somebody who gets hit a lot
+- [x] Final art for farm, trade, cellar and winch from the owner, checked in the game
+- [ ] Retroid: not tested yet, it was not connected. The Android build compiles and exports
+- [ ] Owner checks by hand: prices and length of the first days, winch with the stick, menus with the pad, sounds
+- [x] **Gate:** farm, dungeon and upgrade pull us round the loop for 30 minutes
 
-### M3: Town and people
-- [ ] Town map and map changes, conversations (look at PirateIsland's `.story` language first), friendship, errands
-- [ ] Marta, Iwan, Grete and Lo; shop and smithy; act 1 playable from arrival to the opened well
+### M3: Town and people (built 2026-12-17)
+- [x] Town map; the road (tile `E`) joins it to the farm, the clock goes on there. Cart and anvil moved into town
+- [x] Story language (`core/story.h`, from PirateIsland's, plus numbers, friendship, goals and news marks);
+      act 1 is `godot/story/act1.story`. All its rules are in the core, the save knows its flags (version 2)
+- [x] Marta, Iwan, Grete and Lo: friendship by talking (1 a day), a present (1, or 3 if they love it, once a day) and
+      errands (3 to 5). Level 1 (5 points): a scene. Level 2 (12): a scene and a help: cheaper upgrades, cheaper seeds,
+      better prices, one more of each food in the cellar
+- [x] Act 1 from the arrival to the opened well: Lunch, two errands before Marta gives the winch parts, then three more
+      errands. The well can open on day 2 if Lo sees the carrots before Iwan gets them (see M3c)
+- [x] Journal (Select / M): what to do, and who likes Ben how much. The next goal is in the corner of the screen
+- [x] 75 core tests (act 1 played in order, and 200 times at random); the smoke test plays it in the real game
+- [x] First version of the art for town and people (`tools/art/make_town_art.py`)
+- [ ] Retroid: not tested, it was not connected (neither was it for M2)
+- [ ] Owner checks by hand: tone of the dialogue, speed of the text, is day 3 too late for the well, menus with the pad.
+      Start a new game for it: an old save begins after the arrival
+- [ ] Not built: dungeon floors that change with the story, a level 3 of friendship
 
-### M4: Depth of fighting
-- [ ] Experience, skill tree, 8 skills with variants, four weapon types, runes, loot with rarities
+### M3b: Wishes after M3 (built 2026-12-17)
+The owner wanted more people and portraits; Ben sent a list of ten wishes. Where each of them went:
 
-### M5: First dungeon complete
-- [ ] Random assembly of rooms, 5 floors, 6 enemies, the Rootmother
-- [ ] **Gate:** act 1 with the first dungeon is a demo we would show to others
+| Ben's wish | Where |
+|---|---|
+| Watering animation, the can runs empty and is refilled | done here |
+| Go into the house | done here |
+| A road to a town where one talks to people | done in M3 |
+| Harder levels with harder enemies, not just more small ones | first step here; more enemies in M5 |
+| Skill tree, more weapons | first choices in M4, full set after the M5 demo |
+| More bosses | M5 the first, M7 three more |
+| Extend the farm, things to build, pets | first change to the farm in M5, more land, building and pets in M6 |
+| Main story | through the well in M3, finish act 1 in M5, acts 2 to 4 in M7 |
+
+- [x] Tobias, Dr. Aas, Mayor Quill and Wick stroll about (`Walker` in `core/world`), and so does a cat. Each has first
+      talks, an errand and two levels of friendship. Their help at level 2: a can for 20 plots; only a quarter of the
+      loot lost on death; 10 coins every morning; 1 compost every morning
+- [x] Portraits in conversations (placeholders, 128 x 128), by the speaker's name in `talk_box.gd`
+- [x] Can for 12 plots, filled at the pond on the farm; Ben tilts it while watering
+- [x] The inside of the house: he wakes up and sleeps there; stove, table and books can be looked at
+- [x] Replacement art for all nine dialogue portraits and the house interior, four-direction town walkers,
+      the cat, and Ben's four-direction watering animation
+- [x] Cellar levels 1 to 3: 40 % more health and damage per level, one more attacker at a time, spuds and puffballs, more
+      ore. Coming home from the third room opens the next one. Bot that rolls: 3.0, 3.0 and 2.2 of 3 rooms; one that
+      never rolls: 2.9, 2.1 and 0.7
+- [x] 75 core tests, smoke test extended, save version 3
+- [ ] Owner checks by hand: is 12 plots the right size for the can, is the way to the pond short enough, are levels 2
+      and 3 hard in a fun way, can people be caught while they walk
+- [ ] Retroid: not tested
+
+### M3c: The first three days
+
+- [ ] **First playtest, before changing anything.** Give the player the pad and no directions. Note real minutes
+      to first harvest, Lunch, first fight and first return. Write down the first time they ask for help and what
+      they think will happen if they sleep. Cover the outstanding M2, M3 and M3b hand checks above.
+- [ ] Repeat on the Retroid. Check prompts, text speed, catching walkers, refilling the can, steering the winch
+      and picking food under pressure. Record pad and sound feedback separately from automated tests. Follow
+      `AGENTS.md` for sleep and verification after each device test.
+
+**Two routes verified in the headless simulation, 2026-12-17.** Both start with four ripe carrots, three sprouts,
+eight seeds and 30 coins. Harvest, plant and water on day 1. Meet Grete, Iwan and Marta. On day 2 follow the
+footprints, meet Lunch and ask Iwan about the well. In both routes sell Lo's prize cabbage for 20 coins
+and collect the winch parts from Marta.
+
+| Route | What makes it work | At the well |
+|---|---|---|
+| Lo first | Keep four carrots. Lunch takes one. Harvest three, show Lo all six, give Iwan three for 40 coins. | Day 2, 90 coins, 3 carrots |
+| Soup first | Give Iwan three on day 1. Lunch takes the last one. Harvest three, refill and water on day 2. Pick eight more on day 3 and visit Lo. | Day 3, 90 coins, 11 carrots |
+
+Buying a pack of five carrot seeds costs 15 coins. That leaves 75 of the 80 needed up front. On the soup route
+selling the surplus carrots at the cart pays for the repair and leaves three for the fight.
+
+- [x] Turn both routes into tests in `tests/test_story.cpp` using real plots, trade and sleep. Check that Ben
+      enters with food. Done 2026-12-17: `the_well_opens_on_day_two_when_lo_sees_the_carrots_first` and
+      `..._on_day_three_when_the_soup_comes_first`; the second also buys a pack of seeds and sells the surplus.
+      The table above held exactly. The smoke test still uses `farm.cheat()`.
+- [x] Fix `footprints` in `godot/story/act1.story`. With exactly one carrot, taking it also triggers the missing
+      bread line. Done 2026-12-17: the node branches with `goto` (`footprints_carrot`, `footprints_door`);
+      `the_thief_takes_a_carrot_or_the_bread` tests 0, 1, 2 and 7 carrots and a reload of that morning.
+- [x] Let players follow wet, three-toed prints from the kitchen to the well. Play the clonk before the first
+      line of text. Done 2026-12-17: `GroundFx.trails` from the stove to the door and from the house to the
+      well until Lunch is met, drying over the day; the story's new `sound clonk` plays and the text waits
+      half a second. The footprints goal now comes first in the corner, above any errand.
+- [ ] Playtest: do they find Lunch? Do they notice the prints without the goal?
+- [x] Make the first goal match the starting bag. Point to the ripe row, then to Grete at the cart. Distinguish
+      the current errand from optional chats in the crowd. Show counts in the journal and make it clear that
+      Lo only looks at the carrots. Flag a sale that would leave Ben short for an errand or sell his last meal.
+      Done 2026-12-17: goals can show values (`{carrot}/3`), there is a value `ripe`; `chat` lines give a faint
+      bubble with dots, `news` the exclamation mark; `need` lines make the cart say "short for Lo's bet", and
+      selling the last carrots or peppers after the well says "no food for the cellar".
+- [x] Replace the remaining Pillow-generated game sprites, including the town and farm art, combat props, launcher,
+      watering-can icon and Lunch's idle sprite. The fallback tools write previews outside the Godot project.
+- [ ] If the wait for combat drags, try a short optional lesson with Marta on day 1. Hitch to a fence post,
+      pull a turnip into a swing in the training room, return to the same day. Keep the mystery of the well.
+- [ ] **Owner check.** Can a new player open the well unaided, explain why Marta helped and choose what to
+      plant after the first run? Record the sticking point, change one thing and repeat that stretch.
+
+### M4: Two ways to fight
+
+Start with Ben's skill tree and second weapon. Use the same enemies and seed to find out what each choice changes.
+
+- [ ] **Scythe and hammer.** Keep the scythe's moving sweep. Give the hammer a slow, narrow strike that
+      knocks a spud into the enemies behind it. Let Marta lend it after the first descent. Try both for free in training.
+      Keep the roll responsive and Hitch on R1. Give each weapon a recognisable wind-up, impact and sound.
+- [ ] **First skill point.** Award it on the first room clear, keep it through defeat and let Dr. Aas reset it.
+      Try one choice per branch. Blade follows a pull with a cut, Ward guards on landing, Wild roots nearby
+      enemies. Let players preview each move with the pad. Check that switching weapons keeps the skill useful.
+- [ ] **One hard choice on the way home.** At the rope show what is at risk, what the next room offers and
+      whether Ben has enough ore for Marta. After defeat show what he kept and give a clue about the hit that
+      finished him. Let him practise that enemy without spending tomorrow's run.
+- [ ] Carry weapon type, level and skills through `Farm`, `Setup`, training, room changes and replay. Read v1–v3
+      saves as scythe owners with their upgrades intact. Add a save fixture and replay checks for each new format.
+- [ ] **Playtest.** Face a swarm, a spud and a cask with both weapons. Can Ben demonstrate a different tactic
+      with each and say when he'd switch? Compare rooms cleared, hits to stagger and damage taken with the same
+      food and upgrades. If one always wins, change its reach or timing first.
+
+### M5: The Root Cellars and the morning after
+
+#### M5a · Build the boss in one room first
+
+- [ ] Give the Rootmother a swipe that leaves a root exposed. A cut root grows back. Bait a swipe through a
+      brazier and sever the burning root to keep it off. Hitch to posts to escape the return swing. Reuse those
+      moves in a faster final phase. Make wind-up, fire and regrowth distinct by silhouette and sound.
+- [ ] Let Iwan show Ben how to turn a home-grown pepper into oil at the stove. Choose between eating it for
+      strength and coating the weapon to skip the brazier trick. Test a win with each weapon and no peppers.
+- [ ] Try the fight from training during development. After a loss, can a player say why the root grew back
+      and show what they'll try next? Fix the cue before adjusting health.
+
+#### M5b · Make every floor teach something
+
+- [ ] Turn the three selectable levels into the first three floors. Keep one descent a day, a way home after
+      each cleared room and a choice of unlocked floors at the well. Map old `depth` to the same unlocked floor.
+      Keep the current unlock on returning from the last room of floors 1–3. Clearing floor 4 opens the boss
+      room immediately and on later days, even after defeat. Check retreat, defeat and victory separately.
+
+| Floor | What the player learns |
+|---|---|
+| 1 | Pull a turnip, bat back a seed, dodge a cask into a wall. Leave space to see each trick. |
+| 2 | Get behind a spud or break its guard. Turn a puffball's burst against it. |
+| 3 | Meet a sixth enemy, a root that regrows. Lure its swipe across one brazier in a quiet room. |
+| 4 | Hitch between posts under fire. Choose an extra fight for supplies or head straight for the boss. |
+| 5 | The Rootmother uses the same cues. Give the player room to solve the fight their way. |
+
+- [ ] Play the rooms in a fixed order first. Then shuffle hand-made rooms by seed, keeping introductions before
+      combinations. Test spawn space, reachable exits, useful posts and replays across seeds. Compare the bots'
+      rooms cleared with M3b. In playtests, watch for deaths where the player couldn't see the next hit coming.
+
+#### M5c · Give the win a morning of its own
+
+- [ ] Bring home living wood and the supper list. Let Wick recognise the handwriting. Give Iwan a different
+      response if he already told Ben about the list over stew. Keep the reason Ben fled open.
+- [ ] Plant the wood by the field, sleep, then cut a gate for Lunch on the pond side. It also shortens the
+      refill trip. Show Lunch using it and leave the gate in place on later mornings. Test sleeping before
+      planting, reloading after growth and beating the boss twice. Keep the story rewards safe and unique.
+- [ ] Give the demo its own sound and art pass. Hear a spoon clink below the well, let the farm music fade
+      on descent and bring it back at the gate. Prioritise Lunch, the changing fence, faces and boss cues.
+- [ ] **Gate — a demo we would show to others.** Watch a first-time player on Windows and one on the Retroid.
+      Can they choose supplies, risk another room, learn from a loss and spot what changed at home without help?
+      After they let Lunch through, stop giving objectives. Write down what they choose to do next and what they remember.
+      The owner decides if act 1 passes.
+
+#### After the demo passes · Expand M4 in small batches
+
+- [ ] Add experience, sword, spear, the rest of the three branches, eight skills with variants and four equipped
+      slots. Test each addition against an existing room where it should change the player's approach.
+- [ ] Extend upgrades to +10. Try one rune that changes the third swing before adding both slots and four loot
+      rarities. Keep or swap should be a quick decision on a handheld. Check damage in whole hits after each change.
 
 ### M6: Farm complete
-- [ ] All renovation projects and mini-games, 12 crops, seasons, cooking, potions, night raids
+- [ ] Let Ben clear or buy one adjoining plot and decide what goes there. Start with paths, fences and a coop.
+      Allow moving them. Check that Ben can always reach the house, pond, well and road after a reload.
+- [ ] Give the town cat a reason to follow him home. Try letting it paw at a missed ripe crop. Watch whether
+      players seek it out even on days when the field is empty.
+- [ ] Build the remaining renovation games with Tobias's paid alternative. Tie the roof to storage and cooking,
+      the fence to the second field, the barn to potions and the forge to upgrades. Keep the little gate.
+- [ ] Grow to 12 crops over three seasons. Pair each with a recipe, sale or combat use. Compare a morning
+      with one field to two with sprinklers from the Mill. More land should leave time for friends and a run.
+- [ ] Try night raids as an optional way to defend the farm for a reward. Keep the promise that crops never die.
 
 ### M7: Acts 2 to 4
-- [ ] Decide why Ben fled; three more dungeons and bosses, remaining people, endings
+- [ ] In each act, change a familiar room or street after a win. Give a friend a level 3 scene where they
+      do something with Ben. Add the remaining people as their part in the story comes up.
+- [ ] The Drowned Mill teaches Hitch over currents. Beat the Miller to bring irrigation home. Play this
+      alongside the second field in M6 so the benefit can be felt.
+- [ ] Agree with the owner on why Ben fled before writing act 3. In the Ember Quarry interrupt the Foreman's
+      bell, bring back greenhouse glass and find Odette.
+- [ ] In the Hollow Court face the Keeper Before with Ben's own moves. Test all three endings, including
+      whether a player can tell who would share the watch and how to earn their help.
 
 ### M8: Finish
-- [ ] Real art and music, balancing, harder tiers, options, release key, releases for Windows and Android
+- [ ] Finish art and music, balance prices and harder tiers, and check text speed, contrast, controls, sound,
+      shake and vibration. Make every dangerous attack readable with sound and vibration off.
+- [ ] Play from a new save and an upgraded one on Windows and Android. Check suspend, resume, backup recovery
+      and frame times in the busiest fights. Back up the release key and test an upgrade before shipping both builds.
 
 ## Open questions for the owner
 1. Is the hero *Ben*, and may the player change name and looks? (assumed: Ben, fixed)
-2. Why did he flee? `design/concept/README.md` answers it (the three tugs at the floodgates). Is that decided?
+2. Why did he flee? `design/concept/README.md` has an answer (the three tugs at the floodgates), but the owner wants to
+   keep it open (2026-12-17). Nobody may hint at it in act 1; the flags `said_weather`, `said_knots` and `said_food`
+   remember how he changed the subject.
 3. Does time stop in the dungeon? (assumed: yes)
-4. Language: English only, or German too? (assumed: English first, prepared for both)
+4. Language: decided 2026-12-17, English only.
 5. Is the final title "Bens Farm"?
 
 ## Known quirks (see also the lists in BGT and PirateIsland)
+- A `sound` in the story must be one of `Sfx.NAMES`; add it to the list in `the_story_fits_on_the_screen...` too.
+- A condition in the story is checked when its line is reached, not when the node starts. After `take`, a later
+  `[carrot<1]` can hold too: branch with `goto` instead (see `footprints`).
+- People who walk (`5` to `9`) have no fixed tile: `distance_to` and `stand_below` know where they are, `get_tile` only
+  where they started. They stop when Ben is near, and he can walk through them.
+- A new speaker in the story needs an entry in `PORTRAITS` and `NAME_COLOURS` of `talk_box.gd`; the smoke test checks it.
+- The letter `E` is the road outside and the door inside the house. A map with the letter `j` is drawn as a house.
+- The game is saved in the morning *before* the story's node `morning`, which is told again after loading. So what it
+  takes or gives is not counted twice, and nothing else may happen between the two.
+- A scene in the story that can come in between (friendship) ends with `goto` back to the person, otherwise it swallows
+  the conversation the player came for.
+- Enemies do not look for a way round walls: keep rooms free of inner corners, single posts are fine.
+- Damage only counts in whole hits (a turnip has 20 health, a swing does 10): check changes of the numbers against
+  `every_level_of_the_scythe_saves_hits`.
+- The farm's letters `c l p m` are the field of a new game only; later the save says what grows. Saves find plots by their
+  tile, so moving the field on the map empties it.
 - Owner rule: after every test on the device, switch the screen off: `adb shell input keyevent KEYCODE_SLEEP`.
 - `adb` can press keys in the game: `input keyevent 133` is F3 (timing, also in `adb logcat -s godot`), 135 F5, 139 F9.
 - Full-screen Controls made in code need `set_anchors_and_offsets_preset`: `set_anchors_preset` keeps the size 0.

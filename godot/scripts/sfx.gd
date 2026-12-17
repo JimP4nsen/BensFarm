@@ -4,7 +4,9 @@ extends Node
 ## A few players take turns, so quick sounds overlap. Silent when headless.
 
 const NAMES := ["swing", "swing_heavy", "hit", "hit_heavy", "kill", "hurt", "dead", "dodge", "charged",
-	"shoot", "reflect", "slam", "throw", "hook", "wave", "clear", "step_menu"]
+	"shoot", "reflect", "slam", "throw", "hook", "wave", "clear", "step_menu",
+	"plant", "water", "harvest", "feed", "coin", "refuse", "morning", "pickup", "eat", "door", "upgrade", "crank",
+	"slip", "burst", "block", "clonk"]
 const PLAYERS := 10
 const VOLUME_DB := -8.0
 

@@ -68,8 +68,8 @@ inline constexpr int kHitchPoise = 45; // enough to stop a cask that is rolling
 inline constexpr int kHitchArrive = 20;
 
 // --- Enemies ---------------------------------------------------------------------
-enum class EnemyKind : std::uint8_t { Turnip = 0, Cask, Onion };
-inline constexpr int kEnemyKindCount = 3;
+enum class EnemyKind : std::uint8_t { Turnip = 0, Cask, Onion, Puffball, Spud };
+inline constexpr int kEnemyKindCount = 5;
 
 struct EnemySpec {
     int health, poise, radius;
@@ -89,6 +89,10 @@ inline constexpr std::array<EnemySpec, kEnemyKindCount> kEnemies{{
     {90, 45, 11, 8, 10, speed(36), true, 150, 44, 60, 40, speed(240), 22, 80},
     // Onion: keeps away and spits. Its seeds can be batted back.
     {30, 12, 7, 5, 6, speed(48), false, 150, 36, 1, 30, 0, 10, 90},
+    // Puffball: swells and bursts all round, which hurts its friends too. Get out, or stagger it in time.
+    {40, 24, 8, 6, 6, speed(40), false, 32, 54, 12, 70, 0, 16, 70},
+    // Spud: its pot lid stops what comes from the front. Heavy swing, rope, or from behind.
+    {50, 40, 8, 6, 6, speed(46), false, 46, 32, 14, 56, speed(200), 12, 70},
 }};
 constexpr const EnemySpec &spec(EnemyKind kind) { return kEnemies[static_cast<std::size_t>(kind)]; }
 
@@ -98,6 +102,8 @@ inline constexpr int kStunSteps = 100;      // a cask against the wall, takes do
 inline constexpr int kAimLockSteps = 14;    // the last steps of a windup no longer follow Ben
 inline constexpr int kMaxAttackers = 3;     // at the same time, so fights stay readable
 inline constexpr int kCaskShoveDamage = 12; // what a rolling cask does to other enemies
+inline constexpr int kBurstReach = 44;      // of a puffball, from its middle
+inline constexpr int kBurstDamage = 16;     // what it does to other enemies
 inline constexpr int kOnionNear = 80;
 inline constexpr int kOnionFar = 130;
 
@@ -114,11 +120,74 @@ inline constexpr int kWaveHeal = 30;
 inline constexpr int kMaxAlive = 16;
 struct Wave {
     int turnips, casks, onions;
+    int puffballs = 0;
+    int spuds = 0;
 };
-inline constexpr std::array<Wave, 6> kWaves{{{3, 0, 0}, {5, 0, 0}, {3, 0, 2}, {2, 1, 0}, {4, 1, 2}, {5, 2, 1}}};
+// The new kinds come up with few others around them, so that there is time to learn them.
+inline constexpr std::array<Wave, 9> kWaves{{{3, 0, 0}, {5, 0, 0}, {3, 0, 2}, {2, 1, 0}, {4, 1, 2}, {5, 2, 1},
+                                             {4, 0, 0, 2}, {3, 0, 1, 0, 2}, {4, 1, 1, 2, 1}}};
 constexpr Wave wave_spec(int wave) { // the first is 1
     if (wave <= static_cast<int>(kWaves.size())) return kWaves[static_cast<std::size_t>(wave - 1)];
-    return {3 + wave / 2, wave / 3, wave / 3};
+    return {3 + wave / 2, wave / 3, wave / 3, wave / 4, wave / 5};
 }
+
+// --- The cellar: rooms one after the other, each with its waves -----------------------
+inline constexpr int kRoomCount = 3;
+inline constexpr int kRoomWaves = 2;
+// Each time Ben clears the last room, the next level opens: not more enemies, but worse ones.
+inline constexpr int kDepthCount = 3;
+// Percent more for each level, and one more enemy that may attack at the same time.
+inline constexpr int kDepthHealth = 40;
+inline constexpr int kDepthDamage = 40;
+inline constexpr std::array<std::array<std::array<Wave, kRoomWaves>, kRoomCount>, kDepthCount> kRooms{{
+    {{
+        {{{4, 0, 0}, {4, 0, 1}}},
+        {{{3, 0, 2}, {3, 1, 1}}},
+        {{{4, 1, 1}, {4, 2, 2}}},
+    }},
+    {{
+        {{{3, 0, 0, 1}, {2, 0, 1, 0, 1}}},
+        {{{2, 0, 1, 2}, {1, 1, 1, 0, 1}}},
+        {{{2, 1, 0, 1, 1}, {0, 2, 1, 1, 2}}},
+    }},
+    {{
+        {{{1, 0, 1, 1, 1}, {0, 1, 1, 0, 2}}},
+        {{{0, 1, 2, 2, 1}, {0, 2, 1, 0, 2}}},
+        {{{0, 2, 1, 2, 2}, {0, 3, 2, 1, 3}}},
+    }},
+}};
+
+// What Ben brings home.
+enum class Loot : std::uint8_t { Ore = 0, Compost };
+inline constexpr int kLootCount = 2;
+struct Drop {
+    Loot kind;
+    int chance; // basis points
+    int count;
+};
+inline constexpr std::array<Drop, kEnemyKindCount> kDrops{{
+    {Loot::Compost, 2500, 1},
+    {Loot::Ore, 10000, 2},
+    {Loot::Ore, 6000, 1},
+    {Loot::Compost, 6000, 1},
+    {Loot::Ore, 10000, 1},
+}};
+inline constexpr std::array<int, kLootCount> kChest{4, 2}; // in the last room
+inline constexpr int kDepthOre = 2; // more in the chest for each level
+
+inline constexpr int kPickupRest = 24;     // steps it lies there before it can be taken
+inline constexpr int kPickupReach = 48;    // closer than this it flies to Ben
+inline constexpr int kPickupSpeed = px(4);
+inline constexpr int kPickupTaken = 8;
+
+// Food he can eat in the cellar.
+enum class Food : std::uint8_t { Carrot = 0, Pepper };
+inline constexpr int kFoodCount = 2;
+inline constexpr int kEatPause = 30;
+inline constexpr int kCarrotHeal = 30;
+inline constexpr int kPepperDamage = 50; // percent more, for the rest of the run
+// Percent more for each level of the scythe. Every level saves hits that can be counted: +1 an onion
+// in two, +2 a turnip in one, +3 a cask in one combo. Smaller steps were not felt at all.
+inline constexpr int kLevelDamage = 50;
 
 } // namespace bf

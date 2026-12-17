@@ -5,13 +5,21 @@ with CMake, for Windows and Android (Retroid Pocket 6). The plan is in `todo.md`
 
 ## Layout
 - `core/` - rules and simulation, no Godot dependency: `world` (the step), `player`, `enemy`, `replay`, `tile_map`;
-  all numbers of the fight are in `combat.h`
-- `bindings/` - GDExtension wrapper classes (`WorldSim`)
-- `tests/` - core unit tests
+  all numbers of the fight are in `combat.h`; `farm` (day, field, money, friendship, save; its numbers are in `farm.h`), `winch`,
+  `story` (the language of the `.story` files, conversations)
+- `bindings/` - GDExtension wrapper classes (`WorldSim`, `FarmSim`, `WinchSim`)
+- `tests/` - core unit tests; `tests/saves/` - a save of every version of the format
 - `godot/` - Godot project: `scenes/main.gd` (game loop), `scripts/` (views, controls), `maps/` (maps as text),
-  `art/` (generated), `tests/smoke_test.gd`
-- `tools/art/make_art.py` - regenerates the terrain, fence, lily pads, and launcher art
-- `tools/art/make_fight_art.py` - placeholder art of the fight; `tools/audio/make_sounds.py` - the sound effects
+  `story/` (what people say and what there is to do; the format is explained in `core/story.h`),
+  `art/` (game-ready PNGs), `tests/smoke_test.gd`
+- `tools/art/make_art.py` - terrain, fence, lily pads, and launcher art
+- `tools/art/make_fight_art.py` - fallback combat sprites
+- `tools/art/make_farm_art.py` - original M2 sprites for farming, trade, the cellar, and the winch
+- `tools/art/make_town_art.py` - first version of the town's people, houses and street furniture
+- `tools/art/make_home_art.py` - first version of the inside of the house, and the watering can
+- `godot/tools/` - scripts that save pictures of the fight and of the town
+- `tools/art/make_training_art.py` - fallback sprites for the later waves and training room
+- `tools/audio/make_sounds.py` - the sound effects
 - `.tools/` - Godot, CMake, Ninja, Aseprite (not committed, see below)
 
 ## Setup on a new machine
@@ -34,28 +42,35 @@ If Windows blocks the script: `powershell -ExecutionPolicy Bypass -File build.ps
 
 ## Controls
 Gamepad buttons go by their printed label. On Android the Nintendo layout of the Retroid is assumed (A on the right).
-The well on the farm leads to the training room. The button names on the screen follow what was used last.
-Debug builds: F3 timing, F5 training room, F9 40 enemies (also in the pause menu, with "save replay").
+The button names on the screen follow what was used last. The training room is in the pause menu.
+The game is saved every morning, in `user://farm.save` (on Windows `%APPDATA%\Godot\app_userdata\Bens Farm`).
+Debug builds: F3 timing, F5 training room, F9 40 enemies (also in the pause menu, with "save replay" and "money and things").
 
 | | Gamepad | Keyboard | In menus |
 |---|---|---|---|
 | Move | left stick | WASD, arrows | D-pad, stick, arrows |
 | Aim | right stick, otherwise where Ben looks | mouse, otherwise where Ben looks | |
-| Attack; hold, then release: heavy attack | A | J, left click | confirm |
+| Attack; hold, then release: heavy attack. On the field: plant, water, harvest (hold to go on) | A | J, left click | confirm |
 | Dodge roll | B | Space | back |
-| Talk, pick up, open | X | E | |
-| Inventory | Y | Tab | |
+| Use: well, house, bed, pond (fills the can), market cart, anvil, door, rope; talk | X | E | go on |
+| Bag (not in the cellar) | Y | Tab | |
 | Rope (skill 1) | R1 | 1, right click | |
 | Skills 2-4 (not yet) | R2, L1, L2 | 2-4 | |
-| Previous / next tool or weapon | D-pad left / right | K / L | |
-| Potion, torch | D-pad up, down | Q, F | |
+| Choose seeds or compost; in the cellar: food | D-pad left / right | K / L | |
+| Eat | D-pad up | Q | |
+| Torch (not yet) | D-pad down | F | |
 | Pause | Start | Esc | |
-| Map and journal | Select | M | |
+| Journal | Select | M | |
 
 ## Art
 The [farm and character studies](design/concept/README.md) guide the playable art. Godot renders at 960 × 540
 with nearest-neighbor integer scaling. Map cells stay 16 × 16 in simulation coordinates and occupy
 32 × 32 art pixels. Sprites sort by their ground contact so Ben can walk in front of or behind scenery.
+
+The Pillow scripts in `tools/art/` generate fallback previews in `build/art-preview` by default.
+They accept an alternate output directory outside the Godot project and keep existing preview files.
+Pass sprite names without `.png` to select individual outputs, for example
+`python tools/art/make_training_art.py puffball spud`.
 
 | File | Layout |
 |---|---|
@@ -68,7 +83,25 @@ with nearest-neighbor integer scaling. Map cells stay 16 × 16 in simulation coo
 | `ben_fight.png` | 96 × 96 frames, 18 poses per facing, in the order listed in [the art brief](design/art-wanted.md). `player_view.gd` holds the position of the hands per frame |
 | Cottage, barn, well, trees, and rocks | Individual transparent sprites, anchored at bottom center |
 | `turnip.png`, `cask.png`, `onion.png` | Five right-facing frames each. The game mirrors them |
+| `puffball.png`, `spud.png` | The same five frames, 60 × 60 and 68 × 60. The last one also shows them after their attack |
+| `banner.png`, `tool_rack.png`, `crates.png`, `garlic.png` | Training room, in front of a wall: letters `n`, `i`, `x`, `g` |
+| `dummy.png` | Straw dummy, letter `Y`, solid |
+| `straw.png`, `drain.png`, `cracks.png`, `chalk_ring.png` | Flat on the floor, centred on their tile: letters `q`, `v`, `z`, `O` |
 | `cellar.png`, `post.png` | 32 × 32 cellar tiles in a 4 × 4 atlas, and a 32 × 60 hitching post |
 | `brazier.png`, `shelf.png`, `mushrooms.png`, `roots.png` | Cellar decorations, letters `b`, `h`, `w` (in a wall) and `o` (on the floor) in the map |
-| `scythe.png`, `seed.png` | Placeholder weapon and seed |
+| `crops.png` | 32 × 36 frames; rows carrot, cabbage, pepper; columns seeds, sprout, half grown, ripe |
+| `items.png` | 32 × 32 icons in a row, in the order of `Item` in `core/farm.h`, then the coin |
+| `door.png`, `chest.png` | Two frames side by side, closed and open: 64 × 80 and 56 × 52 |
+| `stall.png`, `anvil.png`, `rope.png`, `well_broken.png` | Market cart, anvil, way up from the cellar, well before the repair |
+| `winch_shaft.png`, `winch_bucket.png` | 248 × 380 shaft and 56 × 48 swinging bucket for the well repair |
+| `marta.png`, `iwan.png`, `grete.png`, `lo.png` | Two 80 × 92 frames, breathing in and out, seen from the front, feet at the bottom. The game mirrors them |
+| `tobias.png`, `aas.png`, `quill.png`, `wick.png` | Four 80 × 92 frames for people who walk about: standing, breathing, two steps |
+| `cat.png` | Four 48 × 36 frames, looking right: sitting, tail up, two steps |
+| `portrait_*.png` | 128 × 128 faces for the conversations, no transparency. `talk_box.gd` lists them by the speaker's name |
+| `house.png` | 32 × 32 tiles of the house in a 4 × 4 atlas: floor, wall from above, wall front, door mat |
+| `bed.png`, `stove.png`, `table.png`, `books.png`, `window.png` | Furniture, letters `V`, `K`, `Q`, `a`, `Z`; solid floor beside it is `_` |
+| `can.png` | 40 × 30 watering can, spout to the right, held at 13, 5 |
+| `inn.png`, `smithy.png`, `shop.png` | Like cottage and barn: 280 × 186 and 204 × 167 |
+| `board.png`, `signpost.png`, `lamp.png` | Street furniture, anchored at bottom center |
+| `scythe.png`, `seed.png` | Ben's scythe and the onion's seed projectile |
 | `icon*.png` | app icon 192 x 192, Android layers 432 x 432 |

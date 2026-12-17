@@ -5,6 +5,8 @@
 #include <algorithm>
 #include <cmath>
 
+#include "convert.h"
+
 namespace godot {
 
 namespace {
@@ -12,6 +14,7 @@ namespace {
 constexpr int kEnemyStride = 9;
 constexpr int kShotStride = 6;
 constexpr int kEventStride = 4;
+constexpr int kPickupStride = 5;
 constexpr std::size_t kMaxRecording = 60 * 60 * 30; // half an hour
 
 float pixels(int sub) { return static_cast<float>(sub) / bf::kSub; }
@@ -21,13 +24,6 @@ int axis(real_t value) { return static_cast<int>(std::lround(value * bf::kAxisMa
 float share(int part, int whole) {
     return whole <= 0 ? 1.0f : std::clamp(static_cast<float>(part) / static_cast<float>(whole), 0.0f, 1.0f);
 }
-
-std::string to_std(const String &text) {
-    const CharString utf8 = text.utf8();
-    return {utf8.get_data(), static_cast<std::size_t>(utf8.length())};
-}
-
-String to_godot(const std::string &text) { return String::utf8(text.c_str()); }
 
 int state_steps(const bf::Enemy &e) {
     const bf::EnemySpec &s = bf::spec(e.kind);
@@ -44,11 +40,28 @@ int state_steps(const bf::Enemy &e) {
 
 } // namespace
 
-String WorldSim::load_map(const String &text, int64_t seed) {
+String WorldSim::load_map(const String &text, int64_t seed) { return load(text, seed, {}); }
+
+String WorldSim::load_training(const String &text, int64_t seed, int weapon) {
+    bf::Setup setup;
+    setup.weapon = weapon;
+    return load(text, seed, setup);
+}
+
+void WorldSim::stand_below(const String &tile) {
+    if (tile.length() == 1) world_.stand_below(static_cast<char>(tile[0]));
+}
+
+void WorldSim::come_from(const String &tile) {
+    if (tile.length() == 1) world_.come_from(static_cast<char>(tile[0]));
+}
+
+String WorldSim::load(const String &text, int64_t seed, const bf::Setup &setup) {
     bf::Replay recording;
     recording.map = to_std(text);
     recording.seed = static_cast<std::uint64_t>(seed);
-    const std::string problem = world_.load_map(recording.map, recording.seed);
+    recording.setup = setup;
+    const std::string problem = world_.load_map(recording.map, recording.seed, setup);
     if (problem.empty()) recording_ = std::move(recording);
     return to_godot(problem);
 }
@@ -80,8 +93,30 @@ Vector2i WorldSim::get_map_size() const { return {world_.map().width(), world_.m
 
 String WorldSim::get_tile(int x, int y) const { return String::chr(world_.map().at(x, y)); }
 
-bool WorldSim::near_tile(const String &tile, int distance) const {
-    return tile.length() == 1 && world_.near_tile(static_cast<char>(tile[0]), distance);
+int WorldSim::distance_to(const String &tile, int pixels) const {
+    return tile.length() == 1 ? world_.distance_to(static_cast<char>(tile[0]), pixels) : -1;
+}
+
+bool WorldSim::near_tile(const String &tile, int pixels) const { return distance_to(tile, pixels) >= 0; }
+
+PackedInt32Array WorldSim::get_walkers() const {
+    PackedInt32Array out;
+    for (const bf::Walker &w : world_.walkers()) {
+        for (const int value : {static_cast<int>(w.tile), w.x / bf::kSub, w.y / bf::kSub, static_cast<int>(w.facing),
+                                static_cast<int>(w.moving)}) {
+            out.push_back(value);
+        }
+    }
+    return out;
+}
+
+Vector2i WorldSim::find_tile(const String &tile) const {
+    for (int y = 0; y < world_.map().height(); ++y) {
+        for (int x = 0; x < world_.map().width(); ++x) {
+            if (get_tile(x, y) == tile) return {x, y};
+        }
+    }
+    return {-1, -1};
 }
 
 // --- Ben -----------------------------------------------------------------------
@@ -140,7 +175,7 @@ PackedFloat32Array WorldSim::get_enemies() const {
         *at++ = static_cast<float>(e.state);
         *at++ = dir.x;
         *at++ = dir.y;
-        *at++ = share(e.health, bf::spec(e.kind).health);
+        *at++ = share(e.health, e.max_health);
         *at++ = share(e.timer, state_steps(e));
     }
     return out;
@@ -160,6 +195,28 @@ PackedFloat32Array WorldSim::get_shots() const {
         *at++ = s.reflected ? 1.0f : 0.0f;
     }
     return out;
+}
+
+PackedInt32Array WorldSim::get_pickups() const {
+    PackedInt32Array out;
+    out.resize(static_cast<int64_t>(world_.pickups().size()) * kPickupStride);
+    int32_t *at = out.ptrw();
+    for (const bf::Pickup &p : world_.pickups()) {
+        *at++ = p.id;
+        *at++ = static_cast<int32_t>(p.kind);
+        *at++ = p.x / bf::kSub;
+        *at++ = p.y / bf::kSub;
+        *at++ = p.steps;
+    }
+    return out;
+}
+
+int WorldSim::get_food(int kind) const {
+    return kind >= 0 && kind < bf::kFoodCount ? world_.setup().food[static_cast<std::size_t>(kind)] : 0;
+}
+
+int WorldSim::get_loot(int kind) const {
+    return kind >= 0 && kind < bf::kLootCount ? world_.setup().loot[static_cast<std::size_t>(kind)] : 0;
 }
 
 PackedInt32Array WorldSim::get_events() const {
@@ -191,6 +248,22 @@ void WorldSim::spawn_crowd(int count) {
 
 void WorldSim::_bind_methods() {
     BIND(load_map, "text", "seed");
+    BIND(load_training, "text", "seed", "weapon");
+    BIND(stand_below, "tile");
+    BIND(come_from, "tile");
+    BIND(distance_to, "tile", "pixels");
+    BIND(get_tile_below);
+    BIND(get_walkers);
+    BIND(get_depth);
+    BIND(find_tile, "tile");
+    BIND(get_pickups);
+    BIND(get_room);
+    BIND(get_room_count);
+    BIND(get_room_waves);
+    BIND(is_room_clear);
+    BIND(get_food, "kind");
+    BIND(get_loot, "kind");
+    BIND(is_spiced);
     BIND(check_replay, "text");
     BIND(step, "move", "aim", "buttons");
     BIND(get_map_size);
@@ -217,6 +290,7 @@ void WorldSim::_bind_methods() {
     BIND(get_shots);
     BIND(get_events);
     BIND(get_enemy_radius, "kind");
+    BIND(get_burst_reach);
     BIND(get_wave);
     BIND(get_enemies_left);
     BIND(spawn_crowd, "count");
@@ -225,6 +299,14 @@ void WorldSim::_bind_methods() {
     BIND_NUMBER(ENEMY_STRIDE, kEnemyStride);
     BIND_NUMBER(SHOT_STRIDE, kShotStride);
     BIND_NUMBER(EVENT_STRIDE, kEventStride);
+
+    BIND_NUMBER(PICKUP_STRIDE, kPickupStride);
+    BIND_NUMBER(LOOT_ORE, bf::Loot::Ore);
+    BIND_NUMBER(LOOT_COMPOST, bf::Loot::Compost);
+    BIND_NUMBER(FOOD_CARROT, bf::Food::Carrot);
+    BIND_NUMBER(FOOD_PEPPER, bf::Food::Pepper);
+    BIND_NUMBER(BUTTON_EAT_CARROT, bf::kEatCarrot);
+    BIND_NUMBER(BUTTON_EAT_PEPPER, bf::kEatPepper);
 
     BIND_NUMBER(BUTTON_ATTACK, bf::kAttack);
     BIND_NUMBER(BUTTON_DODGE, bf::kDodge);
@@ -247,6 +329,8 @@ void WorldSim::_bind_methods() {
     BIND_NUMBER(ENEMY_TURNIP, bf::EnemyKind::Turnip);
     BIND_NUMBER(ENEMY_CASK, bf::EnemyKind::Cask);
     BIND_NUMBER(ENEMY_ONION, bf::EnemyKind::Onion);
+    BIND_NUMBER(ENEMY_PUFFBALL, bf::EnemyKind::Puffball);
+    BIND_NUMBER(ENEMY_SPUD, bf::EnemyKind::Spud);
 
     BIND_NUMBER(ENEMY_EMERGE, bf::EnemyState::Emerge);
     BIND_NUMBER(ENEMY_CHASE, bf::EnemyState::Chase);
@@ -272,6 +356,11 @@ void WorldSim::_bind_methods() {
     BIND_NUMBER(EVENT_STAGGER, bf::EventType::Stagger);
     BIND_NUMBER(EVENT_WAVE_START, bf::EventType::WaveStart);
     BIND_NUMBER(EVENT_WAVE_CLEAR, bf::EventType::WaveClear);
+    BIND_NUMBER(EVENT_ROOM_CLEAR, bf::EventType::RoomClear);
+    BIND_NUMBER(EVENT_PICKUP, bf::EventType::Pickup);
+    BIND_NUMBER(EVENT_EAT, bf::EventType::Eat);
+    BIND_NUMBER(EVENT_BURST, bf::EventType::Burst);
+    BIND_NUMBER(EVENT_BLOCK, bf::EventType::Block);
 }
 
 } // namespace godot

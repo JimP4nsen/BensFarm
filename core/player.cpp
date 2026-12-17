@@ -191,7 +191,7 @@ void World::apply_swing(const Swing &swing) {
         if (e.last_swing == swings_ || e.state == EnemyState::Emerge || !hits(e.pos(), spec(e.kind).radius)) continue;
         e.last_swing = swings_;
         const Vec away = e.pos() - player_.pos();
-        hit_enemy(e, swing.damage, swing.poise, with_length(away.zero() ? player_.dir : away, swing.knock));
+        hit_enemy(e, strength(swing.damage), swing.poise, with_length(away.zero() ? player_.dir : away, swing.knock));
         freeze(swing.stop);
     }
     for (Shot &s : shots_) {
@@ -278,11 +278,37 @@ void World::step_fly() {
     const Vec to = p.hook - p.pos();
     const bool free = move_player(with_length(to, std::min(kHitchPull, length(to))));
     const bool arrived = length(p.hook - p.pos()) <= px(e ? kHitchArrive : 4);
-    if (arrived && e) hit_enemy(*e, kHitchDamage, kHitchPoise, {});
+    if (arrived && e) hit_enemy(*e, strength(kHitchDamage), kHitchPoise, {});
     if (arrived || !free) {
         p.safe = std::max(p.safe, 10);
         end_hitch();
     }
+}
+
+// --- Food ----------------------------------------------------------------------
+
+int World::strength(int damage) const {
+    return damage * (100 + kLevelDamage * setup_.weapon + (setup_.spiced ? kPepperDamage : 0)) / 100;
+}
+
+// Possible in the middle of everything, but never wasted: not with full health, no second pepper.
+void World::eat(int pressed) {
+    eat_pause_ = std::max(0, eat_pause_ - 1);
+    if (eat_pause_ > 0 || player_.state == PlayerState::Dead) return;
+    int &carrots = setup_.food[static_cast<std::size_t>(Food::Carrot)];
+    int &peppers = setup_.food[static_cast<std::size_t>(Food::Pepper)];
+    if ((pressed & kEatCarrot) && carrots > 0 && player_.health < kPlayerHealth) {
+        --carrots;
+        player_.health = std::min(kPlayerHealth, player_.health + kCarrotHeal);
+        event(EventType::Eat, player_.pos(), static_cast<int>(Food::Carrot));
+    } else if ((pressed & kEatPepper) && peppers > 0 && !setup_.spiced) {
+        --peppers;
+        setup_.spiced = true;
+        event(EventType::Eat, player_.pos(), static_cast<int>(Food::Pepper));
+    } else {
+        return;
+    }
+    eat_pause_ = kEatPause;
 }
 
 // --- Being hit -----------------------------------------------------------------
@@ -292,6 +318,7 @@ void World::hurt_player(int damage, Vec push) {
     const bool rolls = p.state == PlayerState::Dodge && p.timer <= kDodgeSafeSteps;
     if (p.safe > 0 || rolls || p.state == PlayerState::Fly || p.state == PlayerState::Dead) return;
     if (p.state == PlayerState::Hitch) end_hitch();
+    damage = damage * (100 + kDepthDamage * setup_.depth) / 100;
     p.health = std::max(0, p.health - damage);
     p.knock = with_length(push, speed(260));
     p.safe = kHurtSafeSteps;

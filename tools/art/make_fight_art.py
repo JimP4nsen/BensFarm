@@ -1,17 +1,13 @@
-"""Draws the PLACEHOLDER art of the fight into godot/art/ with Pillow.
+"""Draw fallback combat sprites with Pillow.
 
-    python tools/art/make_fight_art.py [name ...]   (no name draws everything)
-
-Replace a picture by one with the same name and layout, then delete its function here, so that
-it is not overwritten. Layouts: "Art" in README.md.
+    python tools/art/make_fight_art.py [--output-dir DIR] [name ...]
 """
 import math
 import random
-import sys
 
 from PIL import Image, ImageDraw
 
-from make_art import ART, canvas
+from make_art import canvas, generate_missing
 
 OUTLINE = "#2a1b1c"
 TAU = math.tau
@@ -214,11 +210,4 @@ def cellar():
 PICTURES = [turnip, cask, onion, seed, scythe, post, cellar]
 
 if __name__ == "__main__":
-    names = sys.argv[1:]
-    unknown = set(names) - {p.__name__ for p in PICTURES}
-    if unknown:
-        sys.exit("unknown: " + ", ".join(sorted(unknown)))
-    for picture in PICTURES:
-        if not names or picture.__name__ in names:
-            picture().save(ART / (picture.__name__ + ".png"))
-            print(picture.__name__)
+    generate_missing(PICTURES)

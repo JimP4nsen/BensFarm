@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include <cstdint>
 #include <string>
 #include <string_view>
@@ -26,6 +27,8 @@ enum class Facing : std::uint8_t { Down, Up, Left, Right };
 inline constexpr int kAttack = 1;
 inline constexpr int kDodge = 2;
 inline constexpr int kHitch = 4;
+inline constexpr int kEatCarrot = 8;
+inline constexpr int kEatPepper = 16;
 
 struct Input {
     int x = 0; // -kAxisMax..kAxisMax, right is positive
@@ -35,6 +38,19 @@ struct Input {
     int buttons = 0;
 
     bool operator==(const Input &) const = default;
+};
+
+// What Ben brings along when he enters a map.
+struct Setup {
+    int room = 0;   // 1 to kRoomCount: a room of the cellar; 0: anywhere else
+    int weapon = 0; // level of the scythe
+    int health = kPlayerHealth;
+    std::array<int, kFoodCount> food{};
+    bool spiced = false; // ate a pepper in this run
+    std::array<int, kLootCount> loot{};
+    int depth = 0; // level of the cellar, 0 to kDepthCount - 1
+
+    bool operator==(const Setup &) const = default;
 };
 
 enum class PlayerState : std::uint8_t { Walk, Swing, Charge, Dodge, Hurt, Hitch, Fly, Dead };
@@ -73,6 +89,7 @@ struct Enemy {
     Vec dir{0, kUnit};
     Vec knock;
     int health = 0;
+    int max_health = 0;
     int poise_lost = 0;
     int pause = 0;      // until the next attack
     int last_swing = 0; // the swing that hit it last: one swing hits once
@@ -92,6 +109,36 @@ struct Shot {
     Vec pos() const { return {x, y}; }
 };
 
+// Lies on the floor until Ben comes close.
+struct Pickup {
+    int id = 0;
+    Loot kind = Loot::Ore;
+    int x = 0;
+    int y = 0;
+    int steps = 0;
+
+    Vec pos() const { return {x, y}; }
+};
+
+// Somebody who strolls along the paths of a map (tiles 5 to 9). Ben can walk through them, so nobody
+// is ever in the way; they stop and look at him when he comes close.
+struct Walker {
+    char tile = 0;
+    int x = 0; // feet, in sub-pixels
+    int y = 0;
+    int home_x = 0; // tile
+    int home_y = 0;
+    Vec target;
+    int wait = 0;
+    bool moving = false;
+    Facing facing = Facing::Down;
+
+    Vec pos() const { return {x, y}; }
+};
+inline constexpr int kWalkerSpeed = speed(26);
+inline constexpr int kWalkerRange = 7; // tiles from home
+inline constexpr int kWalkerStops = 30; // pixels from Ben
+
 // What happened in a step, for pictures, sounds and vibration.
 enum class EventType : std::uint8_t {
     Swing,      // value: index into kSwings
@@ -109,6 +156,11 @@ enum class EventType : std::uint8_t {
     Stagger,
     WaveStart,  // value: number
     WaveClear,  // value: number
+    RoomClear,  // the way on is open
+    Pickup,     // value: kind of loot
+    Eat,        // value: kind of food
+    Burst,      // a puffball
+    Block,      // a spud's lid stopped the blow
 };
 
 struct Event {
@@ -121,8 +173,13 @@ struct Event {
 class World {
 public:
     // Returns an empty string or the problem in the map text. On success everything starts
-    // over: the player stands on the map's start tile. A map with gates ('e') sends waves.
-    std::string load_map(std::string_view text, std::uint64_t seed = 1);
+    // over: the player stands on the map's start tile. A map with gates ('e') sends waves:
+    // without end in the training room, kRoomWaves in a room of the cellar.
+    std::string load_map(std::string_view text, std::uint64_t seed = 1, const Setup &setup = {});
+    // Puts the player in front of (below) the first tile of this kind, or whoever started there. Not part of a replay.
+    void stand_below(char tile);
+    // Comes in by a road: stands beside the first tile of this kind and looks away from it.
+    void come_from(char tile);
     void step(Input input);
 
     const TileMap &map() const { return map_; }
@@ -130,16 +187,24 @@ public:
     const std::vector<Enemy> &enemies() const { return enemies_; }
     const std::vector<Shot> &shots() const { return shots_; }
     const std::vector<Event> &events() const { return events_; } // of the last step
+    const std::vector<Pickup> &pickups() const { return pickups_; }
+    const std::vector<Walker> &walkers() const { return walkers_; }
+    bool room_clear() const { return room_clear_; }
+    // What he has now; also what he enters the next room with.
+    Setup setup() const;
     int wave() const { return wave_; }
     int enemies_left() const { return static_cast<int>(enemies_.size() + to_spawn_.size()); }
-    // True if a tile of this kind is at most `pixels` away from the player's feet.
-    bool near_tile(char tile, int pixels) const;
+    // From the player's feet to the closest tile of this kind (or whoever started there) in pixels, or -1 if it is further than `pixels`.
+    int distance_to(char tile, int pixels) const;
+    bool near_tile(char tile, int pixels) const { return distance_to(tile, pixels) >= 0; }
+    char standing_on() const; // the tile under the player
     // A number that differs when anything in the world differs.
     std::uint64_t checksum() const;
 
     int spawn(EnemyKind kind, int x, int y); // sub-pixels; returns the id
     void spawn_crowd(int count);             // for measuring: at the gates, all kinds
     void stop_waves() { waves_ = false; }
+    void drop(Loot kind, Vec at);
 
 private:
     // player.cpp
@@ -158,6 +223,8 @@ private:
     Vec aim(const Input &input, Vec move) const;
     Vec aim_help(Vec dir, int range, int cos_limit) const;
     void hurt_player(int damage, Vec push);
+    void eat(int pressed);
+    int strength(int damage) const; // with the level of the scythe and the pepper
 
     // enemy.cpp
     void step_enemies();
@@ -170,10 +237,17 @@ private:
     void remove_dead();
     Enemy *find_enemy(int id);
     void shoot(const Enemy &enemy);
+    void burst(const Enemy &enemy);
     void step_shots();
     void step_waves();
+    void step_pickups();
+    void clear_room();
 
     // world.cpp
+    void step_walkers();
+    void choose_way(Walker &walker);
+    bool path(int x, int y) const;
+    const Walker *find_walker(char tile) const;
     // All return false if a wall stopped the movement.
     bool move_x(int &x, int y, int dx, int half_width, int height) const;
     bool move_y(int x, int &y, int dy, int half_width, int height) const;
@@ -187,6 +261,9 @@ private:
     std::vector<Enemy> enemies_;
     std::vector<Shot> shots_;
     std::vector<Event> events_;
+    std::vector<Pickup> pickups_;
+    std::vector<Walker> walkers_;
+    Setup setup_; // health is in player_
     Rng rng_;
     int next_id_ = 1;
     int swings_ = 0; // counts swings, so each hits an enemy once
@@ -195,6 +272,9 @@ private:
     int attack_buffer_ = 0;
     int dodge_buffer_ = 0;
     int hitch_buffer_ = 0;
+
+    int eat_pause_ = 0;
+    bool room_clear_ = false;
 
     bool waves_ = false;
     int wave_ = 0;

@@ -12,12 +12,14 @@ namespace bf {
 // A recorded fight: the map, the seed and the input of every step. Playing it again must end in
 // exactly the same world, on every platform. Text format, one item per line:
 //   seed 42
+//   setup 1 0 100 3 1 0 0 0   what Ben brought along, see Setup (missing: nothing special)
 //   row #..@..#          one line per map row
 //   12 0 256 0 0 1       12 steps with this x, y, aim_x, aim_y, buttons
 //   expect 1234          checksum of the world at the end
 // It is valid as long as the rules and numbers it was recorded with do not change.
 struct Replay {
     std::uint64_t seed = 1;
+    Setup setup;
     std::string map;
     std::vector<Input> inputs;
     std::uint64_t expect = 0;

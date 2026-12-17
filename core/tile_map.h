@@ -15,6 +15,15 @@ inline constexpr int kTileSize = 16; // pixels
 //   c carrots   l cabbage   p sprouts   m watered soil   L Lunch (all on soil)
 //   : cellar floor   H cellar wall   P post   e gate where enemies come up (cellar floor)
 //   b brazier   h shelf   w roots (all in front of a cellar wall)   o mushrooms (cellar floor)
+//   d door to the next room   k chest (in front of a cellar wall)   U the rope up to the well (cellar floor)
+//   S market cart   A anvil   E road to the next map (walkable)   y signpost   N notice board   t street lamp
+//   I inn   M smithy   G shop (like C: the middle of the front, the rest of the house is X)
+//   1 Marta   2 Iwan   3 Grete   4 Lo (solid, they stand on a path)
+//   5 Tobias   6 Dr. Aas   7 Mayor Quill   8 Wick   9 the cat (they start here and stroll along the paths)
+//   F wooden floor   _ floor under furniture (solid)   j wall of a room   Z window   a bookshelf (in a wall)
+//   V bed   K stove   Q table
+//   n banner   i tool rack   x crates and sacks   g braids of garlic (all in front of a cellar wall)
+//   Y straw dummy   q straw   v drain   z cracks   O chalk ring (cellar floor; only the dummy is solid)
 class TileMap {
 public:
     // Replaces the map. Returns an empty string, or what is wrong with the text
@@ -25,6 +34,7 @@ public:
     int height() const { return static_cast<int>(rows_.size()); }
     char at(int x, int y) const;        // '#' outside the map
     bool solid(int x, int y) const;     // outside the map is solid
+    bool soil(int x, int y) const;      // something can be planted here
     bool hookable(int x, int y) const;  // the rope holds on to it: posts and fences
     int spawn_x() const { return spawn_x_; } // tile
     int spawn_y() const { return spawn_y_; }

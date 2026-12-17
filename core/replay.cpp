@@ -7,6 +7,9 @@ namespace bf {
 std::string format_replay(const Replay &replay) {
     std::ostringstream out;
     out << "seed " << replay.seed << '\n';
+    const Setup &s = replay.setup;
+    out << "setup " << s.room << ' ' << s.weapon << ' ' << s.health << ' ' << s.food[0] << ' ' << s.food[1] << ' '
+        << s.spiced << ' ' << s.loot[0] << ' ' << s.loot[1] << ' ' << s.depth << '\n';
     std::istringstream map(replay.map);
     for (std::string row; std::getline(map, row);) {
         if (!row.empty() && row.back() == '\r') row.pop_back();
@@ -36,6 +39,9 @@ std::string parse_replay(std::string_view text, Replay &out) {
         if (!(words >> first)) continue;
         if (first == "seed") {
             words >> replay.seed;
+        } else if (first == "setup") {
+            Setup &s = replay.setup;
+            words >> s.room >> s.weapon >> s.health >> s.food[0] >> s.food[1] >> s.spiced >> s.loot[0] >> s.loot[1] >> s.depth;
         } else if (first == "row") {
             std::string row;
             words >> row;
@@ -61,7 +67,7 @@ std::string parse_replay(std::string_view text, Replay &out) {
 
 World run_replay(const Replay &replay) {
     World world;
-    world.load_map(replay.map, replay.seed);
+    world.load_map(replay.map, replay.seed, replay.setup);
     for (const Input &input : replay.inputs) world.step(input);
     return world;
 }

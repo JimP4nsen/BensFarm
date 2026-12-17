@@ -1,11 +1,12 @@
 extends SceneTree
-## Starts the real main scene: walks, climbs down the well, fights, dies, tries again, uses the
-## menu. Exits with 1 on a failed check.
+## Starts the real main scene: walks, trains, dies, tries again, uses the menu; then one small round
+## of the game: field, trade, well, cellar, bed, save. Exits with 1 on a failed check.
 ##
 ##   godot --headless --path godot --script res://tests/smoke_test.gd
 ##   godot --path godot --script res://tests/smoke_test.gd -- --shot <file.png>   (needs a window)
 
 const SETTINGS := "user://smoke_settings.cfg"
+const SAVE := "user://smoke.save"
 
 var failures := 0
 var main: Node
@@ -48,10 +49,22 @@ func tap(action: String) -> void:
 func _run() -> void:
 	main = load("res://scenes/main.tscn").instantiate()
 	main.settings.path = SETTINGS
+	main.save.path = SAVE
+	main.save.remove()
+	seed(1)
 	root.add_child(main)
 	await physics_frame
 	var sim: WorldSim = main.sim
 	check(sim.get_map_size().x > 0, "the farm map is loaded")
+	check(main.talk.visible and paused, "a new game begins with the arrival")
+	await check_talk_box()
+	check(farm_is_awake(), "and then the day begins")
+	sim.come_from("E")
+	await hold("move_down", 30)
+	check(main.area == "farm", "the door leads out to the farm")
+	sim.stand_below("C")
+	fast(1)
+	check(main.hud.prompt.contains("go inside"), "and in again")
 
 	var start := sim.get_player_position()
 	await hold("move_down", 60)
@@ -72,27 +85,86 @@ func _run() -> void:
 	await check_training(sim)
 	await check_menu(sim)
 	check_labels()
+	check_field()
+	await check_town()
+	await check_trade()
+	await check_well()
+	check_cellar()
+	check_death()
+	check_save()
+	check_water()
 
+	main.save.remove()
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(SETTINGS))
 	print("smoke test passed" if failures == 0 else "%d check(s) failed" % failures)
 	quit(1 if failures else 0)
 
 
-func check_training(sim: WorldSim) -> void:
-	# The well leads to the training room.
-	main.enter("farm", 1)
-	Input.action_press("move_right")
-	for i in 60:
-		if main.hud.prompt != "":
-			break
-		fast(1)
-	Input.action_release("move_right")
-	check(main.hud.prompt.contains("well"), "the well offers to climb down")
-	Input.action_press("interact")
-	fast(1)
-	Input.action_release("interact")
-	check(main.area == "training", "the well leads to the training room")
+func farm_is_awake() -> bool:
+	return not main.talk.visible and not paused and main.area == "house"
 
+
+## Lines that run by themselves and by button, on the screen.
+func check_talk_box() -> void:
+	var talk: TalkBox = main.talk
+	check(not talk.is_complete(), "the text is written letter by letter")
+	var first: String = talk._text.text
+	await tap("ui_accept")
+	check(talk.is_complete() and talk._text.text == first, "the button shows all of it")
+	await tap("ui_accept")
+	check(talk._text.text != first, "and then the next line")
+	await tap("pause")
+	check(not main.menu.visible, "no pause menu meanwhile")
+	talk_through([])
+	check_portraits()
+
+
+## Everybody who speaks in the story has a face.
+func check_portraits() -> void:
+	var speaker := RegEx.create_from_string("(?m)^  (?:\\[[^\\]]*\\] )?([A-Z][A-Za-z. ]*):")
+	for found in speaker.search_all(FileAccess.get_file_as_string("res://story/act1.story")):
+		var who := found.get_string(1)
+		if not who.begins_with("The "):
+			check(TalkBox.PORTRAITS.has(who) and TalkBox.NAME_COLOURS.has(who), "a portrait of " + who)
+
+
+## Goes through the conversation, with the answers that contain the given words, otherwise the last one.
+func talk_through(answers: Array) -> void:
+	var talk: TalkBox = main.talk
+	check(talk.visible, "somebody talks")
+	for i in 200:
+		if not talk.visible:
+			break
+		talk.complete()
+		check(talk._text.get_line_count() <= talk._text.get_visible_line_count(), "it fits: " + talk._text.text)
+		var buttons := talk.choices()
+		if buttons.is_empty():
+			talk.go_on()
+			continue
+		var screen := Rect2(Vector2.ZERO, main.get_viewport_rect().size)
+		check(screen.encloses(talk._list.get_global_rect()), "the answers are on the screen")
+		var pick: Button = buttons[-1]
+		for button: Button in buttons:
+			for words: String in answers:
+				if button.text.contains(words):
+					pick = button
+		for words: String in answers.duplicate():
+			if pick.text.contains(words):
+				answers.erase(words)
+		pick.pressed.emit()
+	check(not talk.visible, "and comes to an end")
+	check(answers.is_empty(), "all answers could be given: %s" % [answers])
+
+
+## Walks up to somebody and talks.
+func talk_to(tile: String, answers: Array) -> void:
+	main.sim.stand_below(tile)
+	fast(1)
+	press("interact")
+	talk_through(answers)
+
+
+func check_training(sim: WorldSim) -> void:
 	main.enter("training", 1)
 	fast(200)
 	check(sim.get_wave() == 1, "the first wave starts")
@@ -151,6 +223,363 @@ func check_menu(sim: WorldSim) -> void:
 	check(main.settings.shake != shake and main.menu.visible, "a switch in the menu works")
 	await tap("ui_cancel")
 	check(not main.menu.visible and not paused, "back closes the menu")
+
+
+## Presses a button for one step.
+func press(action: String) -> void:
+	Input.action_press(action)
+	fast(1)
+	Input.action_release(action)
+	fast(1)
+
+
+func line(text: String) -> Button:
+	for button: Button in main.menu._list.get_children():
+		if button.text.contains(text):
+			return button
+	check(false, "the menu has a line with: " + text)
+	return Button.new()
+
+
+func check_field() -> void:
+	var farm: FarmSim = main.farm
+	main.start_over()
+	talk_through([])
+	main.go_outside()
+	check(farm.get_day() == 1 and farm.get_count(FarmSim.CARROT_SEED) > 0, "a new game starts with seeds")
+	main.sim.stand_below("c")  # looks down, at a ripe carrot
+	fast(1)
+	check(main._field.target != FieldView.NOWHERE, "the plot in front is marked")
+	Input.action_press("attack")
+	fast(30)
+	check(farm.get_count(FarmSim.CARROT) == 2, "holding the button harvests here and in front")
+	check(farm.get_count(FarmSim.CARROT_SEED) == 8, "but does not plant again")
+	check(main.sim.get_player_state() == WorldSim.STATE_WALK, "and does not swing the scythe")
+	Input.action_release("attack")
+	fast(1)
+	var plants: int = main._field._plants.size()
+	press("attack")
+	check(farm.get_count(FarmSim.CARROT_SEED) == 7, "the next press plants")
+	check(main._field._plants.size() == plants + 1, "and the plant can be seen")
+	press("attack")
+	press("attack")
+	check(farm.get_count(FarmSim.CARROT_SEED) == 6, "then plants the plot under Ben, after watering")
+
+
+func check_water() -> void:
+	var farm: FarmSim = main.farm
+	main.start_over()
+	talk_through([])
+	main.go_outside()
+	main.sim.stand_below("c")
+	fast(1)
+	Input.action_press("attack")
+	fast(30)
+	Input.action_release("attack")
+	fast(1)
+	for i in 4:  # plants and waters, in front of him and where he stands
+		press("attack")
+	check(farm.get_water() < farm.get_can_size(), "watering takes water from the can")
+	for i in 60:  # waters all it can: plant and water plot by plot
+		if farm.get_water() == 0:
+			break
+		for tile in farm_plots():
+			if farm.work_at(tile.x, tile.y, FarmSim.CARROT_SEED) == FarmSim.WORK_WATER:
+				farm.work(tile.x, tile.y, FarmSim.CARROT_SEED, FarmSim.WORK_WATER)
+		farm.cheat()
+		for tile in farm_plots():
+			if farm.work_at(tile.x, tile.y, FarmSim.CARROT_SEED) == FarmSim.WORK_PLANT:
+				farm.work(tile.x, tile.y, FarmSim.CARROT_SEED, FarmSim.WORK_PLANT)
+	check(farm.get_water() == 0, "until it is empty")
+	var dry := farm_plots().filter(func(at: Vector2i) -> bool: return farm.is_thirsty(at.x, at.y))
+	check(not dry.is_empty(), "some plants stay thirsty")
+	main.sim.stand_below("~")
+	Input.action_press("move_down")  # to the bank, in case this was not the edge
+	fast(1)
+	Input.action_release("move_down")
+	fast(1)
+	check(main.hud.prompt.contains("fill the can"), "the pond fills the can")
+	press("interact")
+	check(farm.get_water() == farm.get_can_size(), "up to the top")
+	fast(1)
+	check(main.hud.prompt == "", "once is enough")
+	check_levels()
+
+
+func check_levels() -> void:
+	var farm: FarmSim = main.farm
+	var text := RegEx.create_from_string("(?m)^depth \\d+$").sub(farm.get_save(), "depth 2")
+	text = RegEx.create_from_string("(?m)^well \\d+$").sub(text, "well 1")
+	check(farm.load_save(text, FileAccess.get_file_as_string("res://maps/farm.txt")) == "", "a save with three levels")
+	main.go_outside()
+	main.sim.stand_below("W")
+	fast(1)
+	press("interact")
+	talk_through([]) if main.talk.visible else null
+	check(main.menu.visible and main.menu._list.get_child_count() == 4, "the well asks which level")
+	line("Level 3").pressed.emit()
+	check(main.area == "cellar_1" and main.sim.get_depth() == 2, "and leads down to it")
+	check(main.hud.fighting, "where Ben fights")
+
+
+func farm_plots() -> Array:
+	var plots: PackedInt32Array = main.farm.get_plots()
+	var tiles := []
+	for i in range(0, plots.size(), FarmSim.PLOT_STRIDE):
+		tiles.append(Vector2i(plots[i], plots[i + 1]))
+	return tiles
+
+
+func check_town() -> void:
+	var farm: FarmSim = main.farm
+	var sim: WorldSim = main.sim
+	main.sim.stand_below("W")
+	fast(1)
+	press("interact")
+	talk_through([])
+	check(not farm.can_repair_well(), "the well has to wait")
+	sim.come_from("E")
+	Input.action_press("move_right")
+	fast(30)
+	Input.action_release("move_right")
+	check(main.area == "town", "the road leads into town")
+	talk_through([])
+	check(sim.get_tile_below() != "E" and sim.get_player_position().x < 60, "Ben comes in from the west")
+	check(main.hud.goal.contains("Harvest"), "the first goal is what Ben has: two ripe carrots are left")
+	check(main._map._marks["3"].visible and not main._map._marks["3"].chat, "Grete has an errand")
+	check(main._map._marks["5"].visible and main._map._marks["5"].chat, "a stranger only has a chat")
+	var before := farm.get_minute()
+	fast(100)
+	check(farm.get_minute() > before, "time goes on in town")
+	press("attack")
+	check(sim.get_player_state() == WorldSim.STATE_WALK, "no swinging the scythe among people")
+	main.sim.stand_below("A")
+	fast(1)
+	check(main.hud.prompt == "", "the anvil belongs to somebody he has not met")
+	talk_to("1", [])
+	talk_to("2", ["weather"])
+	talk_to("3", ["Show me"])
+	check(main.menu.visible, "Grete opens the shop")
+	await tap("ui_cancel")
+	check(not main._map._marks["3"].visible, "then the mark is gone")
+	var walkers := sim.get_walkers()
+	check(walkers.size() == 5 * MapView.WALKER_STRIDE, "four people and a cat walk about")
+	fast(600)
+	check(sim.get_walkers() != walkers, "and do not stand still")
+	for tile in ["5", "6", "7", "8", "9"]:
+		talk_to(tile, [])
+	check(farm.has_flag("met_wick") and farm.has_flag("met_aas"), "Ben has met them")
+	talk_to("2", ["brought you"])
+	check(main.menu.visible, "a present can be chosen")
+	line("Carrots").pressed.emit()
+	talk_through([])
+	check(farm.get_count(FarmSim.CARROT) == 1, "and is given")
+	sim.stand_below("N")
+	fast(1)
+	press("interact")
+	talk_through([])
+	await tap("journal")
+	check(main.menu.visible and main.menu._title.text.contains("To do"), "the journal knows what to do")
+	await process_frame
+	check(main.menu._title.position.y >= 0, "that fits on the screen")
+	line("People").pressed.emit()
+	check(main.menu._title.text.contains("Iwan: knows Ben"), "the journal knows the people")
+	await process_frame
+	check(main.menu._title.position.y >= 0, "the journal fits on the screen")
+	await tap("ui_cancel")
+
+
+func check_trade() -> void:
+	var farm: FarmSim = main.farm
+	main.sim.stand_below("S")
+	fast(1)
+	press("interact")
+	check(main.menu.visible, "the cart opens its menu")
+	var money := farm.get_money()
+	line("Buy 5 carrot").pressed.emit()
+	check(farm.get_money() == money - 15 and farm.get_count(FarmSim.CARROT_SEED) == 11, "seeds can be bought")
+	check(line("Buy 5 cabbage").disabled, "what is too expensive cannot be chosen")
+	check(line("Sell 1 carrots").text.contains("short for Lo's bet"), "the cart warns before an errand is sold")
+	line("Sell 1 carrots").pressed.emit()
+	check(farm.get_money() == money - 15 + 8, "carrots can be sold")
+	var screen := Rect2(Vector2.ZERO, main.get_viewport_rect().size)
+	await process_frame
+	check(screen.encloses(main.menu._list.get_global_rect()) and main.menu._title.position.y >= 0, "the menu fits on the screen")
+	await tap("ui_cancel")
+	check(not main.menu.visible, "back leaves the cart")
+
+	farm.cheat()
+	farm.cheat()
+	main.sim.stand_below("A")
+	fast(1)
+	press("interact")
+	line("Scythe +1").pressed.emit()
+	check(farm.get_weapon() == 1, "the anvil makes the scythe better")
+	await tap("ui_cancel")
+
+
+func check_well() -> void:
+	var farm: FarmSim = main.farm
+	main.go_to_sleep()
+	talk_through([])
+	check(main.area == "house", "Ben wakes up in the house")
+	check(main._ground_fx.trails.size() == 1, "wet footprints lead from the stove to the door")
+	for tile in ["K", "Q", "a"]:
+		talk_to(tile, [])
+	main.go_outside()
+	check(farm.get_goals()[0].contains("footprints"), "footprints in the morning")
+	check(main._ground_fx.trails.size() == 1, "they can be seen from the house to the well")
+	check(not main._map._lunch.visible, "nobody sits in the field yet")
+	talk_to("W", ["name"])
+	check(main._map._lunch.visible, "Lunch moves into the field")
+	check(main._ground_fx.trails.is_empty(), "and the footprints have done their job")
+	talk_to("L", ["Knock"])
+	main.travel()
+	talk_to("2", ["lives in my well"])
+	talk_to("2", ["Three carrots"])
+	talk_to("4", [])
+	talk_to("1", [])
+	main.travel()
+	main.sim.stand_below("W")
+	fast(1)
+	check(main.hud.prompt.contains("repair"), "the well wants to be repaired")
+	var money := farm.get_money()
+	press("interact")
+	var winch: WinchGame = main.winch
+	check(winch.visible and paused, "the winch opens")
+	await tap("ui_cancel")
+	check(not winch.visible and not paused and not farm.has_well(), "and can be left")
+	press("interact")
+	winch.advance()
+	Input.action_press("attack")
+	var before := 0.0
+	for i in 60 * 60:
+		var swing: float = winch.winch.get_swing()
+		var lean := swing + (swing - before) * 40.0
+		before = swing
+		Input.action_release("move_left")
+		Input.action_release("move_right")
+		if absf(lean) > 0.04:
+			Input.action_press("move_left" if lean > 0.0 else "move_right")
+		winch.advance()
+		if winch.phase == WinchGame.DONE:
+			break
+	for action in ["move_left", "move_right", "attack"]:
+		Input.action_release(action)
+	check(winch.phase == WinchGame.DONE and winch.winch.get_stars() == 3, "steady hands get three stars")
+	winch.advance()
+	Input.action_press("attack")
+	winch.advance()
+	Input.action_release("attack")
+	check(farm.has_well() and farm.get_money() == money - 30, "the well is repaired, with material saved")
+	talk_through([])
+	fast(1)
+	check(not winch.visible and main.hud.prompt.contains("climb down"), "now it leads down")
+
+
+## Walks up to enemies and hammers the button, until the room is clear.
+func clear_room() -> bool:
+	var sim: WorldSim = main.sim
+	for i in 60 * 90:
+		var closest := Vector2.INF
+		var enemies := sim.get_enemies()
+		for e in range(0, enemies.size(), WorldSim.ENEMY_STRIDE):
+			var to := Vector2(enemies[e + 2], enemies[e + 3]) - sim.get_player_position()
+			if to.length() < closest.length():
+				closest = to
+		for action in ["move_left", "move_right", "move_up", "move_down", "attack", "potion"]:
+			Input.action_release(action)
+		if closest != Vector2.INF:
+			Input.action_press("move_right" if closest.x > 0 else "move_left", clampf(absf(closest.x) / 20.0, 0.3, 1.0))
+			Input.action_press("move_down" if closest.y > 0 else "move_up", clampf(absf(closest.y) / 20.0, 0.3, 1.0))
+		if i % 2:
+			Input.action_press("attack")
+			if sim.get_player_health() < 70:
+				Input.action_press("potion")
+		fast(1)
+		if sim.is_room_clear() or sim.get_player_state() == WorldSim.STATE_DEAD:
+			break
+	for action in ["move_left", "move_right", "move_up", "move_down", "attack", "potion"]:
+		Input.action_release(action)
+	fast(60)  # the last swing ends
+	return sim.is_room_clear()
+
+
+func check_cellar() -> void:
+	var farm: FarmSim = main.farm
+	var sim: WorldSim = main.sim
+	var ore := farm.get_count(FarmSim.ORE)
+	press("interact")
+	talk_through([])
+	check(main.area == "cellar_1" and sim.get_room() == 1, "the well leads into the cellar")
+	check(sim.get_food(WorldSim.FOOD_CARROT) == 3, "with three carrots")
+	sim.stand_below("d")
+	fast(1)
+	check(main.hud.prompt == "", "the door is closed at first")
+	check(clear_room(), "the first room can be cleared")
+	sim.stand_below("d")
+	fast(60)
+	check(main.hud.prompt.contains("deeper"), "then the door opens")
+	var health := sim.get_player_health()
+	press("interact")
+	check(sim.get_room() == 2 and main.area == "cellar_2", "and leads to the second room")
+	check(sim.get_player_health() == health, "wounds stay")
+	check(clear_room(), "the second room can be cleared")
+	sim.stand_below("U")
+	fast(200)
+	var loot := sim.get_loot(WorldSim.LOOT_ORE)
+	check(loot > 0, "there is ore")
+	check(main.hud.prompt.contains("climb up"), "the rope leads up")
+	press("interact")
+	check(main.area == "farm" and farm.get_count(FarmSim.ORE) == ore + loot, "the ore comes home")
+	check(farm.get_minute() >= FarmSim.EVENING, "it is evening")
+	sim.stand_below("W")
+	fast(1)
+	check(main.hud.prompt.contains("tomorrow"), "one run a day")
+
+
+func check_death() -> void:
+	var farm: FarmSim = main.farm
+	main.sim.stand_below("C")
+	fast(1)
+	press("interact")
+	check(main.area == "house", "the house can be entered")
+	main.sim.stand_below("V")
+	fast(1)
+	press("interact")
+	check(main.menu.visible, "the house offers the bed")
+	line("Sleep").pressed.emit()
+	check(farm.get_day() == 3 and main.area == "house" and not paused, "the next day begins")
+	main.go_outside()
+	main.sim.stand_below("W")
+	fast(1)
+	press("interact")
+	check(main.area == "cellar_1", "the cellar is open again")
+	fast(60 * 120)
+	check(main.sim.get_player_state() == WorldSim.STATE_DEAD, "standing around is deadly there too")
+	press("attack")
+	check(main.area == "house" and farm.get_day() == 4, "Ben wakes up at home")
+	farm.step()
+	for i in 60 * 60 * 13:
+		if farm.get_day() > 4:
+			break
+		if farm.get_minute() < FarmSim.MIDNIGHT - 1:
+			farm.step()
+		else:
+			fast(1)
+	check(farm.get_day() == 5, "at midnight he falls asleep")
+
+
+func check_save() -> void:
+	var farm: FarmSim = main.farm
+	var map := FileAccess.get_file_as_string("res://maps/farm.txt")
+	var other := FarmSim.new()
+	check(main.save.read(other, map) and other.get_save() == farm.get_save(), "the morning is saved")
+	var file := FileAccess.open(SAVE, FileAccess.WRITE)
+	file.store_string("bensfarm 1\nday")
+	file.close()
+	check(main.save.read(other, map) and other.get_day() == 4, "a broken save falls back to the day before")
+	check(FileAccess.file_exists(SAVE + ".broken"), "and is kept")
 
 
 func check_labels() -> void:

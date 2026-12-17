@@ -19,6 +19,7 @@ func _run() -> void:
 	var between := int((float(args[2]) if args.size() > 2 else 2.0) * 60)
 	var main: Node = load("res://scenes/main.tscn").instantiate()
 	main.settings.path = "user://fight_shots.cfg"
+	main.tells_story = false
 	root.add_child(main)
 	main.sfx.enabled = false
 	main.enter("training", 5)

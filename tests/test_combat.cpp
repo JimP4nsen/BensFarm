@@ -310,6 +310,93 @@ TEST(hitch_flies_to_posts_and_fences_but_not_to_walls) {
     CHECK(w.player().state == PlayerState::Walk);
 }
 
+TEST(a_puffball_bursts_all_round_and_a_roll_passes_through) {
+    for (const bool rolls : {false, true}) {
+        World w = empty_hall();
+        const int id = place(w, EnemyKind::Puffball, 24);
+        while (find(w, id)->state != EnemyState::Windup) w.step({});
+        const int friendly = place(w, EnemyKind::Turnip, 50); // has no time to attack before the burst
+        steps(w, spec(EnemyKind::Puffball).windup - 5);
+        const int before = find(w, friendly)->health;
+        CHECK(length(find(w, friendly)->pos() - find(w, id)->pos()) < px(kBurstReach));
+        bool burst = false;
+        for (int i = 0; i < 12 && !burst; ++i) {
+            w.step(rolls && i == 0 ? Input{0, kAxisMax, 0, 0, kDodge} : Input{});
+            burst = saw(w, EventType::Burst);
+        }
+        CHECK(burst);
+        CHECK_EQ(find(w, friendly)->health, before - kBurstDamage);
+        steps(w, 20);
+        CHECK_EQ(w.player().health, rolls ? kPlayerHealth : kPlayerHealth - spec(EnemyKind::Puffball).damage);
+    }
+}
+
+TEST(the_lid_of_a_spud_stops_light_swings_from_the_front) {
+    World w = empty_hall();
+    const int id = place(w, EnemyKind::Spud, 30);
+    steps(w, kEmergeSteps + 1);
+    w.step(press(kAttack));
+    CHECK(until(w, EventType::Block, 12));
+    CHECK_EQ(find(w, id)->health, spec(EnemyKind::Spud).health);
+    // The whole combo breaks the guard.
+    bool broken = false;
+    for (int i = 0; i < 60 && !broken; ++i) {
+        w.step(press(i % 2 ? kAttack : 0));
+        broken = saw(w, EventType::Stagger);
+    }
+    CHECK(broken);
+}
+
+TEST(heavy_swing_and_rope_get_past_the_lid) {
+    World heavy = empty_hall();
+    const int id = place(heavy, EnemyKind::Spud, 36);
+    CHECK(until(heavy, EventType::ChargeReady, 80, press(kAttack)));
+    CHECK(find(heavy, id)->state == EnemyState::Chase || find(heavy, id)->state == EnemyState::Windup);
+    CHECK(until(heavy, EventType::Hit, 12));
+    CHECK_EQ(find(heavy, id)->health, spec(EnemyKind::Spud).health - kSwings[kHeavy].damage);
+
+    World rope = empty_hall();
+    const int pulled = place(rope, EnemyKind::Spud, 90);
+    steps(rope, kEmergeSteps + 1);
+    rope.step(press(kHitch));
+    for (int i = 0; i < 60 && find(rope, pulled)->state != EnemyState::Stagger; ++i) rope.step({});
+    rope.step(press(kAttack));
+    CHECK(until(rope, EventType::Hit, 12));
+    CHECK_EQ(find(rope, pulled)->health, spec(EnemyKind::Spud).health - kSwings[0].damage);
+}
+
+TEST(a_spud_can_be_hit_from_behind) {
+    World w = empty_hall();
+    const int id = place(w, EnemyKind::Spud, 30);
+    while (find(w, id)->state != EnemyState::Windup) w.step({});
+    steps(w, spec(EnemyKind::Spud).windup - kAimLockSteps); // from here on it does not turn any more
+    w.step({kAxisMax, 0, 0, 0, kDodge});
+    for (int i = 0; i < 60 && w.player().x <= find(w, id)->x; ++i) w.step(kRight);
+    CHECK(w.player().x > find(w, id)->x);
+    const bool hit = [&] {
+        for (int i = 0; i < 70; ++i) { // after it
+            const Vec to = with_length(find(w, id)->pos() - w.player().pos(), kAxisMax);
+            const bool close = length(find(w, id)->pos() - w.player().pos()) < px(34);
+            w.step({to.x, to.y, to.x, to.y, close && i % 2 ? kAttack : 0});
+            CHECK(!saw(w, EventType::Block));
+            if (saw(w, EventType::Hit)) return true;
+        }
+        return false;
+    }();
+    CHECK(hit);
+}
+
+TEST(new_kinds_come_in_the_later_waves) {
+    for (int wave = 1; wave <= 6; ++wave) CHECK(wave_spec(wave).puffballs + wave_spec(wave).spuds == 0);
+    CHECK(wave_spec(7).puffballs > 0);
+    CHECK(wave_spec(8).spuds > 0);
+    const auto total = [](const Wave &w) { return w.turnips + w.casks + w.onions + w.puffballs + w.spuds; };
+    for (int wave = 10; wave <= 40; ++wave) {
+        CHECK(wave_spec(wave).puffballs > 0 && wave_spec(wave).spuds > 0);
+        CHECK(total(wave_spec(wave)) >= total(wave_spec(wave - 1)));
+    }
+}
+
 TEST(only_a_few_attack_at_the_same_time) {
     World w;
     CHECK(w.load_map(training_map()).empty());
