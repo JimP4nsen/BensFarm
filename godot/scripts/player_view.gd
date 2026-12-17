@@ -1,6 +1,6 @@
 class_name PlayerView
 extends Sprite2D
-## Shows the player: 16 x 24 frames, one row per facing (WorldSim.FACING_*), four columns of walking.
+## One row per facing (WorldSim.FACING_*), four columns of walking.
 
 const WALK_FPS := 8.0
 
@@ -12,7 +12,8 @@ func _init() -> void:
 	hframes = 4
 	vframes = 4
 	centered = false
-	offset = Vector2(-8, -24)
+	offset = -Vector2(texture.get_size().x / hframes / 2.0, texture.get_size().y / vframes)
+	scale = Vector2.ONE * 0.5
 
 
 ## Called once per physics step.

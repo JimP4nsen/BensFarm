@@ -11,6 +11,8 @@ inline constexpr int kTileSize = 16; // pixels
 // A map is drawn as text, one character per tile:
 //   . grass   , path    s field soil   ~ water   T tree   r rock   f fence
 //   # house wall   R roof   D door   @ where the player starts (on a path)
+//   X solid footprint   C cottage   B barn   W well   u duck (water)
+//   c carrots   l cabbage   p sprouts   m watered soil   L Lunch (all on soil)
 class TileMap {
 public:
     // Replaces the map. Returns an empty string, or what is wrong with the text

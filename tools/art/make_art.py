@@ -1,9 +1,6 @@
-"""Draws the placeholder art into godot/art/.  Needs Python with Pillow.
+"""Generate terrain, fences, lily pads, and launcher art into godot/art/ with Pillow.
 
-    python tools/art/make_art.py [name ...]      (no name: everything)
-
-Once a picture is replaced by real art, delete its function here, or it will be overwritten.
-Sizes and layouts are the contract with the game: see "Art" in README.md.
+    python tools/art/make_art.py [name ...]   (no name generates everything)
 """
 import random
 import sys
@@ -13,94 +10,147 @@ from PIL import Image, ImageDraw
 
 ART = Path(__file__).resolve().parents[2] / "godot" / "art"
 T = 16
+GRASS = "#86a046"
+WOOD = "#906039"
+WOOD_DARK = "#513a2a"
 
 
-def noise(d, x, y, colours, count, seed):
-    rnd = random.Random(seed)
-    for _ in range(count):
-        d.point((x + rnd.randrange(T), y + rnd.randrange(T)), rnd.choice(colours))
+def canvas(width, height):
+    image = Image.new("RGBA", (width, height))
+    return image, ImageDraw.Draw(image)
 
 
 def tiles():
-    """One row of 16 x 16 tiles; the order is TILES in godot/scripts/map_view.gd."""
-    img = Image.new("RGBA", (T * 9, T))
-    d = ImageDraw.Draw(img)
+    """Columns are terrain types in MapView. Rows are their four variants."""
+    size = 2 * T
+    materials = (
+        (GRASS, ("#82993f", "#91a648", "#a0ae4f", "#758d40")),
+        ("#d5a159", ("#dba95e", "#c89250", "#e7b66b", "#bd9052")),
+        ("#87543d", ("#925b41", "#9d684a", "#784834", "#714434")),
+        ("#24647a", ("#286e84", "#28778d", "#21596f", "#2f7b8d")),
+        ("#d6b38a", ("#ecc99c", "#be9874", "#e2bd91", "#d0a67d")),
+        ("#a14431", ("#ca6039", "#873c32", "#bc6039", "#9a3e32")),
+        (WOOD, ("#a17548", "#745038", "#b57f51", "#835636")),
+    )
+    image, _ = canvas(7 * size, 4 * size)
+    for variant in range(4):
+        rng = random.Random(170 + variant)
+        for column, (base, palette) in enumerate(materials):
+            tile = Image.new("RGBA", (size, size), base)
+            d = ImageDraw.Draw(tile)
+            for _ in range(18):
+                x, y = rng.randrange(1, size-2), rng.randrange(1, size-2)
+                width = rng.randrange(2, 9)
+                color = rng.choice(palette)
+                d.polygon([(x-2, y), (x, y-2), (x+width-2, y-2), (x+width, y),
+                           (x+width-3, y+1), (x+1, y+2)], color)
+                if column == 0 and rng.random() < 0.30:
+                    d.line([(x, y), (x+1, y+2), (x+2, y-2)], "#a2b050")
+                elif column == 1 and rng.random() < 0.35:
+                    d.point([(x, y), (x+2, y-3)], "#efb96c")
+            if column == 2:
+                for y in (6, 21):
+                    d.line((0, y, 31, y), "#704332")
+                    d.line((1, y + 1, 29, y + 1), "#9c6547")
+                    d.point([(2, y-1), (10, y+2), (17, y-2), (25, y+1)], "#b67d55")
+            elif column == 3:
+                for x, y, width in ((3, 5+variant, 6), (19, 16+variant, 10), (6+variant, 26, 5)):
+                    d.line((x, y, x + width, y), "#3c93a2")
+                    d.line((x+1, y+1, x+width+2, y+1), "#2c788c")
+            elif column == 4:
+                d.line((0, 0, 0, 31), WOOD_DARK, 4)
+            elif column == 5:
+                for y in (8, 20, 30):
+                    d.line((0, y, 31, y), "#71392e", 2)
+            elif column == 6:
+                d.rectangle((3, 0, 28, 31), "#5e382d", outline=WOOD_DARK, width=2)
+                d.rectangle((22, 16, 23, 17), "#e7b463")
+            image.paste(tile, (column * size, variant * size))
+    return image
 
-    def base(i, colour, specks, count=18):
-        d.rectangle((i * T, 0, i * T + T - 1, T - 1), colour)
-        noise(d, i * T, 0, specks, count, i)
-
-    base(0, "#4f8a4a", ["#62a058", "#437a42"])           # grass
-    base(1, "#b08a5a", ["#c49c68", "#9a7649"])           # path
-    base(2, "#6e4a34", ["#7d5740", "#5c3c2a"])           # soil
-    for y in (3, 8, 13):
-        d.line((2 * T, y, 3 * T - 1, y), "#5c3c2a")
-    base(3, "#3a6ea5", ["#3f78b2"])                      # water
-    d.line((3 * T + 2, 5, 3 * T + 6, 5), "#7fb2dc")
-    d.line((3 * T + 9, 11, 3 * T + 13, 11), "#7fb2dc")
-    base(4, "#4f8a4a", ["#62a058", "#437a42"])           # rock on grass
-    d.ellipse((4 * T + 2, 4, 4 * T + 13, 14), "#7d8290", "#4a4e5c")
-    d.line((4 * T + 5, 6, 4 * T + 8, 6), "#a9aebb")
-    base(5, "#4f8a4a", ["#62a058", "#437a42"])           # fence on grass
-    for x in (2, 11):
-        d.rectangle((5 * T + x, 2, 5 * T + x + 2, 14), "#8a5f3c", "#5a3b28")
-    for y in (5, 10):
-        d.line((5 * T, y, 6 * T - 1, y), "#a8784c")
-    base(6, "#9a7650", ["#8a6846"])                      # wall: weathered boards
-    for x in (3, 7, 11, 15):
-        d.line((6 * T + x, 0, 6 * T + x, 15), "#6e5238")
-    base(7, "#8e4038", ["#a04c40"], 8)                   # roof with missing shingles
-    for y in (3, 7, 11, 15):
-        d.line((7 * T, y, 8 * T - 1, y), "#662c2c")
-    d.rectangle((7 * T + 9, 4, 7 * T + 12, 6), "#3c2424")
-    base(8, "#9a7650", ["#8a6846"])                      # door
-    d.rectangle((8 * T + 2, 0, 8 * T + 13, 15), "#4e3222", "#2e1c14")
-    d.point((8 * T + 11, 8), "#f0c860")
-    return img
 
 
-def tree():
-    """24 x 36, stands on the bottom middle."""
-    img = Image.new("RGBA", (24, 36))
-    d = ImageDraw.Draw(img)
-    d.rectangle((10, 24, 14, 35), "#6e4a34", "#3e281e")
-    d.ellipse((1, 6, 22, 28), "#2f6238", "#1e4030")
-    d.ellipse((4, 1, 19, 18), "#3f7c42", "#1e4030")
-    d.ellipse((7, 4, 13, 9), "#5c9c50")
-    return img
-
-
-def player():
-    """16 x 24 frames, feet at the bottom middle. Rows: down, up, left, right. Column 0 stands,
-    columns 0-3 are the walk."""
-    img = Image.new("RGBA", (16 * 4, 24 * 4))
-    d = ImageDraw.Draw(img)
-    ink, skin, hair, shirt, trousers = "#22182a", "#e8b48c", "#6e3c28", "#b84a3c", "#3c4a78"
-    for row in range(4):
-        for col in range(4):
-            x, y = col * 16, row * 24
-            bob = col % 2
-            step = {0: 0, 1: 1, 2: 0, 3: -1}[col]
-            for leg, lift in ((5, max(0, step)), (8, max(0, -step))):
-                d.rectangle((x + leg, y + 18, x + leg + 2, y + 23 - 2 * lift), trousers)
-                d.line((x + leg, y + 23 - 2 * lift, x + leg + 2, y + 23 - 2 * lift), ink)
-            y -= bob
-            d.rectangle((x + 4, y + 11, x + 11, y + 18), shirt, ink)
-            for arm in ([3, 12] if row < 2 else [7]):
-                d.line((x + arm, y + 12, x + arm, y + 16), skin)
-            d.rectangle((x + 3, y + 2, x + 12, y + 10), skin, ink)
-            d.rectangle((x + 3, y + 1, x + 12, y + 4), hair)
+def edges():
+    """Fringes, convex corners, and occasional shoreline stones, rotated by column."""
+    image, _ = canvas(4 * T, 6 * T)
+    for row in range(3):
+        edge, d = canvas(T, T)
+        rng = random.Random(42)
+        for x in range(T):
+            depth = rng.choice((2, 2, 3, 3, 4))
             if row == 0:
-                d.point([(x + 6, y + 7), (x + 9, y + 7)], ink)
+                d.line((x, 0, x, depth), GRASS)
+                d.point((x, depth), rng.choice(("#9aa84b", "#a2aa53", "#a99c52")))
             elif row == 1:
-                d.rectangle((x + 4, y + 4, x + 11, y + 9), hair)
-            elif row == 2:
-                d.rectangle((x + 8, y + 4, x + 12, y + 8), hair)
-                d.point((x + 5, y + 7), ink)
+                d.line((x, 0, x, depth + 1), "#35879a")
+                d.line((x, 0, x, depth - 1), "#646e57")
+                d.point((x, 0), rng.choice(("#a09b69", "#b3a373", "#818751")))
             else:
-                d.rectangle((x + 3, y + 4, x + 7, y + 8), hair)
-                d.point((x + 10, y + 7), ink)
-    return img
+                d.line((x, 0, x, depth - 1), "#786f51")
+                d.point((x, depth - 1), rng.choice((GRASS, "#aab454", "#9da84b")))
+        for side in range(4):
+            region = edge.rotate(-90 * side)
+            image.paste(region, (side * T, row * T))
+    for row in (3, 4):
+        corner, d = canvas(T, T)
+        for y, width in enumerate((10, 9, 7, 6, 5, 4, 3, 3, 2, 1)):
+            d.line((0, y, width - 1, y), GRASS)
+            d.point((width, y), "#8f9b51" if row == 3 else "#817751")
+        for side in range(4):
+            image.paste(corner.rotate(-90 * side), (side * T, row * T))
+    stone, d = canvas(T, T)
+    d.polygon([(2, 0), (12, 0), (14, 3), (12, 6), (7, 7), (2, 5), (1, 2)],
+              "#80796a", outline="#55594d")
+    d.polygon([(3, 1), (10, 0), (12, 2), (10, 4), (5, 4), (2, 2)], "#b9a98c")
+    d.line((2, 4, 5, 5), "#8a974f")
+    for side in range(4):
+        image.paste(stone.rotate(-90 * side), (side * T, 5 * T))
+    return image
+
+
+def fence():
+    """One 32 × 48 frame per north, east, south, west connection mask."""
+    image, _ = canvas(32 * 16, 48)
+    for mask in range(16):
+        tile, d = canvas(32, 48)
+        d.ellipse((6, 28, 26, 47), "#687446")
+        for bit, box in ((1, (12, 0, 21, 33)), (2, (16, 23, 31, 32)),
+                         (4, (12, 32, 21, 47)), (8, (0, 23, 17, 32))):
+            if mask & bit:
+                x, y, right, bottom = box
+                d.rectangle(box, WOOD)
+                if bit in (2, 8):
+                    d.line((x, y, right, y), "#e7b76c", 2)
+                    d.line((x, bottom-1, right, bottom-1), "#735039", 2)
+                    d.line((x+1, y+4, right-1, y+4), "#a87343")
+                else:
+                    d.line((x, y, x, bottom), "#c89658", 2)
+                    d.line((right, y, right, bottom), WOOD_DARK, 2)
+        d.polygon([(10, 42), (10, 18), (16, 11), (20, 13), (23, 19),
+                   (23, 40), (20, 44), (12, 44)], "#b68048", outline=WOOD_DARK, width=2)
+        d.polygon([(14, 17), (16, 14), (20, 17), (17, 20), (12, 20)], "#ebba74")
+        d.line([(12, 40), (12, 23), (14, 21)], "#e1a95e", 2)
+        d.line([(19, 23), (20, 31), (20, 41)], "#8e5c38", 2)
+        d.line([(16, 32), (15, 35), (16, 41)], "#9c683f")
+        d.point([(15, 22), (17, 34), (13, 30)], "#f2c389")
+        d.ellipse((14, 23, 18, 27), "#695448", outline="#604432")
+        d.line((15, 24, 16, 24), "#d8bd93")
+        d.point((18, 28), "#6f513b")
+        image.paste(tile, (mask * 32, 0))
+    return image
+
+
+def pondlife():
+    image, d = canvas(32, 32)
+    d.arc((1, 11, 30, 28), 5, 170, "#4b99a1")
+    d.polygon([(3, 19), (7, 14), (17, 13), (23, 17), (24, 22), (15, 25), (7, 24)],
+              "#7d9d49", outline="#3d7246")
+    d.line([(6, 19), (12, 16), (20, 17)], "#abba54")
+    d.line([(15, 19), (23, 17)], "#4f8246")
+    d.ellipse((20, 7, 30, 12), "#9eb14a", outline="#5b8547")
+    d.line((25, 10, 29, 9), "#698e43")
+    return image
+
 
 
 def _sprout(size, margin, background):
@@ -140,7 +190,10 @@ def icon_monochrome():
     return img
 
 
-PICTURES = [tiles, tree, player, icon, icon_foreground, icon_background, icon_monochrome]
+PICTURES = [
+    tiles, edges, fence, pondlife,
+    icon, icon_foreground, icon_background, icon_monochrome,
+]
 
 if __name__ == "__main__":
     names = sys.argv[1:]

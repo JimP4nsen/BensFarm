@@ -5,6 +5,7 @@ extends Node2D
 
 const FONT := preload("res://fonts/text.fnt")
 const FONT_SIZE := 11  # the font's own size: others would blur
+const WORLD_SCALE := 2  # two art pixels for every simulation pixel
 
 var sim := WorldSim.new()
 
@@ -20,10 +21,11 @@ func _ready() -> void:
 		return
 	var map := MapView.new()
 	map.build(sim)
+	map.scale = Vector2.ONE * WORLD_SCALE
 	add_child(map)
 	map.things.add_child(_player)
 
-	var size := sim.get_map_size() * MapView.TILE
+	var size := sim.get_map_size() * MapView.TILE * WORLD_SCALE
 	_camera.limit_left = 0
 	_camera.limit_top = 0
 	_camera.limit_right = size.x
@@ -34,12 +36,20 @@ func _ready() -> void:
 
 	var layer := CanvasLayer.new()
 	add_child(layer)
-	_overlay.position = Vector2(4, 2)
+	_overlay.position = Vector2(8, 4)
+	_overlay.scale = Vector2.ONE * WORLD_SCALE
 	_overlay.add_theme_font_override("font", FONT)
 	_overlay.add_theme_font_size_override("font_size", FONT_SIZE)
 	_overlay.add_theme_color_override("font_shadow_color", Color.BLACK)
-	_overlay.visible = OS.is_debug_build()
+	_overlay.hide()
 	layer.add_child(_overlay)
+
+
+func _unhandled_key_input(event: InputEvent) -> void:
+	if (OS.is_debug_build() and event is InputEventKey and event.pressed
+			and not event.echo and event.keycode == KEY_F3):
+		_overlay.visible = not _overlay.visible
+		get_viewport().set_input_as_handled()
 
 
 func _physics_process(_delta: float) -> void:
@@ -60,4 +70,4 @@ func _controls() -> Node:
 
 func _show_player() -> void:
 	_player.show_state(sim.get_player_position(), sim.get_player_facing(), sim.is_player_moving())
-	_camera.position = _player.position
+	_camera.position = _player.position * WORLD_SCALE

@@ -9,7 +9,7 @@ with CMake, for Windows and Android (Retroid Pocket 6). The plan is in `todo.md`
 - `tests/` - core unit tests
 - `godot/` - Godot project: `scenes/main.gd` (game loop), `scripts/` (views, controls), `maps/` (maps as text),
   `art/` (generated), `tests/smoke_test.gd`
-- `tools/art/make_art.py` - draws the placeholder art
+- `tools/art/make_art.py` - regenerates the terrain, fence, lily pads, and launcher art
 - `.tools/` - Godot, CMake, Ninja, Aseprite (not committed, see below)
 
 ## Setup on a new machine
@@ -32,7 +32,7 @@ If Windows blocks the script: `powershell -ExecutionPolicy Bypass -File build.ps
 
 ## Controls
 Gamepad buttons go by their printed label. On Android the Nintendo layout of the Retroid is assumed (A on the right).
-Only moving does something so far; the other buttons are bound and shown in the debug line at the top.
+Only movement affects the farm so far. F3 toggles the input and performance overlay in desktop debug builds.
 
 | | Gamepad | Keyboard | In menus |
 |---|---|---|---|
@@ -49,12 +49,16 @@ Only moving does something so far; the other buttons are bound and shown in the 
 | Map and journal | Select | M | |
 
 ## Art
-The screen is 480 x 270, shown at 4x on 1920 x 1080. To replace a placeholder, save your picture under the same name
-and layout in `godot/art/`, and delete its function in `make_art.py` so that it is not overwritten.
+The [farm and character studies](design/concept/README.md) guide the playable art. Godot renders at 960 × 540
+with nearest-neighbor integer scaling. Map cells stay 16 × 16 in simulation coordinates and occupy
+32 × 32 art pixels. Sprites sort by their ground contact so Ben can walk in front of or behind scenery.
 
 | File | Layout |
 |---|---|
-| `tiles.png` | one row of 16 x 16 tiles: grass, path, soil, water, rock, fence, wall, roof, door |
-| `tree.png` | 24 x 36, the trunk ends at the bottom middle |
-| `player.png` | 4 columns (walk, the first one stands) x 4 rows (down, up, left, right), 16 x 24 each, feet at the bottom |
+| `tiles.png` | 32 × 32 frames with four variants per terrain type |
+| `edges.png` | 16 × 16 masks for paths and pond banks |
+| `fence.png` | 32 × 48 frames indexed by the four neighboring fence connections |
+| `garden.png` | five 32 × 36 frames for carrots, cabbage, sprouts, watered soil, and Lunch |
+| `player.png` | 72 × 84 frames, four poses per facing (down, up, left, right), feet at the bottom |
+| Cottage, barn, well, trees, and rocks | Individual transparent sprites, anchored at bottom center |
 | `icon*.png` | app icon 192 x 192, Android layers 432 x 432 |
