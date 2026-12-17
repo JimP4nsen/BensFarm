@@ -8,6 +8,9 @@ const SEED := preload("res://art/seed.png")
 const ROPE := Color("d23c34")
 const ROPE_DARK := Color("6e1c1e")
 const CUT := Color("fff3c4")
+const WARD := Color("9fd4ff")
+const ROOT_DARK := Color("4a3218")
+const ROOT_LIGHT := Color("9a7440")
 const HEIGHT := Vector2(0, -10)  # things fly this high above the ground
 const MAX_BITS := 240
 const NUMBER_STEPS := 40
@@ -63,6 +66,7 @@ func _draw() -> void:
 	for ghost in _ghosts:
 		draw_circle(ghost.at + HEIGHT, 9.0 - ghost.age * 0.5, Color(0.85, 0.95, 1.0, 0.22 * (1.0 - ghost.age / 12.0)))
 	_draw_rope()
+	_draw_guard()
 	_draw_cut()
 	_draw_seeds()
 	_draw_enemies()
@@ -108,6 +112,31 @@ func _draw_cut() -> void:
 				middle + Vector2.from_angle(a) * inner_a], [colour, colour, colour], [])
 
 
+## Ward: a ring at Ben's feet while the next blow would be stopped.
+func _draw_guard() -> void:
+	if not sim.is_guarding():
+		return
+	var at := sim.get_player_position() + Vector2(0, -2)
+	var pulse := 0.5 + 0.5 * sin(_steps * 0.3)
+	draw_arc(at, 11.0, 0.0, TAU, 24, Color(WARD, 0.45 + 0.3 * pulse), 1.5)
+
+
+## Wild: roots curl round the feet of whoever they hold, and sink back as the time runs out.
+func _draw_roots(at: Vector2, progress: float, seed_id: int) -> void:
+	var grown := minf(1.0, progress * 8.0) * (1.0 - smoothstep(0.8, 1.0, progress))
+	draw_set_transform(at, 0.0, Vector2(1.0, 0.4))
+	draw_circle(Vector2.ZERO, 13.0 * grown, Color(ROOT_DARK, 0.55))
+	draw_set_transform(Vector2.ZERO)
+	var height := 16.0 * grown
+	for i in 6:
+		var angle := TAU * i / 6.0 + seed_id
+		var foot := at + Vector2(cos(angle) * 11.0, sin(angle) * 4.0)
+		var bend := Vector2(-cos(angle) * 5.0, -height * 0.6)
+		var tip := foot + Vector2(-cos(angle) * 8.0, -height)
+		draw_polyline([foot, foot + bend, tip], ROOT_DARK, 3.0)
+		draw_polyline([foot + Vector2(0, -1), foot + bend, tip], ROOT_LIGHT, 1.0)
+
+
 func _draw_rope() -> void:
 	if sim.get_player_state() not in [WorldSim.STATE_HITCH, WorldSim.STATE_FLY]:
 		return
@@ -137,6 +166,8 @@ func _draw_enemies() -> void:
 		if enemies[i + 7] < 1.0:
 			draw_rect(Rect2(top - Vector2(9, 0), Vector2(18, 3)), Color("1a1418"))
 			draw_rect(Rect2(top - Vector2(8, -1), Vector2(16 * enemies[i + 7], 1)), Color("e0503c"))
+		if int(enemies[i + 4]) == WorldSim.ENEMY_ROOTED:
+			_draw_roots(at, enemies[i + 8], int(enemies[i]))
 		if int(enemies[i + 4]) == WorldSim.ENEMY_STUNNED:
 			for star in 3:
 				var angle := _steps * 0.12 + star * TAU / 3.0

@@ -36,6 +36,7 @@ void World::step_player(const Input &input) {
     p.safe = std::max(0, p.safe - 1);
     p.dodge_pause = std::max(0, p.dodge_pause - 1);
     p.hitch_pause = std::max(0, p.hitch_pause - 1);
+    p.guard = std::max(0, p.guard - 1);
     p.combo_window = std::max(0, p.combo_window - 1);
     p.moving = false;
     if (!p.knock.zero()) {
@@ -106,7 +107,7 @@ Vec World::aim(const Input &input, Vec move) const {
     return player_.dir;
 }
 
-Vec World::aim_help(Vec dir, int range, int cos_limit) const {
+Vec World::aim_help(Vec dir, int range, int cos_limit, bool *found) const {
     int closest = px(range);
     Vec best = dir;
     for (const Enemy &e : enemies_) {
@@ -116,6 +117,7 @@ Vec World::aim_help(Vec dir, int range, int cos_limit) const {
         if (distance <= closest && !to.zero() && cosine(dir, to) >= cos_limit) {
             closest = distance;
             best = with_length(to, kUnit);
+            if (found) *found = true;
         }
     }
     return best;
@@ -218,14 +220,72 @@ bool World::try_hitch(const Input &input, Vec move) {
     return true;
 }
 
-void World::end_hitch() {
+void World::end_hitch(bool landed) {
     if (Enemy *e = find_enemy(player_.hooked); e && e->state == EnemyState::Hooked) {
         set_enemy_state(*e, EnemyState::Stagger);
         e->timer = kStaggerSteps - kHitchStagger; // longer than usual: time for a swing
     }
-    player_.hooked = 0;
     player_.hitch_pause = kHitchPause;
     set_player_state(PlayerState::Walk);
+    if (landed) land();
+    player_.hooked = 0;
+}
+
+// --- Skills --------------------------------------------------------------------
+
+void World::land() {
+    Player &p = player_;
+    switch (setup_.skill) {
+    case Skill::None:
+        break;
+    case Skill::Blade: {
+        // Towards what he caught, else to the closest enemy in front of him; nothing to cut, no cut.
+        const Enemy *caught = find_enemy(p.hooked);
+        if (caught && caught->health > 0 && caught->pos() != p.pos()) {
+            p.dir = with_length(caught->pos() - p.pos(), kUnit);
+        } else {
+            bool found = false;
+            p.dir = aim_help(p.dir, kCutSwing.reach + kAimHelpExtra, kAimHelpCos, &found);
+            if (!found) break;
+        }
+        start_cut();
+        break;
+    }
+    case Skill::Ward:
+        p.guard = kGuardSteps;
+        event(EventType::Brace, p.pos());
+        for (Enemy &e : enemies_) {
+            const Vec away = e.pos() - p.pos();
+            if (e.health <= 0 || e.state == EnemyState::Emerge || length(away) > px(kWardReach + spec(e.kind).radius)) continue;
+            hit_enemy(e, 0, kWardPoise, with_length(away.zero() ? p.dir : away, kWardKnock));
+        }
+        break;
+    case Skill::Wild: {
+        int first = 1;
+        for (Enemy &e : enemies_) {
+            // A cask stunned against the wall stays stunned: it takes double damage that way.
+            if (e.health <= 0 || e.state == EnemyState::Emerge || e.state == EnemyState::Stunned ||
+                length(e.pos() - p.pos()) > px(kRootReach)) {
+                continue;
+            }
+            set_enemy_state(e, EnemyState::Rooted);
+            e.knock = {};
+            event(EventType::Root, e.pos(), first);
+            first = 0;
+        }
+        if (first) event(EventType::Root, p.pos(), 1); // they come up anyway, so that one sees where they would
+        break;
+    }
+    }
+}
+
+void World::start_cut() {
+    ++swings_;
+    attack_buffer_ = 0;
+    player_.swing = kCut;
+    player_.facing = facing_of(player_.dir, player_.facing);
+    set_player_state(PlayerState::Swing);
+    event(EventType::Swing, player_.pos(), kCut);
 }
 
 void World::step_hook() {
@@ -239,7 +299,8 @@ void World::step_hook() {
         const Vec to = p.pos() - e->pos();
         const bool free = move_enemy(*e, with_length(to, std::min(kHitchPull, length(to))));
         p.hook = e->pos();
-        if (!free || length(p.pos() - e->pos()) <= px(kHitchArrive)) end_hitch();
+        const bool arrived = length(p.pos() - e->pos()) <= px(kHitchArrive);
+        if (!free || arrived) end_hitch(arrived);
         return;
     }
 
@@ -281,7 +342,7 @@ void World::step_fly() {
     if (arrived && e) hit_enemy(*e, strength(kHitchDamage), kHitchPoise, {});
     if (arrived || !free) {
         p.safe = std::max(p.safe, 10);
-        end_hitch();
+        end_hitch(arrived || !e); // a post stops him at its edge: that is where he lands
     }
 }
 
@@ -313,11 +374,20 @@ void World::eat(int pressed) {
 
 // --- Being hit -----------------------------------------------------------------
 
-void World::hurt_player(int damage, Vec push) {
+void World::hurt_player(int damage, Vec push, EnemyKind by, Enemy *who) {
     Player &p = player_;
     const bool rolls = p.state == PlayerState::Dodge && p.timer <= kDodgeSafeSteps;
     if (p.safe > 0 || rolls || p.state == PlayerState::Fly || p.state == PlayerState::Dead) return;
+    if (p.guard > 0) { // Ward: braced
+        p.guard = 0;
+        p.safe = kDodgeSafeSteps;
+        event(EventType::Guard, p.pos());
+        freeze(4);
+        if (who) hit_enemy(*who, 0, kWardPoise, with_length(push.zero() ? -p.dir : -push, kWardKnock));
+        return;
+    }
     if (p.state == PlayerState::Hitch) end_hitch();
+    last_hurt_by_ = static_cast<int>(by);
     damage = damage * (100 + kDepthDamage * setup_.depth) / 100;
     p.health = std::max(0, p.health - damage);
     p.knock = with_length(push, speed(260));

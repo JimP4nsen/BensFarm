@@ -23,12 +23,23 @@ const BED := "V"
 const DOOR := "d"
 const WAY_UP := "U"
 const RACK := "i"  # in the training room: the other weapon
+const BANNER := "n"  # in the training room: another skill to try
 const REACH := 24
 const FARM_PLACES := [WELL, HOUSE, LUNCH]
 const TOWN_PLACES := [CART, ANVIL, BOARD, "1", "2", "3", "4", "5", "6", "7", "8", MapView.CAT]
 const HOME_PLACES := {BED: "go to bed", "K": "look at the stove", "Q": "look at the table", "a": "look at the books"}
 const HOME_NODES := {"K": "house_stove", "Q": "house_table", "a": "house_books"}
 const DEAD_STEPS := 70  # until the question what to do next
+## By WorldSim.ENEMY_*: what finished Ben, and how to do better. Shown after a defeat.
+const CLUES := [
+	"A turnip's leap. It crouches first: roll sideways then",
+	"A rolling cask. Roll aside and let it hit the wall",
+	"An onion's seeds. A swing bats them back",
+	"A puffball's burst. When it swells, get out or hit it hard",
+	"A spud. Its lid stops light swings: go behind it, or heavy",
+]
+const KIND := ["turnip", "cask", "onion", "puffball", "spud"]
+const KINDS := ["turnips", "casks", "onions", "puffballs", "spuds"]
 const CROWD := 40
 const MEASURE_FRAMES := 120
 
@@ -38,6 +49,8 @@ const BLOOD := Color("c8382c")
 const ROPE := Color("e0584c")
 const SPORES := Color("b9c46a")
 const STEEL := Color("c9d2da")
+const ROOTS := Color("7a5a2e")
+const WARD := Color("9fd4ff")
 ## What flies off an enemy, by WorldSim.ENEMY_* kind.
 const PIECES := [Color("c98abb"), Color("a06a3c"), Color("e8a45c"), Color("cdb7a0"), Color("b98a52")]
 
@@ -90,6 +103,10 @@ var _frames: Array[float] = []
 var _muted := {}
 var _after_talk := Callable()
 var _training_weapon := WorldSim.WEAPON_SCYTHE  # what Ben took along, unless he changed it at the rack
+var _training_skill := WorldSim.SKILL_NONE      # what he has learned, unless he tries another at the banner
+var _practice := 0         # 1 + ENEMY_*: training against the kind that finished him, 0: the usual waves
+var _sleep_after_training := false  # he practises after a defeat: leaving the training room ends the day
+var _defeat := []          # lines of what happened, shown while he lies there
 
 
 func _ready() -> void:
@@ -147,7 +164,7 @@ func _wake_up() -> void:
 	enter(HOME)
 	sim.stand_below(BED)
 	_show()
-	tell("morning")
+	tell("morning", tell.bind("skill_point"))  # after a defeat: what he learned before he fell
 
 
 ## Along the road, from the farm to the town or back.
@@ -191,8 +208,10 @@ func enter(map_name: String, game_seed := -1) -> void:
 	var text := _map_text(map_name)
 	if map_name != TRAINING:
 		_training_weapon = farm.get_held_weapon()
-	var problem := sim.load_training(text, game_seed, farm.get_weapon(), _training_weapon) if map_name == TRAINING \
-			else sim.load_map(text, game_seed)
+		_training_skill = farm.get_skill()
+		_practice = 0
+	var problem := sim.load_training(text, game_seed, farm.get_weapon(), _training_weapon, _training_skill, _practice) \
+			if map_name == TRAINING else sim.load_map(text, game_seed)
 	_build(map_name, problem)
 
 
@@ -227,6 +246,25 @@ func climb_up() -> void:
 	farm.end_run(sim, false)
 	enter(FARM)
 	hud.say("Level %d is open now" % (farm.get_depth() + 1) if farm.get_depth() > before else "Home again")
+	tell("skill_point")
+
+
+## The training room against the kind that finished him, before the day ends. What he kept is settled.
+func practise(kind: int) -> void:
+	_training_weapon = farm.get_held_weapon()
+	_training_skill = farm.get_skill()
+	_practice = kind + 1
+	_sleep_after_training = true
+	enter(TRAINING)
+	hud.say("Practice: %s" % KINDS[kind])
+
+
+func leave_training() -> void:
+	if _sleep_after_training:
+		_sleep_after_training = false
+		go_to_sleep()
+	else:
+		enter(FARM)
 
 
 func go_to_sleep() -> void:
@@ -264,6 +302,8 @@ func _end_talk(events: PackedStringArray) -> void:
 			_open_cart()
 		elif event == "anvil":
 			_open_anvil()
+		elif event == "skills":
+			open_skills()
 		elif event.begins_with("present_"):
 			var who := event.trim_prefix("present_")
 			menu.open(People.presents(farm, who, _give.bind(who)), "A present for %s" % People.name_of(who))
@@ -299,6 +339,10 @@ func _open_anvil() -> void:
 	menu.open(trade.anvil(), trade.anvil_title, 230)
 
 
+func open_skills() -> void:
+	menu.open(trade.skills(), trade.skills_title, 300)
+
+
 ## The thief's way on the second morning, until Ben has found it: from the stove out of the door, and from the
 ## house to the well.
 func _footprints() -> Array:
@@ -322,6 +366,8 @@ func _build(map_name: String, problem: String) -> void:
 		push_error("%s: %s" % [map_name, problem])
 		return
 	area = map_name
+	_defeat = []
+	hud.note = []
 	_curtain.color.a = 1.0
 	if _map:
 		remove_child(_map)
@@ -523,16 +569,14 @@ func _offer(controls: Node) -> void:
 			_mute_held()  # still hammering the button from the fight
 			return
 		if sim.get_room() > 0:
-			hud.prompt = "%s: wake up at home, with half of the loot" % controls.label("attack")
-			if _pressed("attack"):
-				farm.end_run(sim, true)
-				go_to_sleep()
+			_offer_defeat(controls)
 			return
-		hud.prompt = "%s: try again     %s: back to the farm" % [controls.label("attack"), controls.label("dodge")]
+		hud.prompt = "%s: try again     %s: %s" % [controls.label("attack"), controls.label("dodge"),
+				"home to bed" if _sleep_after_training else "back to the farm"]
 		if _pressed("attack"):
 			enter(area)
 		elif _pressed("dodge"):
-			enter(FARM)
+			leave_training()
 		return
 	var offer := _offer_peaceful() if is_peaceful() else _offer_cellar()
 	if offer.is_empty():
@@ -544,6 +588,74 @@ func _offer(controls: Node) -> void:
 	if _pressed("interact"):
 		_mute_held()
 		offer[1].call()
+
+
+## After a defeat in the cellar: what he kept, what finished him, and a chance to practise against it.
+func _offer_defeat(controls: Node) -> void:
+	var kind := sim.get_last_hurt_by()
+	if _defeat.is_empty():
+		_defeat = _defeat_lines(kind)
+		farm.end_run(sim, true)  # what he keeps is settled now, whatever he does next
+	hud.note = _defeat
+	hud.prompt = "%s: wake up at home" % controls.label("attack")
+	if kind >= 0:
+		hud.prompt += "     %s: practise first" % controls.label("interact")
+	if _pressed("attack"):
+		go_to_sleep()
+	elif kind >= 0 and _pressed("interact"):
+		_mute_held()
+		practise(kind)
+
+
+func _defeat_lines(kind: int) -> Array:
+	var kept := []
+	var lost := []
+	for loot in Items.LOOT.size():
+		var had := sim.get_loot(loot)
+		var keeps := farm.get_kept_after_defeat(had)
+		var name: String = Items.NAMES[Items.LOOT[loot]].to_lower()
+		if keeps:
+			kept.append("%d %s" % [keeps, name])
+		if had > keeps:
+			lost.append("%d %s" % [had - keeps, name])
+	var lines := ["He keeps %s" % (", ".join(kept) if kept else "nothing") + ("; lost %s" % ", ".join(lost) if lost else "")]
+	if kind >= 0:
+		lines.append(CLUES[kind])
+	return lines
+
+
+## When the room is clear: the choice between the rope home and the door on. What is at stake, what waits
+## behind the door, and whether the ore is enough for Marta.
+func _stake_lines() -> Array:
+	var lines := []
+	var have := []
+	var keeps := []
+	for loot in Items.LOOT.size():
+		var name: String = Items.NAMES[Items.LOOT[loot]].to_lower()
+		if sim.get_loot(loot):
+			have.append("%d %s" % [sim.get_loot(loot), name])
+			keeps.append("%d %s" % [farm.get_kept_after_defeat(sim.get_loot(loot)), name])
+	if have:
+		lines.append("On him: %s. If he falls he keeps %s" % [", ".join(have), ", ".join(keeps)])
+	lines.append("Health %d, %d carrots left" % [sim.get_player_health(), sim.get_food(WorldSim.FOOD_CARROT)])
+	var next := sim.get_next_room()
+	if next.is_empty():
+		lines.append("The last room. Nothing more down here today")
+	else:
+		var foes := []
+		for kind in next.size():
+			if next[kind]:
+				foes.append("%d %s" % [next[kind], KIND[kind] if next[kind] == 1 else KINDS[kind]])
+		var room := "Behind the door: %s" % ", ".join(foes)
+		if sim.get_room() + 1 == sim.get_room_count():
+			room += ", then the chest: %d ore" % sim.get_chest(WorldSim.LOOT_ORE)
+		lines.append(room)
+	var price := farm.get_upgrade_price()
+	if price != Vector2i.ZERO:
+		var ore := farm.get_count(FarmSim.ORE) + sim.get_loot(WorldSim.LOOT_ORE)
+		lines.append("Marta's +%d: %d of %d ore" % [farm.get_weapon() + 1, ore, price.x] if ore < price.x
+				else "Enough ore for Marta's +%d" % (farm.get_weapon() + 1))
+	return lines
 
 
 ## [text, what happens], only [text] if it is not possible, or nothing.
@@ -594,8 +706,12 @@ func _offer_well() -> Array:
 
 
 func _offer_cellar() -> Array:
+	hud.note = _stake_lines() if sim.get_room() > 0 and sim.is_room_clear() else []
 	if area == TRAINING and sim.near_tile(RACK, REACH):
 		return ["train with the %s" % Trade.WEAPONS[1 - _training_weapon].to_lower(), _swap_training_weapon]
+	if area == TRAINING and sim.near_tile(BANNER, REACH):
+		var next := (_training_skill + 1) % WorldSim.SKILL_COUNT
+		return ["try %s" % Trade.SKILLS[next][0].to_lower() if next else "try without a skill", _swap_training_skill]
 	if sim.get_room() == 0 or not sim.is_room_clear():
 		return []
 	if sim.near_tile(DOOR, REACH):
@@ -603,6 +719,14 @@ func _offer_cellar() -> Array:
 	if sim.near_tile(WAY_UP, REACH):
 		return ["climb up with the loot", climb_up]
 	return []
+
+
+## Every skill can be tried here before the point is spent, and the waves begin again.
+func _swap_training_skill() -> void:
+	_training_skill = (_training_skill + 1) % WorldSim.SKILL_COUNT
+	enter(TRAINING)
+	sfx.play("pickup")
+	hud.say("%s: %s" % Trade.SKILLS[_training_skill])
 
 
 ## Here it costs nothing: both weapons, from the start, and the waves begin again.
@@ -629,16 +753,32 @@ func _react() -> void:
 		var value := events[i + 3]
 		match events[i]:
 			WorldSim.EVENT_SWING:
-				if sim.get_weapon() == WorldSim.WEAPON_HAMMER:
+				if value == WorldSim.CUT:
+					sfx.play("swing")
+				elif sim.get_weapon() == WorldSim.WEAPON_HAMMER:
 					sfx.play("heave")
 				else:
 					sfx.play("swing_heavy" if value >= 2 else "swing")
 			WorldSim.EVENT_IMPACT:
-				if sim.get_weapon() == WorldSim.WEAPON_HAMMER:  # the scythe makes its noise when it hits
+				if sim.get_weapon() == WorldSim.WEAPON_HAMMER and value != WorldSim.CUT:  # the scythe makes its noise when it hits
 					var heavy := value == 3
 					sfx.play("smash")
 					_fight_fx.burst(at, DUST, 16 if heavy else 8, 130.0 if heavy else 80.0, 4.0)
 					_jolt(6.0 if heavy else 3.5, 70 if heavy else 40, 0.8 if heavy else 0.5)
+			WorldSim.EVENT_BRACE:
+				sfx.play("brace")
+				_fight_fx.burst(at, WARD, 14, 110.0, 3.0)
+				_jolt(3.0, 50, 0.6)
+			WorldSim.EVENT_GUARD:
+				sfx.play("guard")
+				_fight_fx.number(at, "guard", WARD)
+				_fight_fx.burst(at, WARD, 10, 130.0)
+				_jolt(2.0, 40, 0.6)
+			WorldSim.EVENT_ROOT:
+				if value == 1:
+					sfx.play("root")
+					_jolt(2.5, 60, 0.5)
+				_fight_fx.burst(at, ROOTS, 8, 50.0, 3.0)
 			WorldSim.EVENT_CRASH:
 				sfx.play("crash")
 				_fight_fx.burst(at, DUST, 12, 120.0, 4.0)
@@ -704,6 +844,8 @@ func _react() -> void:
 				_map.open_up()
 				sfx.play("door")
 				hud.say("The way on is open" if value < sim.get_room_count() else "The chest springs open")
+				if not farm.has_flag("skill_point"):
+					hud.say("A skill point! " + ("The way on is open" if value < sim.get_room_count() else "And the chest"))
 			WorldSim.EVENT_PICKUP:
 				sfx.play("pickup")
 			WorldSim.EVENT_EAT:
@@ -724,7 +866,7 @@ func open_menu() -> void:
 	var items := [["Go on", func() -> void: pass, true]]
 	if area == TRAINING:
 		items.append(["Start the training again", enter.bind(TRAINING), true])
-		items.append(["Back to the farm", enter.bind(FARM), true])
+		items.append(["Home to bed" if _sleep_after_training else "Back to the farm", leave_training, true])
 	elif is_peaceful():
 		items.append(["Journal", open_journal, true])
 		if area == FARM:
@@ -796,7 +938,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		open_journal()
 	elif event.is_action_pressed("inventory") and is_peaceful():
 		get_viewport().set_input_as_handled()
-		menu.open(trade.bag(), trade.bag_title)
+		menu.open(trade.bag(open_skills), trade.bag_title)
 	elif OS.is_debug_build() and event is InputEventKey and event.pressed and not event.echo:
 		match event.keycode:
 			KEY_F3:

@@ -50,6 +50,9 @@ struct Setup {
     std::array<int, kLootCount> loot{};
     int depth = 0; // level of the cellar, 0 to kDepthCount - 1
     Weapon held = Weapon::Scythe;
+    Skill skill = Skill::None; // what the rope does when it lands
+    int practice = 0; // training only: 1 + EnemyKind, waves of that kind alone; 0: the usual waves
+    int cleared = 0;  // rooms of the cellar cleared in this run
 
     bool operator==(const Setup &) const = default;
 };
@@ -73,12 +76,13 @@ struct Player {
     Vec knock;
     Vec hook;          // end of the rope, while state is Hitch or Fly
     int hooked = 0;    // enemy id, 0: nobody
+    int guard = 0;     // steps in which the next blow is stopped (Ward)
 
     bool operator==(const Player &) const = default;
     Vec pos() const { return {x, y}; }
 };
 
-enum class EnemyState : std::uint8_t { Emerge, Chase, Windup, Act, Recover, Stagger, Stunned, Hooked };
+enum class EnemyState : std::uint8_t { Emerge, Chase, Windup, Act, Recover, Stagger, Stunned, Hooked, Rooted };
 
 struct Enemy {
     int id = 0;
@@ -165,6 +169,9 @@ enum class EventType : std::uint8_t {
     Burst,      // a puffball
     Block,      // a spud's lid stopped the blow
     Crash,      // something the hammer sent flying hit another enemy or a wall
+    Brace,      // Ward: Ben landed braced
+    Guard,      // Ward: and stopped a blow
+    Root,       // Wild: roots hold an enemy; value: 1 for the first in this step, which is where Ben is
 };
 
 struct Event {
@@ -198,6 +205,8 @@ public:
     Setup setup() const;
     int wave() const { return wave_; }
     int enemies_left() const { return static_cast<int>(enemies_.size() + to_spawn_.size()); }
+    // The kind of enemy that hurt Ben last, -1 if nobody has: after a defeat, what finished him.
+    int last_hurt_by() const { return last_hurt_by_; }
     // From the player's feet to the closest tile of this kind (or whoever started there) in pixels, or -1 if it is further than `pixels`.
     int distance_to(char tile, int pixels) const;
     bool near_tile(char tile, int pixels) const { return distance_to(tile, pixels) >= 0; }
@@ -221,14 +230,17 @@ private:
     void step_swing(const Input &input, Vec move);
     void apply_swing(const Swing &swing);
     const WeaponSpec &weapon() const { return spec(setup_.held); }
-    const Swing &swing_spec(int index) const { return weapon().swings[static_cast<std::size_t>(index)]; }
+    const Swing &swing_spec(int index) const { return swing_of(setup_.held, index); }
+    void start_cut();
     void step_hook();
     void step_fly();
-    void end_hitch();
+    void end_hitch(bool landed = false); // landed: the rope brought Ben and something together
+    void land();                         // what the skill does then
     void set_player_state(PlayerState state);
     Vec aim(const Input &input, Vec move) const;
-    Vec aim_help(Vec dir, int range, int cos_limit) const;
-    void hurt_player(int damage, Vec push);
+    Vec aim_help(Vec dir, int range, int cos_limit, bool *found = nullptr) const;
+    // by: the kind of enemy; who: the one that struck in close combat, if any.
+    void hurt_player(int damage, Vec push, EnemyKind by, Enemy *who = nullptr);
     void eat(int pressed);
     int strength(int damage) const; // with the level of the scythe and the pepper
 
@@ -281,6 +293,7 @@ private:
     int hitch_buffer_ = 0;
 
     int eat_pause_ = 0;
+    int last_hurt_by_ = -1;
     bool room_clear_ = false;
 
     bool waves_ = false;

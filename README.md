@@ -52,9 +52,9 @@ Debug builds: F3 timing, F5 training room, F9 40 enemies (also in the pause menu
 | Aim | right stick, otherwise where Ben looks | mouse, otherwise where Ben looks | |
 | Attack; hold, then release: heavy attack. On the field: plant, water, harvest (hold to go on) | A | J, left click | confirm |
 | Dodge roll | B | Space | back |
-| Use: well, house, bed, pond (fills the can), market cart, anvil, door, rope, weapon rack in training; talk | X | E | go on |
-| Bag (not in the cellar): what he has; scythe or hammer once Marta lent it | Y | Tab | |
-| Rope (skill 1) | R1 | 1, right click | |
+| Use: well, house, bed, pond (fills the can), market cart, anvil, door, rope, weapon rack and banner (another skill) in training; talk; after a defeat: practise | X | E | go on |
+| Bag (not in the cellar): what he has; scythe or hammer once Marta lent it; the skill point | Y | Tab | |
+| Rope (skill 1); the skill point decides what happens when it lands | R1 | 1, right click | |
 | Skills 2-4 (not yet) | R2, L1, L2 | 2-4 | |
 | Choose seeds or compost; in the cellar: food | D-pad left / right | K / L | |
 | Eat | D-pad up | Q | |

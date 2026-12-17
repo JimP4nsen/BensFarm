@@ -5,6 +5,13 @@ extends RefCounted
 const PACK := 5  # seeds bought at once
 ## By WorldSim.WEAPON_*.
 const WEAPONS := ["Scythe", "Hammer"]
+## By WorldSim.SKILL_*: name, and what happens when the rope lands.
+const SKILLS := [
+	["No skill", "the rope only pulls"],
+	["Blade", "a quick cut follows, at what he caught"],
+	["Ward", "he lands braced: shoves back, stops the next blow"],
+	["Wild", "roots come up and hold what is near"],
+]
 const MONEY := -1  # for FarmSim.get_need()
 
 var farm: FarmSim
@@ -100,12 +107,34 @@ func bag_title() -> String:
 	return "\n".join(lines)
 
 
-## The lines of the bag: once Marta has lent the hammer, which of the two he takes along.
-func bag() -> Array:
+## The lines of the bag: once Marta has lent the hammer, which of the two he takes along; the skill point.
+func bag(open_skills: Callable) -> Array:
 	var lines := [["Close", func() -> void: pass, true]]
+	if farm.get_skill_points() > 0:
+		lines.append(["Choose a skill  (1 point)", open_skills, true])
+	elif farm.get_skill() != WorldSim.SKILL_NONE:
+		lines.append(["Rope: %s" % SKILLS[farm.get_skill()][0], open_skills, true])
 	if farm.has_weapon(WorldSim.WEAPON_HAMMER):
 		lines.append([func() -> String: return "Take the %s along instead" % WEAPONS[1 - farm.get_held_weapon()].to_lower(),
 			func() -> void: _sound(farm.hold_weapon(1 - farm.get_held_weapon()), "pickup"), false])
+	return lines
+
+
+func skills_title() -> String:
+	var text := "When the rope lands...\nTry each at the banner in the training room"
+	if farm.get_skill_points() == 0:
+		text += "\nDr. Aas can make Ben forget one, for a price"
+	return text
+
+
+## The three choices for the first point. Chosen, one stays until Dr. Aas takes it back.
+func skills() -> Array:
+	var lines := [["Close", func() -> void: pass, true]]
+	for skill in range(1, WorldSim.SKILL_COUNT):
+		lines.append([
+			func() -> String: return ("%s: %s" if farm.get_skill() != skill else "> %s: %s") % SKILLS[skill],
+			func() -> void: _sound(farm.learn_skill(skill), "upgrade"),
+			true, func() -> bool: return farm.get_skill_points() > 0])
 	return lines
 
 

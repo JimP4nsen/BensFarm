@@ -62,6 +62,12 @@ SOUNDS = {
               ("square", 240, 150, 0.05, 0.3, {})],
     "crash": [("noise", 3200, 400, 0.18, 0.7, {"curve": 2}), ("sine", 200, 70, 0.2, 0.7, {}),
               ("noise", 1600, 300, 0.1, 0.5, {"delay": 0.06})],
+    # Skills, M4. Brace: feet set down with a thud and a ring; guard: the blow glances off; root: wood creaks up.
+    "brace": [("sine", 150, 70, 0.18, 0.7, {}), ("triangle", 880, 860, 0.28, 0.25, {"delay": 0.04, "curve": 2})],
+    "guard": [("triangle", 1320, 1250, 0.26, 0.4, {}), ("noise", 4200, 1800, 0.08, 0.35, {}),
+              ("sine", 200, 120, 0.12, 0.5, {})],
+    "root": [("noise", 300, 900, 0.35, 0.5, {"attack": 0.12, "curve": 1}), ("square", 70, 110, 0.32, 0.25, {"attack": 0.1}),
+             ("noise", 2200, 600, 0.06, 0.35, {"delay": 0.3})],
     "step_menu": [("square", 620, 620, 0.03, 0.2, {})],
     # A copper saucepan knocked over in the kitchen: a hollow knock, a ring, and a smaller wobble after it.
     "clonk": [("sine", 190, 150, 0.3, 0.8, {}), ("triangle", 760, 720, 0.6, 0.25, {"curve": 2}),

@@ -91,14 +91,14 @@ struct BotRun {
     World world;
 };
 
-BotRun play_bot(std::uint64_t seed, int reaction, int limit, Setup setup = {}) {
+BotRun play_bot(std::uint64_t seed, int reaction, int limit, Setup setup = {}, bool rope = false) {
     BotRun run;
     run.replay.seed = seed;
     run.replay.map = training_map();
     run.replay.setup = setup;
     CHECK(run.world.load_map(run.replay.map, seed, setup).empty());
     for (int i = 0; i < limit && run.world.player().state != PlayerState::Dead; ++i) {
-        const Input in = bf_test::bot_input(run.world, i, reaction);
+        const Input in = bf_test::bot_input(run.world, i, reaction, rope);
         run.replay.inputs.push_back(in);
         run.world.step(in);
     }
@@ -595,4 +595,179 @@ TEST(both_weapons_carry_the_bot_through_the_training) {
     CHECK(parse_replay(format_replay(run.replay), read).empty());
     CHECK(read.setup.held == Weapon::Hammer);
     CHECK(run_replay(read).checksum() == read.expect);
+}
+
+// --- Skills: what the rope does when it lands ---------------------------------------------------
+
+namespace {
+
+World skilled_hall(Skill skill, Weapon weapon = Weapon::Scythe, char in_the_hall = ':') {
+    Setup setup = holding(weapon);
+    setup.skill = skill;
+    World w;
+    CHECK(w.load_map(hall(in_the_hall), 1, setup).empty());
+    return w;
+}
+
+// Pulls in a light enemy placed to the right and returns its id; the rope has just landed.
+int pull_in(World &w, EnemyKind kind, int distance = 100) {
+    const int id = place(w, kind, distance);
+    steps(w, kEmergeSteps + 1);
+    w.step(press(kHitch));
+    for (int i = 0; i < 60 && w.player().state != PlayerState::Walk && w.player().state != PlayerState::Swing; ++i) w.step({});
+    return id;
+}
+
+} // namespace
+
+TEST(without_a_skill_the_rope_only_pulls) {
+    World w = empty_hall();
+    const int id = pull_in(w, EnemyKind::Turnip);
+    CHECK(w.player().state == PlayerState::Walk);
+    CHECK_EQ(find(w, id)->health, spec(EnemyKind::Turnip).health);
+    CHECK_EQ(w.player().guard, 0);
+}
+
+TEST(blade_follows_a_pull_with_a_cut_whatever_the_weapon) {
+    for (const Weapon weapon : {Weapon::Scythe, Weapon::Hammer}) {
+        World w = skilled_hall(Skill::Blade, weapon);
+        const int id = pull_in(w, EnemyKind::Onion);
+        CHECK(w.player().state == PlayerState::Swing);
+        CHECK_EQ(w.player().swing, kCut);
+        CHECK(until(w, EventType::Hit, 20));
+        CHECK_EQ(find(w, id)->health, spec(EnemyKind::Onion).health - kCutSwing.damage);
+        steps(w, 30);
+        CHECK(w.player().state == PlayerState::Walk);
+    }
+}
+
+TEST(blade_cuts_the_cask_it_flew_to_and_nothing_at_an_empty_post) {
+    World w = skilled_hall(Skill::Blade);
+    const int id = place(w, EnemyKind::Cask, 100);
+    steps(w, kEmergeSteps + 1);
+    w.step(press(kHitch));
+    int hits = 0;
+    for (int i = 0; i < 60; ++i) {
+        w.step({});
+        hits += saw(w, EventType::Hit);
+    }
+    CHECK_EQ(hits, 2); // the rope's arrival and the cut
+    CHECK_EQ(find(w, id)->health, spec(EnemyKind::Cask).health - kHitchDamage - kCutSwing.damage);
+
+    World post = skilled_hall(Skill::Blade, Weapon::Scythe, 'P');
+    post.step(press(kHitch));
+    CHECK(!until(post, EventType::Swing, 60));
+}
+
+TEST(ward_lands_braced_shoves_what_is_close_and_stops_one_blow) {
+    World w = skilled_hall(Skill::Ward, Weapon::Scythe, 'P');
+    const int near_post = w.spawn(EnemyKind::Turnip, px(16 * kTileSize + 8), w.player().y); // behind the post
+    steps(w, kEmergeSteps + 1);
+    const Vec before = find(w, near_post)->pos();
+    w.step(press(kHitch));
+    CHECK(until(w, EventType::Brace, 60));
+    CHECK(w.player().guard > 0);
+    steps(w, 10);
+    CHECK(length(find(w, near_post)->pos() - w.player().pos()) > length(before - w.player().pos()));
+
+    // The next blow is stopped, and the one who struck reels.
+    World guarded = skilled_hall(Skill::Ward);
+    const int id = pull_in(guarded, EnemyKind::Turnip, 60);
+    CHECK(guarded.player().guard > 0);
+    const Enemy *turnip = find(guarded, id);
+    CHECK(turnip && turnip->state == EnemyState::Stagger);
+    bool stopped = false;
+    for (int i = 0; i < kGuardSteps && guarded.player().guard > 0; ++i) {
+        guarded.step({});
+        stopped = stopped || saw(guarded, EventType::Guard);
+    }
+    CHECK(stopped);
+    CHECK_EQ(guarded.player().health, kPlayerHealth);
+    CHECK(find(guarded, id)->state == EnemyState::Stagger);
+    // Only one: what comes after hurts again.
+    CHECK_EQ(guarded.player().guard, 0);
+}
+
+TEST(wild_roots_hold_what_is_near_where_he_lands) {
+    World w = skilled_hall(Skill::Wild);
+    const int far = place(w, EnemyKind::Turnip, -130);
+    const int id = pull_in(w, EnemyKind::Spud, 100);
+    const Enemy *spud = find(w, id);
+    CHECK(spud && spud->state == EnemyState::Rooted);
+    CHECK(find(w, far)->state != EnemyState::Rooted);
+    const Vec at = spud->pos();
+    steps(w, kRootSteps - 2);
+    CHECK(find(w, id)->state == EnemyState::Rooted);
+    CHECK(find(w, id)->pos() == at);
+    steps(w, 4);
+    CHECK(find(w, id)->state != EnemyState::Rooted);
+
+    // Held, it does not attack, and its lid does not turn to Ben: hits go in.
+    World again = skilled_hall(Skill::Wild);
+    const int second = pull_in(again, EnemyKind::Spud, 100);
+    again.step(press(kAttack));
+    CHECK(until(again, EventType::Hit, 20));
+    CHECK(find(again, second)->health < spec(EnemyKind::Spud).health);
+    CHECK(!until(again, EventType::PlayerHurt, kRootSteps / 2));
+}
+
+TEST(the_last_enemy_to_hurt_ben_is_remembered) {
+    World w = empty_hall();
+    CHECK_EQ(w.last_hurt_by(), -1);
+    place(w, EnemyKind::Turnip, 30);
+    CHECK(until(w, EventType::PlayerHurt, 400));
+    CHECK_EQ(w.last_hurt_by(), static_cast<int>(EnemyKind::Turnip));
+}
+
+TEST(practice_sends_only_the_kind_that_finished_him) {
+    Setup setup;
+    setup.practice = 1 + static_cast<int>(EnemyKind::Cask);
+    World w;
+    CHECK(w.load_map(training_map(), 7, setup).empty());
+    CHECK(until(w, EventType::WaveStart, 1000));
+    steps(w, 200);
+    CHECK(!w.enemies().empty());
+    for (const Enemy &e : w.enemies()) CHECK(e.kind == EnemyKind::Cask);
+}
+
+TEST(replays_carry_the_skill_and_read_older_setups) {
+    Setup setup = holding(Weapon::Hammer);
+    setup.skill = Skill::Wild;
+    setup.practice = 2;
+    setup.cleared = 1;
+    const BotRun run = play_bot(5, 12, 60 * 30, setup, true);
+    Replay read;
+    CHECK(parse_replay(format_replay(run.replay), read).empty());
+    CHECK(read.setup == setup);
+    CHECK(run_replay(read).checksum() == read.expect);
+
+    Replay old;
+    CHECK(parse_replay("setup 1 0 100 3 1 0 0 0 0 1\nrow #@#\n", old).empty());
+    CHECK(old.setup.held == Weapon::Hammer);
+    CHECK(old.setup.skill == Skill::None);
+    CHECK_EQ(old.setup.practice, 0);
+    CHECK(!parse_replay("setup 1 0 100 3 1 0 0 0 0 1 9\nrow #@#\n", old).empty());
+}
+
+// One choice per branch: none may cost a bot that uses the rope anything, none may simply win, and
+// each must stay useful with both weapons. The bot does not play to a skill (it never waits for the
+// roots or stays in the guard), so it shows little gain: that is for the playtest. Printed for M4.
+TEST(every_skill_helps_with_both_weapons) {
+    constexpr int kSeeds = 16;
+    for (int weapon = 0; weapon < kWeaponCount; ++weapon) {
+        int waves[kSkillCount]{};
+        for (int skill = 0; skill < kSkillCount; ++skill) {
+            Setup setup = holding(static_cast<Weapon>(weapon));
+            setup.skill = static_cast<Skill>(skill);
+            for (std::uint64_t seed = 1; seed <= kSeeds; ++seed) waves[skill] += play_bot(seed, 12, 60 * 60 * 5, setup, true).world.wave();
+        }
+        std::printf("  bot with the rope, %s: wave %d.%d without a skill, blade %d.%d, ward %d.%d, wild %d.%d\n",
+                    weapon == 0 ? "scythe" : "hammer", waves[0] / kSeeds, waves[0] % kSeeds * 10 / kSeeds, waves[1] / kSeeds,
+                    waves[1] % kSeeds * 10 / kSeeds, waves[2] / kSeeds, waves[2] % kSeeds * 10 / kSeeds, waves[3] / kSeeds,
+                    waves[3] % kSeeds * 10 / kSeeds);
+        for (int skill = 1; skill < kSkillCount; ++skill) {
+            CHECK(waves[skill] * 20 >= waves[0] * 19);
+            for (int other = 1; other < kSkillCount; ++other) CHECK(waves[skill] * 3 >= waves[other] * 2);
+        }
+    }
 }

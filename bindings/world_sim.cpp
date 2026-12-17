@@ -34,6 +34,7 @@ int state_steps(const bf::Enemy &e) {
     case bf::EnemyState::Recover: return s.recover;
     case bf::EnemyState::Stagger: return bf::kStaggerSteps;
     case bf::EnemyState::Stunned: return bf::kStunSteps;
+    case bf::EnemyState::Rooted: return bf::kRootSteps;
     default: return 0;
     }
 }
@@ -42,11 +43,34 @@ int state_steps(const bf::Enemy &e) {
 
 String WorldSim::load_map(const String &text, int64_t seed) { return load(text, seed, {}); }
 
-String WorldSim::load_training(const String &text, int64_t seed, int level, int held) {
+String WorldSim::load_training(const String &text, int64_t seed, int level, int held, int skill, int practice) {
     bf::Setup setup;
     setup.weapon = level;
     setup.held = static_cast<bf::Weapon>(std::clamp(held, 0, bf::kWeaponCount - 1));
+    setup.skill = static_cast<bf::Skill>(std::clamp(skill, 0, bf::kSkillCount - 1));
+    setup.practice = std::clamp(practice, 0, bf::kEnemyKindCount);
     return load(text, seed, setup);
+}
+
+int WorldSim::get_chest(int kind) const {
+    if (kind < 0 || kind >= bf::kLootCount) return 0;
+    return bf::chest(static_cast<bf::Loot>(kind), world_.setup().depth);
+}
+
+PackedInt32Array WorldSim::get_next_room() const {
+    const bf::Setup setup = world_.setup();
+    PackedInt32Array out;
+    if (setup.room < 1 || setup.room >= bf::kRoomCount) return out;
+    out.resize(bf::kEnemyKindCount);
+    out.fill(0);
+    for (const bf::Wave &w : bf::kRooms[static_cast<std::size_t>(setup.depth)][static_cast<std::size_t>(setup.room)]) {
+        out[static_cast<int64_t>(bf::EnemyKind::Turnip)] += w.turnips;
+        out[static_cast<int64_t>(bf::EnemyKind::Cask)] += w.casks;
+        out[static_cast<int64_t>(bf::EnemyKind::Onion)] += w.onions;
+        out[static_cast<int64_t>(bf::EnemyKind::Puffball)] += w.puffballs;
+        out[static_cast<int64_t>(bf::EnemyKind::Spud)] += w.spuds;
+    }
+    return out;
 }
 
 void WorldSim::stand_below(const String &tile) {
@@ -148,7 +172,7 @@ float WorldSim::get_hitch_ready() const {
 int WorldSim::get_swing() const { return world_.player().swing; }
 
 const bf::Swing &WorldSim::swing() const {
-    return bf::spec(world_.setup().held).swings[static_cast<std::size_t>(world_.player().swing)];
+    return bf::swing_of(world_.setup().held, world_.player().swing);
 }
 
 float WorldSim::get_swing_phase() const {
@@ -251,8 +275,14 @@ void WorldSim::spawn_crowd(int count) {
 
 void WorldSim::_bind_methods() {
     BIND(load_map, "text", "seed");
-    BIND(load_training, "text", "seed", "level", "held");
+    ClassDB::bind_method(D_METHOD("load_training", "text", "seed", "level", "held", "skill", "practice"),
+                         &WorldSim::load_training, DEFVAL(0), DEFVAL(0));
     BIND(get_weapon);
+    BIND(get_skill);
+    BIND(is_guarding);
+    BIND(get_last_hurt_by);
+    BIND(get_next_room);
+    BIND(get_chest, "kind");
     BIND(stand_below, "tile");
     BIND(come_from, "tile");
     BIND(distance_to, "tile", "pixels");
@@ -344,6 +374,7 @@ void WorldSim::_bind_methods() {
     BIND_NUMBER(ENEMY_STAGGER, bf::EnemyState::Stagger);
     BIND_NUMBER(ENEMY_STUNNED, bf::EnemyState::Stunned);
     BIND_NUMBER(ENEMY_HOOKED, bf::EnemyState::Hooked);
+    BIND_NUMBER(ENEMY_ROOTED, bf::EnemyState::Rooted);
 
     BIND_NUMBER(EVENT_SWING, bf::EventType::Swing);
     BIND_NUMBER(EVENT_HIT, bf::EventType::Hit);
@@ -367,6 +398,16 @@ void WorldSim::_bind_methods() {
     BIND_NUMBER(EVENT_BLOCK, bf::EventType::Block);
     BIND_NUMBER(EVENT_IMPACT, bf::EventType::Impact);
     BIND_NUMBER(EVENT_CRASH, bf::EventType::Crash);
+    BIND_NUMBER(EVENT_BRACE, bf::EventType::Brace);
+    BIND_NUMBER(EVENT_GUARD, bf::EventType::Guard);
+    BIND_NUMBER(EVENT_ROOT, bf::EventType::Root);
+
+    BIND_NUMBER(SKILL_NONE, bf::Skill::None);
+    BIND_NUMBER(SKILL_BLADE, bf::Skill::Blade);
+    BIND_NUMBER(SKILL_WARD, bf::Skill::Ward);
+    BIND_NUMBER(SKILL_WILD, bf::Skill::Wild);
+    BIND_NUMBER(SKILL_COUNT, bf::kSkillCount);
+    BIND_NUMBER(CUT, bf::kCut);
 
     BIND_NUMBER(WEAPON_SCYTHE, bf::Weapon::Scythe);
     BIND_NUMBER(WEAPON_HAMMER, bf::Weapon::Hammer);

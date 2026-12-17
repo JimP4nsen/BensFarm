@@ -6,7 +6,7 @@ extends Node
 const NAMES := ["swing", "swing_heavy", "hit", "hit_heavy", "kill", "hurt", "dead", "dodge", "charged",
 	"shoot", "reflect", "slam", "throw", "hook", "wave", "clear", "step_menu",
 	"plant", "water", "harvest", "feed", "coin", "refuse", "morning", "pickup", "eat", "door", "upgrade", "crank",
-	"slip", "burst", "block", "clonk", "heave", "smash", "crash"]
+	"slip", "burst", "block", "clonk", "heave", "smash", "crash", "brace", "guard", "root"]
 const PLAYERS := 10
 const VOLUME_DB := -8.0
 

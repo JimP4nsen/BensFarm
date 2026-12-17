@@ -19,6 +19,7 @@ var shows_can := false ## how much water is left
 var slots: Array = [] ## of [column of items.png, count], bottom left
 var slot := 0         ## the chosen one
 var slot_hint := ""
+var note: Array = []  ## lines above the prompt: what is at stake at the rope, or what happened after a defeat
 
 var _message := ""
 var _message_age := 0
@@ -60,10 +61,22 @@ func _draw() -> void:
 		draw_set_transform(Vector2(screen.x / 2.0 - _width(_message), screen.y * 0.3), 0.0, Vector2(2, 2))
 		_text(Vector2.ZERO, _message, Color(1.0, 0.95, 0.75, alpha))
 		draw_set_transform(Vector2.ZERO)
+	if note:
+		_draw_note(screen)
 	if prompt != "":
 		var width := _width(prompt)
 		draw_rect(Rect2(roundf((screen.x - width) / 2.0) - 6, screen.y - 48, width + 12, 17), Color(DARK, 0.75))
 		_text(Vector2(roundf((screen.x - width) / 2.0), screen.y - 35), prompt)
+
+
+func _draw_note(screen: Vector2) -> void:
+	var width := 0.0
+	for line: String in note:
+		width = maxf(width, _width(line))
+	var top := screen.y - 56 - note.size() * 13
+	draw_rect(Rect2(roundf((screen.x - width) / 2.0) - 8, top, width + 16, note.size() * 13 + 6), Color(DARK, 0.8))
+	for i in note.size():
+		_text(Vector2(roundf((screen.x - width) / 2.0), top + 13 + i * 13), note[i], Color("ffe9a0") if i == 0 else Color.WHITE)
 
 
 func _draw_farm(screen: Vector2) -> void:
@@ -113,7 +126,12 @@ func _draw_fight(screen: Vector2) -> void:
 	var ready := sim.get_hitch_ready()
 	draw_rect(Rect2(8, 21, 44, 5), DARK)
 	draw_rect(Rect2(9, 22, 42 * ready, 3), Color("d23c34") if ready >= 1.0 else Color("7c4a48"))
-	_text(Vector2(56, 28), "Rope  " + rope_button, Color.WHITE if ready >= 1.0 else Color(1, 1, 1, 0.5))
+	var rope := "Rope  " + rope_button
+	if sim.get_skill() != WorldSim.SKILL_NONE:
+		rope += "   " + Trade.SKILLS[sim.get_skill()][0]
+	_text(Vector2(56, 28), rope, Color.WHITE if ready >= 1.0 else Color(1, 1, 1, 0.5))
+	if sim.is_guarding():
+		draw_rect(Rect2(8, 28, 44, 3), Color("9fd4ff"))
 
 	if sim.is_spiced():
 		_icon(FarmSim.PEPPER, Vector2(115, 5), 14)

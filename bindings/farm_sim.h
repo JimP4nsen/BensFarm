@@ -47,6 +47,10 @@ public:
     bool has_weapon(int weapon) const { return valid_weapon(weapon) && farm_.has(static_cast<bf::Weapon>(weapon)); }
     bool hold_weapon(int weapon) { return valid_weapon(weapon) && farm_.hold(static_cast<bf::Weapon>(weapon)); }
     int get_held_weapon() const { return static_cast<int>(farm_.held()); }
+    // WorldSim.SKILL_*: what the rope does when it lands; points not spent yet.
+    int get_skill() const { return static_cast<int>(farm_.skill()); }
+    int get_skill_points() const { return farm_.skill_points(); }
+    bool learn_skill(int skill) { return skill > 0 && skill < bf::kSkillCount && farm_.learn(static_cast<bf::Skill>(skill)); }
     Vector2i get_upgrade_price() const; // ore, money; zero at the last level
 
     PackedStringArray load_story(const String &text); // returns what is wrong with it
@@ -79,6 +83,7 @@ public:
     void end_run(const Ref<WorldSim> &world, bool died);
 
     int get_depth() const { return farm_.depth(); }
+    int get_kept_after_defeat(int number) const { return farm_.kept_after_defeat(number); }
     int get_water() const { return farm_.water(); }
     int get_can_size() const { return farm_.can_size(); }
     void fill_can() { farm_.fill_can(); }

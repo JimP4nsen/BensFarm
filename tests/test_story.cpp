@@ -147,7 +147,7 @@ TEST(mistakes_in_a_story_are_found) {
 // --- The game's story -------------------------------------------------------------------------------
 
 TEST(the_story_fits_on_the_screen_and_uses_what_the_game_knows) {
-    std::set<std::string> events{"shop", "anvil"};
+    std::set<std::string> events{"shop", "anvil", "skills"};
     for (const PersonSpec &person : kPeople) events.insert(std::string("present_") + person.key);
     const std::set<std::string> speakers{"", "Ben", "Iwan", "Marta", "Grete", "Lo", "Tobias", "Dr. Aas", "Quill", "Wick", "The letter", "The note"};
     for (const auto &[id, body] : act1().nodes()) {
@@ -163,7 +163,7 @@ TEST(the_story_fits_on_the_screen_and_uses_what_the_game_knows) {
     }
     const std::set<std::string> sounds{"clonk"}; // those of godot/scripts/sfx.gd that the story plays
     for (const std::string &sound : act1().sounds()) CHECK(sounds.contains(sound));
-    for (const char *node : {"morning", "town", "lunch", "well", "well_repaired", "first_descent", "board", "cat",
+    for (const char *node : {"morning", "town", "lunch", "well", "well_repaired", "first_descent", "skill_point", "board", "cat",
                              "house_stove", "house_table", "house_books"}) {
         CHECK(act1().node(node) != nullptr);
     }
@@ -676,4 +676,33 @@ TEST(the_house_has_a_bed_and_a_door) {
     CHECK(w.player().facing == Facing::Up);
     for (int i = 0; i < 30 && w.standing_on() != 'E'; ++i) w.step({0, kAxisMax});
     CHECK_EQ(w.standing_on(), 'E');
+}
+
+TEST(the_skill_point_is_told_once_and_dr_aas_takes_a_skill_back) {
+    Farm farm = new_farm();
+    CHECK(!starts(farm, "skill_point")); // not before he has the point: the game asks every morning
+    farm.set_flag("skill_point", true);
+    const auto has_goal = [](const Farm &f) {
+        const auto goals = act1().goals(f);
+        return std::any_of(goals.begin(), goals.end(), [](const std::string &g) { return g.find("skill point") != std::string::npos; });
+    };
+    CHECK(has_goal(farm));
+    CHECK(talk(farm, "skill_point", {"Choose now"}) == std::vector<std::string>{"skills"});
+    CHECK(!starts(farm, "skill_point")); // once
+    CHECK(farm.learn(Skill::Blade));
+    CHECK(!has_goal(farm));
+
+    farm.set_flag("met_aas", true);
+    farm.set_flag("today_aas", true);
+    farm.set_flag("aas_one", true);
+    farm.set_flag("aas_two", true);
+    farm.add_money(-farm.money() + 14);
+    talk(farm, "aas", {"forget a trick"}); // too poor: he keeps it
+    CHECK(farm.skill() == Skill::Blade);
+    farm.add_money(1);
+    talk(farm, "aas", {"forget a trick", "Pour the tea"});
+    CHECK(farm.skill() == Skill::None);
+    CHECK_EQ(farm.money(), 0);
+    CHECK_EQ(farm.skill_points(), 1);
+    CHECK(farm.learn(Skill::Wild));
 }

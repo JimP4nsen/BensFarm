@@ -160,6 +160,10 @@ void FarmSim::_bind_methods() {
     BIND(has_weapon, "weapon");
     BIND(hold_weapon, "weapon");
     BIND(get_held_weapon);
+    BIND(get_skill);
+    BIND(get_kept_after_defeat, "number");
+    BIND(get_skill_points);
+    BIND(learn_skill, "skill");
     BIND(get_upgrade_price);
     BIND(load_story, "text");
     BIND(talk, "node");

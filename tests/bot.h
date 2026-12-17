@@ -2,13 +2,14 @@
 
 // A simple fighter for tests and for judging the balance: walks up to the closest enemy, swings
 // when it is in reach, and rolls aside when an attack is about to land. reaction: steps it takes
-// to notice a windup; 1000 never rolls.
+// to notice a windup; 1000 never rolls. With `rope` it throws the rope at whoever stands a little
+// further away, whenever the rope is ready: that is when a skill does something.
 
 #include "world.h"
 
 namespace bf_test {
 
-inline bf::Input bot_input(const bf::World &world, int step, int reaction) {
+inline bf::Input bot_input(const bf::World &world, int step, int reaction, bool rope = false) {
     using namespace bf;
     const Player &p = world.player();
     Input in;
@@ -36,6 +37,13 @@ inline bf::Input bot_input(const bf::World &world, int step, int reaction) {
     }
     if (!closest) return in;
     const Vec to = with_length(closest->pos() - p.pos(), kAxisMax);
+    const bool ready = p.state == PlayerState::Walk && p.hitch_pause == 0;
+    if (rope && ready && closest_distance > px(50) && closest_distance < px(kHitchRange - 20)) {
+        in.aim_x = to.x;
+        in.aim_y = to.y;
+        if (step % 2 == 0) in.buttons = kHitch;
+        return in;
+    }
     if (closest_distance > px(30)) {
         in.x = to.x;
         in.y = to.y;

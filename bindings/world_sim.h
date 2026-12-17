@@ -26,9 +26,13 @@ public:
     // For FarmSim: a map with what Ben brings along.
     String load(const String &text, int64_t seed, const bf::Setup &setup);
     const bf::World &world() const { return world_; }
-    // Training with Ben's weapon at this level. held: WEAPON_*.
-    String load_training(const String &text, int64_t seed, int level, int held);
+    // Training with Ben's weapon at this level. held: WEAPON_*, skill: SKILL_*, practice: 0 or 1 + ENEMY_*
+    // for waves of that kind alone.
+    String load_training(const String &text, int64_t seed, int level, int held, int skill = 0, int practice = 0);
     int get_weapon() const { return static_cast<int>(world_.setup().held); } // WEAPON_*
+    int get_skill() const { return static_cast<int>(world_.setup().skill); }  // SKILL_*
+    bool is_guarding() const { return world_.player().guard > 0; }            // Ward: braced
+    int get_last_hurt_by() const { return world_.last_hurt_by(); }             // ENEMY_*, -1: nobody
     void stand_below(const String &tile);
     void come_from(const String &tile); // a road
 
@@ -78,6 +82,9 @@ public:
     int get_depth() const { return world_.setup().depth; } // level of the cellar, from 0
     int get_room_count() const { return bf::kRoomCount; }
     int get_room_waves() const { return bf::kRoomWaves; }
+    // What waits in the next room of the cellar, as a count per ENEMY_* kind; empty after the last room.
+    PackedInt32Array get_next_room() const;
+    int get_chest(int kind) const; // LOOT_*: what the chest in the last room holds at this level
     bool is_room_clear() const { return world_.room_clear(); }
     int get_food(int kind) const; // FOOD_*
     int get_loot(int kind) const; // LOOT_*

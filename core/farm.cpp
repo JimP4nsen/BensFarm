@@ -234,6 +234,25 @@ bool Farm::hold(Weapon weapon) {
     return true;
 }
 
+// --- Skills ----------------------------------------------------------------------
+
+Skill Farm::skill() const {
+    for (int i = 1; i < kSkillCount; ++i) {
+        if (flag(kSkillFlags[static_cast<std::size_t>(i)])) return static_cast<Skill>(i);
+    }
+    return Skill::None;
+}
+
+int Farm::skill_points() const {
+    return (flag("skill_point") ? 1 : 0) - (skill() != Skill::None ? 1 : 0);
+}
+
+bool Farm::learn(Skill skill) {
+    if (skill == Skill::None || skill_points() <= 0) return false;
+    set_flag(kSkillFlags[static_cast<std::size_t>(skill)], true);
+    return true;
+}
+
 // --- Story and people ----------------------------------------------------------
 
 void Farm::set_flag(const std::string &name, bool on) {
@@ -249,6 +268,8 @@ std::optional<int> Farm::value(std::string_view name) const {
     if (name == "day") return day_;
     if (name == "weapon") return weapon_;
     if (name == "well") return well_;
+    if (name == "skill") return skill() != Skill::None;
+    if (name == "skill_points") return std::max(0, skill_points());
     if (name == "ripe") return static_cast<int>(std::count_if(plots_.begin(), plots_.end(), [](const Plot &p) { return p.ripe(); }));
     if (const auto item = find_item(name)) return count(*item);
     constexpr std::string_view kLevel = "level_";
@@ -284,6 +305,7 @@ Setup Farm::begin_run(int depth) {
     setup.room = 1;
     setup.weapon = weapon_;
     setup.held = held_;
+    setup.skill = skill();
     setup.food = {std::min(carry(), count(Item::Carrot)), std::min(carry(), count(Item::Pepper))};
     add(Item::Carrot, -setup.food[0]);
     add(Item::Pepper, -setup.food[1]);
@@ -291,14 +313,18 @@ Setup Farm::begin_run(int depth) {
     return setup;
 }
 
+int Farm::kept_after_defeat(int number) const {
+    return friend_level(Person::Aas) >= 2 ? (number * 3 + 3) / 4 : (number + 1) / 2;
+}
+
 void Farm::end_run(const Setup &left, bool died) {
     add(Item::Carrot, left.food[0]);
     add(Item::Pepper, left.food[1]);
-    const bool patched_up = friend_level(Person::Aas) >= 2;
-    const auto kept = [=](int number) { return !died ? number : patched_up ? (number * 3 + 3) / 4 : (number + 1) / 2; };
+    const auto kept = [=, this](int number) { return died ? kept_after_defeat(number) : number; };
     add(Item::Ore, kept(left.loot[static_cast<std::size_t>(Loot::Ore)]));
     add(Item::Compost, kept(left.loot[static_cast<std::size_t>(Loot::Compost)]));
     if (!died && left.room == kRoomCount && left.depth == depth_) depth_ = std::min(depth_ + 1, kDepthCount - 1);
+    if (left.cleared > 0) set_flag("skill_point", true);
     minute_ = std::max(minute_, kEvening);
     steps_ = 0;
 }
@@ -401,6 +427,8 @@ std::string Farm::load(std::string_view text, const TileMap &map) {
         if (!words) return problem + "bad value";
     }
     if (!complete) return "the save is incomplete";
+    // Whoever has opened a deeper level has cleared rooms before there were skill points.
+    if (farm.depth_ > 0) farm.set_flag("skill_point", true);
     if (version < 2) { // from before the story: Ben has arrived long ago, and what led to the well is over
         farm.set_flag("arrived", true);
         if (farm.well_) {

@@ -101,6 +101,8 @@ inline constexpr int kCan = 12;       // plots the watering can is good for
 inline constexpr int kBigCan = 20;    // after Tobias has worked on it
 inline constexpr int kGrant = 10;     // coins every morning for a friend of the mayor
 inline constexpr int kCarry = 3;      // of each food, taken along into the cellar
+// The flags of the skills, by Skill; None has none.
+inline constexpr std::array<const char *, kSkillCount> kSkillFlags{"", "skill_blade", "skill_ward", "skill_wild"};
 
 struct Plot {
     int x = 0; // tile
@@ -152,9 +154,16 @@ public:
     bool hold(Weapon weapon); // takes it along from now on; false if he does not have it
     Weapon held() const { return held_; }
 
+    // Skills are flags, so the story can take them back (Dr. Aas does, for a price): skill_blade,
+    // skill_ward, skill_wild. The first point comes with the first cleared room (flag skill_point).
+    Skill skill() const;
+    int skill_points() const; // not spent yet
+    bool learn(Skill skill);  // false without a free point
+
     bool flag(const std::string &name) const { return flags_.contains(name); }
     void set_flag(const std::string &name, bool on);
-    // What the story can ask for: money, day, weapon, well (0 or 1), ripe (plots), an item, level_<person>.
+    // What the story can ask for: money, day, weapon, well (0 or 1), ripe (plots), skill (0 or 1), skill_points,
+    // an item, level_<person>.
     // Else nothing.
     std::optional<int> value(std::string_view name) const;
 
@@ -169,9 +178,10 @@ public:
     int carry() const { return kCarry + (friend_level(Person::Iwan) >= 2); } // of each food; Iwan packs it well
     Setup begin_run(int depth = 0);             // takes food along; depth: at most depth()
     // Puts everything back. With a death half of the loot is lost, for friends of Dr. Aas a quarter. Coming
-    // back from the last room opens the next level.
+    // back from the last room opens the next level. A cleared room gives the first skill point, also after a death.
     void end_run(const Setup &left, bool died);
     int depth() const { return depth_; } // the deepest level of the cellar that is open
+    int kept_after_defeat(int number) const; // of the loot he had on him
 
     int day() const { return day_; }
     int minute() const { return minute_; }

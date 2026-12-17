@@ -75,6 +75,32 @@ inline constexpr std::array<WeaponSpec, kWeaponCount> kWeapons{{
 }};
 constexpr const WeaponSpec &spec(Weapon weapon) { return kWeapons[static_cast<std::size_t>(weapon)]; }
 
+// --- Skills ------------------------------------------------------------------------
+// The first skill point changes what happens when the rope has brought Ben and something together:
+// a pulled enemy arrives, or he lands at a post or a heavy enemy. None of them depends on the weapon.
+enum class Skill : std::uint8_t { None = 0, Blade, Ward, Wild };
+inline constexpr int kSkillCount = 4;
+
+// Blade: a quick cut follows, towards what he caught or the closest enemy in front of him.
+inline constexpr int kCut = 4; // its index among the swings
+inline constexpr Swing kCutSwing{2, 4, 12, 18, 34, 128, 18, 30, speed(200), speed(60), 5}; // 60 degrees to each side
+
+// Ward: he lands braced. What is close is shoved back off balance, and the next blow within a second
+// is stopped; the one who struck it staggers.
+inline constexpr int kWardReach = 36;
+inline constexpr int kWardPoise = 40;
+inline constexpr int kWardKnock = speed(300);
+inline constexpr int kGuardSteps = 75;
+
+// Wild: roots come up where he lands and hold everything near for a while. Held enemies neither walk
+// nor attack, but they can still be hit, pushed and flung.
+inline constexpr int kRootReach = 48;
+inline constexpr int kRootSteps = 100;
+
+constexpr const Swing &swing_of(Weapon weapon, int index) {
+    return index == kCut ? kCutSwing : spec(weapon).swings[static_cast<std::size_t>(index)];
+}
+
 // An enemy that the hammer sent flying.
 inline constexpr int kFlingDamage = 14; // to what it crashes into, and to itself against a wall
 inline constexpr int kFlingPoise = 30;
@@ -157,6 +183,19 @@ constexpr Wave wave_spec(int wave) { // the first is 1
     if (wave <= static_cast<int>(kWaves.size())) return kWaves[static_cast<std::size_t>(wave - 1)];
     return {3 + wave / 2, wave / 3, wave / 3, wave / 4, wave / 5};
 }
+// Practice after a defeat: waves of the one kind that finished Ben, a few more each time.
+constexpr Wave practice_wave(EnemyKind kind, int wave) {
+    const int count = kind == EnemyKind::Turnip ? 2 + wave : 1 + wave / 2;
+    Wave w{0, 0, 0};
+    switch (kind) {
+    case EnemyKind::Turnip: w.turnips = count; break;
+    case EnemyKind::Cask: w.casks = count; break;
+    case EnemyKind::Onion: w.onions = count; break;
+    case EnemyKind::Puffball: w.puffballs = count; break;
+    case EnemyKind::Spud: w.spuds = count; break;
+    }
+    return w;
+}
 
 // --- The cellar: rooms one after the other, each with its waves -----------------------
 inline constexpr int kRoomCount = 3;
@@ -201,6 +240,9 @@ inline constexpr std::array<Drop, kEnemyKindCount> kDrops{{
 }};
 inline constexpr std::array<int, kLootCount> kChest{4, 2}; // in the last room
 inline constexpr int kDepthOre = 2; // more in the chest for each level
+constexpr int chest(Loot kind, int depth) {
+    return kChest[static_cast<std::size_t>(kind)] + (kind == Loot::Ore ? depth * kDepthOre : 0);
+}
 
 inline constexpr int kPickupRest = 24;     // steps it lies there before it can be taken
 inline constexpr int kPickupReach = 48;    // closer than this it flies to Ben

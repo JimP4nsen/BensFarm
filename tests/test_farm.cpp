@@ -282,6 +282,55 @@ TEST(marta_lends_the_hammer_and_ben_takes_it_along) {
     CHECK(loaded.hold(Weapon::Scythe));
 }
 
+TEST(the_first_cleared_room_gives_a_skill_point_that_a_defeat_keeps) {
+    for (const bool died : {false, true}) {
+        Farm farm = small_farm();
+        CHECK_EQ(farm.skill_points(), 0);
+        CHECK(!farm.learn(Skill::Blade));
+        Setup left = farm.begin_run();
+        farm.end_run(left, died); // nothing cleared
+        CHECK_EQ(farm.skill_points(), 0);
+        farm.sleep();
+        left = farm.begin_run();
+        left.cleared = 1;
+        left.room = 2;
+        farm.end_run(left, died);
+        CHECK_EQ(farm.skill_points(), 1);
+        CHECK_EQ(*farm.value("skill_points"), 1);
+        CHECK(!farm.learn(Skill::None));
+        CHECK(farm.learn(Skill::Ward));
+        CHECK(farm.skill() == Skill::Ward);
+        CHECK_EQ(farm.skill_points(), 0);
+        CHECK_EQ(*farm.value("skill"), 1);
+        CHECK(!farm.learn(Skill::Wild)); // one point, one skill
+        farm.sleep();
+        CHECK(farm.begin_run().skill == Skill::Ward);
+        farm.end_run({}, false);
+        CHECK_EQ(farm.skill_points(), 0); // the point comes once
+
+        Farm loaded;
+        CHECK(loaded.load(farm.save(), small_map()).empty());
+        CHECK(loaded.skill() == Skill::Ward);
+        // Forgotten (Dr. Aas does it in the story): the point is free again.
+        loaded.set_flag("skill_ward", false);
+        CHECK_EQ(loaded.skill_points(), 1);
+        CHECK(loaded.learn(Skill::Wild));
+    }
+}
+
+TEST(a_cleared_room_is_counted_in_the_setup) {
+    World w;
+    Setup setup;
+    setup.room = 1;
+    CHECK(w.load_map(room_map(1), 3, setup).empty());
+    CHECK_EQ(w.setup().cleared, 0);
+    for (int step = 0; !w.room_clear() && w.player().state != PlayerState::Dead && step < 60 * 180; ++step) {
+        w.step(bf_test::bot_input(w, step, 12));
+    }
+    CHECK(w.room_clear());
+    CHECK_EQ(w.setup().cleared, 1);
+}
+
 TEST(a_run_takes_food_along_and_brings_loot_back) {
     Farm farm = small_farm();
     farm.add_money(kWellPrice);
@@ -500,6 +549,10 @@ TEST(old_saves_can_still_be_read) {
         CHECK_EQ(farm.water(), version < 3 ? kCan : 5);
         CHECK_EQ(farm.depth(), version < 3 ? 0 : 1);
         CHECK(farm.held() == (version < 4 ? Weapon::Scythe : Weapon::Hammer)); // the scythe, before there was a choice
+        CHECK_EQ(farm.weapon(), 1);
+        // Level 2 is open in the later saves: those rooms were cleared before there were skill points.
+        CHECK_EQ(farm.skill_points(), version < 3 ? 0 : 1);
+        CHECK(farm.skill() == Skill::None);
         CHECK(std::any_of(farm.plots().begin(), farm.plots().end(), [](const Plot &p) { return p.planted; }));
     }
 }

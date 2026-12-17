@@ -1,14 +1,14 @@
 # Bens Farm: Roadmap and Handover
 
-Last updated 2026-12-17. M2 passed. M3 and M3b are built and still need the owner's playthrough. M4 has begun: the hammer
-is built, the skill point is next.
+Last updated 2026-12-18. M2 passed. M3 and M3b are built and still need the owner's playthrough. M4 is built (hammer,
+first skill point, the choice at the rope, practice after a defeat) and waits for its playtest.
 
 ## What to do next
 
 1. **Play the opening from a fresh save** with Ben and the owner. Start with [M3c](#m3c-the-first-three-days).
    Watch where they get stuck and when they first want to fight. Keep the existing save safe.
-2. **Give Ben two ways to win the same fight** in M4. Try them in the training room and the existing cellar.
-   The hammer is in (rack in the training room); next is the first skill point.
+2. **Playtest M4's two ways to win the same fight.** Hammer at the rack, the three skills at the banner of the
+   training room, then the cellar. See the questions under [M4](#m4-two-ways-to-fight).
 3. **Finish one adventure** in M5, all the way to the morning after the Rootmother. Then expand the farm and the world.
 
 The plan from M3c onward is a proposal. The moment to aim for comes from [the concept](design/concept/README.md).
@@ -253,17 +253,36 @@ Start with Ben's skill tree and second weapon. Use the same enemies and seed to 
       does not aim enemies at each other, so this only says that neither weapon is useless
 - [ ] Owner checks by hand: does the hammer feel heavy but not sluggish, can one see what it will hit, is knocking a
       spud into a turnip something one does on purpose? Then compare both in the cellar
-- [ ] **First skill point.** Award it on the first room clear, keep it through defeat and let Dr. Aas reset it.
-      Try one choice per branch. Blade follows a pull with a cut, Ward guards on landing, Wild roots nearby
-      enemies. Let players preview each move with the pad. Check that switching weapons keeps the skill useful.
-- [ ] **One hard choice on the way home.** At the rope show what is at risk, what the next room offers and
-      whether Ben has enough ore for Marta. After defeat show what he kept and give a clue about the hit that
-      finished him. Let him practise that enemy without spending tomorrow's run.
-- [ ] Carry weapon type, level and skills through `Farm`, `Setup`, training, room changes and replay. Read v1–v3
+- [x] **First skill point.** Built 2026-12-18. All three change what happens when the rope *lands*: a pulled enemy
+      arrives, or Ben reaches a post or a heavy enemy (`World::land`, numbers in `combat.h`). **Blade:** a quick cut
+      (swing `kCut`, 18 damage, 2 steps wind-up) at what he caught, or at the closest enemy in front; none at an empty
+      post. **Ward:** shoves back what is close (poise 40) and stops the next blow within 75 steps; who struck it
+      staggers. A blue ring at his feet and a bar under the rope show it. **Wild:** roots hold everybody within 48 px
+      for 100 steps (`EnemyState::Rooted`: no walking, no attacks; hits, knock-back and the hammer's fling still
+      work). None depends on the weapon. The point comes with the first cleared room, also when Ben dies afterwards
+      (`Setup::cleared`, flag `skill_point`). The story tells it once he is home (`skill_point`, also after a
+      defeat, the morning after); the bag (Y) chooses. Dr. Aas makes him forget it for 15 coins (`aas_unlearn`), and
+      the point is free again. At the banner (`n`) in the training room each skill can be tried for free, with
+      either weapon; the HUD names it beside the rope. Sounds `brace`, `guard`, `root`.
+      Bot that ropes whoever stands 50 to 120 px away, 16 seeds, training: scythe 13.6 waves without a skill, blade
+      13.5, ward 14.0, wild 14.1; hammer 12.3, 12.3, 13.5, 12.0. The bot does not play to a skill (it never waits for
+      the roots or stays in the guard), so these only say that none costs more than 5 % and none simply wins. Roots
+      leave a cask that is stunned against a wall alone, so it keeps taking double damage
+- [ ] Owner checks by hand: is a skill visible enough to be noticed without being told, does each one change how
+      Ben uses the rope, is Ward too safe with the hammer (it gains the most), are the roots readable as "held"?
+- [x] **One hard choice on the way home.** Built 2026-12-18. When a room is clear a box above the prompt says what
+      he carries and what he keeps if he falls, health and carrots, who waits behind the door (and the chest's ore
+      before the last room) and whether the ore is enough for Marta's next level. After a defeat: what he kept, and
+      a clue to what finished him (`World::last_hurt_by`, texts in `main.gd`). **Practise first** (X) goes to the
+      training room with waves of that kind alone (`Setup::practice`); the loss is settled before, and leaving the
+      training room ("Home to bed") ends the day as waking up would
+- [x] Carry weapon type, level and skills through `Farm`, `Setup`, training, room changes and replay. Read v1–v3
       saves as scythe owners with their upgrades intact. Add a save fixture and replay checks for each new format.
       Weapon type done 2026-12-17: save version 4 (`held`), `tests/saves/v4.txt`, `Setup::held` (last field, so the
       older brace initialisations still fit), the replay's `setup` line has it as last number (missing: scythe).
-      Skills still to do
+      Skills done 2026-12-18: they are flags, so the save format stays at version 4 (no new fixture); a save with a
+      deeper level open gets the point it earned before there were points. `Setup::skill`, `practice` and `cleared`
+      follow `held` in the replay's `setup` line, each optional; tests read a ten-number line as before
 - [ ] **Playtest.** Face a swarm, a spud and a cask with both weapons. Can Ben demonstrate a different tactic
       with each and say when he'd switch? Compare rooms cleared, hits to stagger and damage taken with the same
       food and upgrades. If one always wins, change its reach or timing first.
@@ -348,6 +367,12 @@ Start with Ben's skill tree and second weapon. Use the same enemies and seed to 
       and frame times in the busiest fights. Back up the release key and test an upgrade before shipping both builds.
 
 ## Decisions in M4
+- The first skill point changes the rope's landing for all three branches (2026-12-18), so the three can be
+  compared on the same move and none depends on the weapon. Later skills (R2, L1, L2) can be moves of their own.
+- Skills are flags like Marta's hammer (2026-12-18): the story can take them back, and the save needed no new
+  version. Dr. Aas's price stands in the story (`aas_unlearn`), not in the core.
+- A defeat settles the loot at once (2026-12-18), so practising afterwards cannot change it, and the practice
+  ends the day: it never costs tomorrow's run.
 - One weapon level for both weapons (2026-12-17): Marta's work at the anvil counts for scythe and hammer, so trying
   the hammer never costs the upgrades. If the owner wants a choice of what to improve, split `Farm::weapon_` later.
 - The hammer is free in the training room from the start, as the plan says; in the cellar only after Marta lent it.
@@ -368,6 +393,9 @@ Start with Ben's skill tree and second weapon. Use the same enemies and seed to 
 - People who walk (`5` to `9`) have no fixed tile: `distance_to` and `stand_below` know where they are, `get_tile` only
   where they started. They stop when Ben is near, and he can walk through them.
 - A new speaker in the story needs an entry in `PORTRAITS` and `NAME_COLOURS` of `talk_box.gd`; the smoke test checks it.
+- A node the game tells on its own (every morning: `morning`, then `skill_point`) must check its own condition at
+  the top (`[!skill_point] end`), or it is told at the first chance.
+- An enemy hit with damage 0 (Ward's shove) makes no event; `Block` comes only when a spud's lid stopped real damage.
 - The letter `E` is the road outside and the door inside the house. A map with the letter `j` is drawn as a house.
 - The game is saved in the morning *before* the story's node `morning`, which is told again after loading. So what it
   takes or gives is not counted twice, and nothing else may happen between the two.

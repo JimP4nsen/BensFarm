@@ -9,7 +9,8 @@ std::string format_replay(const Replay &replay) {
     out << "seed " << replay.seed << '\n';
     const Setup &s = replay.setup;
     out << "setup " << s.room << ' ' << s.weapon << ' ' << s.health << ' ' << s.food[0] << ' ' << s.food[1] << ' '
-        << s.spiced << ' ' << s.loot[0] << ' ' << s.loot[1] << ' ' << s.depth << ' ' << static_cast<int>(s.held) << '\n';
+        << s.spiced << ' ' << s.loot[0] << ' ' << s.loot[1] << ' ' << s.depth << ' ' << static_cast<int>(s.held) << ' '
+        << static_cast<int>(s.skill) << ' ' << s.practice << ' ' << s.cleared << '\n';
     std::istringstream map(replay.map);
     for (std::string row; std::getline(map, row);) {
         if (!row.empty() && row.back() == '\r') row.pop_back();
@@ -43,10 +44,16 @@ std::string parse_replay(std::string_view text, Replay &out) {
             Setup &s = replay.setup;
             words >> s.room >> s.weapon >> s.health >> s.food[0] >> s.food[1] >> s.spiced >> s.loot[0] >> s.loot[1] >> s.depth;
             if (!words) return problem + "value missing";
+            // Recorded before there was a choice of weapons or skills: what is missing is the scythe, no skill.
             int held = 0;
+            int skill = 0;
             if (words >> held && (held < 0 || held >= kWeaponCount)) return problem + "unknown weapon";
+            if (words >> skill && (skill < 0 || skill >= kSkillCount)) return problem + "unknown skill";
+            if (words >> s.practice && (s.practice < 0 || s.practice > kEnemyKindCount)) return problem + "unknown enemy";
+            words >> s.cleared;
             s.held = static_cast<Weapon>(held);
-            words.clear(); // recorded before there was a choice of weapons: the scythe
+            s.skill = static_cast<Skill>(skill);
+            words.clear();
         } else if (first == "row") {
             std::string row;
             words >> row;

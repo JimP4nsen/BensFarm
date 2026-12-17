@@ -36,6 +36,7 @@ std::string World::load_map(std::string_view text, std::uint64_t seed, const Set
     setup_ = setup;
     setup_.room = std::clamp(setup.room, 0, kRoomCount);
     setup_.depth = std::clamp(setup.depth, 0, kDepthCount - 1);
+    setup_.practice = std::clamp(setup.practice, 0, kEnemyKindCount);
     player_.health = std::clamp(setup.health, 1, kPlayerHealth);
     const Vec start = place_on(map_.spawn_x(), map_.spawn_y());
     player_.x = start.x;
@@ -276,6 +277,7 @@ void World::step_pickups() {
 
 void World::clear_room() {
     room_clear_ = true;
+    setup_.cleared = std::max(setup_.cleared, setup_.room);
     waves_ = false;
     event(EventType::RoomClear, player_.pos(), setup_.room);
     for (int y = 0; y < map_.height(); ++y) {
@@ -283,7 +285,7 @@ void World::clear_room() {
             if (map_.at(x, y) != 'k') continue;
             int place = 0;
             for (std::size_t kind = 0; kind < kChest.size(); ++kind) {
-                const int count = kChest[kind] + (static_cast<Loot>(kind) == Loot::Ore ? setup_.depth * kDepthOre : 0);
+                const int count = chest(static_cast<Loot>(kind), setup_.depth);
                 for (int i = 0; i < count; ++i, ++place) {
                     drop(static_cast<Loot>(kind), place_on(x, y + 1) + Vec{px(place % 6 * 7 - 17), px(place % 2 * 6 + place / 6 * 5)});
                 }
@@ -301,6 +303,7 @@ std::uint64_t World::checksum() const {
     add_int(player_.health);
     add_int(static_cast<int>(player_.state));
     add_int(player_.timer);
+    add_int(player_.guard);
     add_int(wave_);
     for (const int count : setup_.food) add_int(count);
     for (const int count : setup_.loot) add_int(count);

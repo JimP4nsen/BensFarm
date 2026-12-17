@@ -54,7 +54,8 @@ bool blocks(const Enemy &e, int poise, Vec push) {
 
 void World::hit_enemy(Enemy &e, int damage, int poise, Vec knock) {
     const EnemySpec &s = spec(e.kind);
-    if (blocks(e, poise, knock)) {
+    const bool blocked = damage > 0 && blocks(e, poise, knock);
+    if (blocked) {
         damage = 0;
         knock = {knock.x / 4, knock.y / 4};
     }
@@ -62,7 +63,7 @@ void World::hit_enemy(Enemy &e, int damage, int poise, Vec knock) {
     e.health -= damage;
     e.knock = s.heavy ? Vec{knock.x / 4, knock.y / 4} : knock;
     if (damage > 0) event(EventType::Hit, e.pos(), damage);
-    else event(EventType::Block, e.pos());
+    if (blocked) event(EventType::Block, e.pos());
     if (e.health <= 0) {
         event(EventType::Kill, e.pos(), static_cast<int>(e.kind));
         freeze(4);
@@ -78,7 +79,7 @@ void World::hit_enemy(Enemy &e, int damage, int poise, Vec knock) {
     if (e.poise_lost < s.poise) return;
     e.poise_lost = 0;
     e.pause = std::max(e.pause, s.pause / 2);
-    if (e.state != EnemyState::Stunned) {
+    if (e.state != EnemyState::Stunned && e.state != EnemyState::Rooted) { // held, it cannot reel
         set_enemy_state(e, EnemyState::Stagger);
         event(EventType::Stagger, e.pos());
     }
@@ -138,6 +139,9 @@ void World::step_enemy(Enemy &e) {
         break;
     case EnemyState::Hooked: // moved by the rope
         break;
+    case EnemyState::Rooted:
+        if (e.timer >= kRootSteps) set_enemy_state(e, EnemyState::Chase);
+        break;
     }
 }
 
@@ -175,7 +179,7 @@ void World::act(Enemy &e, Vec to_player, int distance) {
     const bool free = move_enemy(e, with_length(e.dir, s.act_speed));
     const bool touches = e.kind != EnemyKind::Onion && e.kind != EnemyKind::Puffball;
     if (touches && distance <= px(s.radius + kPlayerRadius)) {
-        hurt_player(s.damage, to_player.zero() ? e.dir : to_player);
+        hurt_player(s.damage, to_player.zero() ? e.dir : to_player, e.kind, &e);
     }
     if (e.kind == EnemyKind::Cask) {
         for (Enemy &other : enemies_) {
@@ -201,7 +205,9 @@ void World::act(Enemy &e, Vec to_player, int distance) {
 
 // Enemies push each other apart, so a crowd does not become one spot.
 void World::separate() {
-    const auto pushable = [](const Enemy &e) { return e.state != EnemyState::Act && e.state != EnemyState::Hooked; };
+    const auto pushable = [](const Enemy &e) {
+        return e.state != EnemyState::Act && e.state != EnemyState::Hooked && e.state != EnemyState::Rooted;
+    };
     for (std::size_t i = 0; i < enemies_.size(); ++i) {
         for (std::size_t j = i + 1; j < enemies_.size(); ++j) {
             Enemy &a = enemies_[i];
@@ -238,7 +244,7 @@ void World::crash(Enemy &e, bool free) {
 void World::burst(const Enemy &e) {
     event(EventType::Burst, e.pos());
     const Vec to_player = player_.pos() - e.pos();
-    if (length(to_player) <= px(kBurstReach)) hurt_player(spec(e.kind).damage, to_player.zero() ? e.dir : to_player);
+    if (length(to_player) <= px(kBurstReach)) hurt_player(spec(e.kind).damage, to_player.zero() ? e.dir : to_player, e.kind);
     for (Enemy &other : enemies_) {
         if (other.id == e.id || other.health <= 0 || other.state == EnemyState::Emerge) continue;
         const Vec to = other.pos() - e.pos();
@@ -269,7 +275,7 @@ void World::step_shots() {
         if (!s.reflected) {
             if (length(player_.pos() - s.pos()) > px(kShotRadius + kPlayerRadius)) return false;
             const int before = player_.health;
-            hurt_player(spec(EnemyKind::Onion).damage, s.velocity);
+            hurt_player(spec(EnemyKind::Onion).damage, s.velocity, EnemyKind::Onion);
             return player_.health < before; // flies on past a rolling Ben
         }
         for (Enemy &e : enemies_) {
@@ -316,7 +322,8 @@ void World::step_waves() {
         ++wave_;
         wave_cleared_ = false;
         wave_timer_ = 0;
-        const Wave wave = setup_.room == 0
+        const Wave wave = setup_.room == 0 && setup_.practice > 0 ? practice_wave(static_cast<EnemyKind>(setup_.practice - 1), wave_)
+                          : setup_.room == 0
                               ? wave_spec(wave_)
                               : kRooms[static_cast<std::size_t>(setup_.depth)][static_cast<std::size_t>(setup_.room - 1)][static_cast<std::size_t>(wave_ - 1)];
         to_spawn_.insert(to_spawn_.end(), static_cast<std::size_t>(wave.spuds), EnemyKind::Spud);

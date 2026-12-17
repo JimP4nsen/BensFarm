@@ -9,9 +9,9 @@
 #   marta iwan grete lo tobias aas quill wick lunch cat   talking to them
 #   house_stove house_table house_books   things in the house
 #   well           at the well, as long as it cannot be repaired;  well_repaired: right afterwards
-#   first_descent  before the first way down
+#   first_descent  before the first way down;  skill_point  back home after the first cleared room
 #   board          the notice board;   present_<person>, present_loved_<person>   after a present
-# Events for the game: shop, anvil (their menus), present_<person> (choose a present).
+# Events for the game: shop, anvil (their menus), present_<person> (choose a present), skills (choose a skill).
 
 # --- What to do next -------------------------------------------------------------------------
 
@@ -28,6 +28,7 @@ goal [met_iwan, !soup_done] Bring Iwan 3 carrots for his soup ({carrot}/3)
 goal [met_grete, !bet_won] Show Lo 6 carrots at once, he only looks ({carrot}/6)
 goal [asked_down, soup_done, bet_won, !winch_parts] Ask Marta for the winch parts
 goal [well>=1, !first_descent] Climb down the well
+goal [skill_points>=1] A skill point: choose in the bag what the rope does
 goal [first_descent, met_marta, !hammer] Marta has something for the cellar
 goal [first_descent, met_marta, !ore_done] Bring Marta 5 ore ({ore}/5)
 goal [well_done, met_iwan, soup_done, !stew_done] Bring Iwan 2 peppers for the stew ({pepper}/2)
@@ -173,6 +174,20 @@ node first_descent
   : The brass key fits. Of course it does.
   Ben: Wipe my feet. Right.
   set first_descent
+
+# M4: the first skill point. The game tells this once Ben is home with it, also after a defeat.
+node skill_point
+  [!skill_point] end
+  [told_skill_point] end
+  set told_skill_point
+  : Somewhere between the first turnip and the open door, Ben's hands learned something about the rope. His head has not caught up yet.
+  : One skill point. It decides what happens when the rope lands: a cut, a guard, or roots.
+  : He can try all three in the training room before he chooses. The bag has the choice.
+  > Choose now. -> skill_choose
+  > Later. -> end
+
+node skill_choose
+  event skills
 
 node lunch
   : Lunch looks up from under its rim.
@@ -754,6 +769,7 @@ node aas
   [first_descent, !samples_asked] goto aas_samples_ask
   Dr. Aas: Tongue out. Thank you. You can put it back in.
   > [samples_asked, !samples_done, compost>=3] Three bags of compost. -> aas_samples
+  > [skill>=1] Can you make me forget a trick? -> aas_unlearn
   > Are you looking for something? -> aas_chat
   > I brought you something. -> aas_present
   > Good day, Doctor. -> end
@@ -782,6 +798,21 @@ node aas_samples
   set samples_done
   : She puts a pinch of it under a glass. Something under the glass moves over to make room for her eye.
   Dr. Aas: Marvellous. It isn't soil at all. It's things that somebody gave up on. And they are still working.
+
+# M4: she takes a skill back, so the point can go elsewhere.
+node aas_unlearn
+  Dr. Aas: Hands remember what heads forget. The other way round costs a little. Fifteen coins, and a tea that tastes of nothing.
+  Dr. Aas: Afterwards your hands are as new. You choose again, in your bag, whenever you like.
+  > [money>=15] Pour the tea. -> aas_unlearn_done
+  > I'll keep it. -> end
+
+node aas_unlearn_done
+  take money 15
+  clear skill_blade
+  clear skill_ward
+  clear skill_wild
+  : The tea tastes of nothing, as promised. Ben's hands feel oddly polite.
+  Dr. Aas: There. Try not to learn the same thing twice. Or do, it's your money.
 
 node aas_chat
   [!aas_chat1] goto aas_chat1
