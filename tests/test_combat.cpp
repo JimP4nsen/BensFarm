@@ -34,6 +34,18 @@ World empty_hall(char in_the_hall = ':') {
     return w;
 }
 
+Setup holding(Weapon weapon) {
+    Setup setup;
+    setup.held = weapon;
+    return setup;
+}
+
+World hammer_hall() {
+    World w;
+    CHECK(w.load_map(hall(), 1, holding(Weapon::Hammer)).empty());
+    return w;
+}
+
 void steps(World &w, int count, Input input = {}) {
     for (int i = 0; i < count; ++i) w.step(input);
 }
@@ -79,11 +91,12 @@ struct BotRun {
     World world;
 };
 
-BotRun play_bot(std::uint64_t seed, int reaction, int limit) {
+BotRun play_bot(std::uint64_t seed, int reaction, int limit, Setup setup = {}) {
     BotRun run;
     run.replay.seed = seed;
     run.replay.map = training_map();
-    CHECK(run.world.load_map(run.replay.map, seed).empty());
+    run.replay.setup = setup;
+    CHECK(run.world.load_map(run.replay.map, seed, setup).empty());
     for (int i = 0; i < limit && run.world.player().state != PlayerState::Dead; ++i) {
         const Input in = bf_test::bot_input(run.world, i, reaction);
         run.replay.inputs.push_back(in);
@@ -111,7 +124,7 @@ TEST(swing_hits_in_front_only_and_once) {
     steps(w, kEmergeSteps + 1);
     w.step(press(kAttack));
     steps(w, 14);
-    CHECK_EQ(find(w, front)->health, spec(EnemyKind::Cask).health - kSwings[0].damage);
+    CHECK_EQ(find(w, front)->health, spec(EnemyKind::Cask).health - spec(Weapon::Scythe).swings[0].damage);
     CHECK_EQ(find(w, behind)->health, spec(EnemyKind::Cask).health);
 }
 
@@ -154,8 +167,8 @@ TEST(holding_charges_the_heavy_swing) {
     CHECK(until(w, EventType::Swing, 3));
     CHECK_EQ(w.player().swing, kHeavy);
     CHECK(until(w, EventType::Hit, 10));
-    CHECK_EQ(find(w, front)->health, before - kSwings[kHeavy].damage);
-    CHECK_EQ(find(w, behind)->health, spec(EnemyKind::Cask).health - kSwings[kHeavy].damage);
+    CHECK_EQ(find(w, front)->health, before - spec(Weapon::Scythe).swings[kHeavy].damage);
+    CHECK_EQ(find(w, behind)->health, spec(EnemyKind::Cask).health - spec(Weapon::Scythe).swings[kHeavy].damage);
 }
 
 TEST(releasing_early_does_not_swing_heavy) {
@@ -243,7 +256,7 @@ TEST(cask_stuns_itself_on_the_wall_and_takes_double_damage) {
         const bool close = length(find(w, id)->pos() - w.player().pos()) < px(34);
         w.step({to.x, to.y, to.x, to.y, i % 2 == 1 ? 0 : close ? kAttack : kDodge});
     }
-    CHECK_EQ(find(w, id)->health, before - 2 * kSwings[0].damage);
+    CHECK_EQ(find(w, id)->health, before - 2 * spec(Weapon::Scythe).swings[0].damage);
 }
 
 TEST(onion_seeds_can_be_batted_back) {
@@ -353,7 +366,7 @@ TEST(heavy_swing_and_rope_get_past_the_lid) {
     CHECK(until(heavy, EventType::ChargeReady, 80, press(kAttack)));
     CHECK(find(heavy, id)->state == EnemyState::Chase || find(heavy, id)->state == EnemyState::Windup);
     CHECK(until(heavy, EventType::Hit, 12));
-    CHECK_EQ(find(heavy, id)->health, spec(EnemyKind::Spud).health - kSwings[kHeavy].damage);
+    CHECK_EQ(find(heavy, id)->health, spec(EnemyKind::Spud).health - spec(Weapon::Scythe).swings[kHeavy].damage);
 
     World rope = empty_hall();
     const int pulled = place(rope, EnemyKind::Spud, 90);
@@ -362,7 +375,7 @@ TEST(heavy_swing_and_rope_get_past_the_lid) {
     for (int i = 0; i < 60 && find(rope, pulled)->state != EnemyState::Stagger; ++i) rope.step({});
     rope.step(press(kAttack));
     CHECK(until(rope, EventType::Hit, 12));
-    CHECK_EQ(find(rope, pulled)->health, spec(EnemyKind::Spud).health - kSwings[0].damage);
+    CHECK_EQ(find(rope, pulled)->health, spec(EnemyKind::Spud).health - spec(Weapon::Scythe).swings[0].damage);
 }
 
 TEST(a_spud_can_be_hit_from_behind) {
@@ -447,8 +460,12 @@ TEST(bad_replays_are_rejected) {
     CHECK(!parse_replay("row #@#\n1 2 3\n", r).empty());
     CHECK(!parse_replay("row #@#\n999999999999 0 0 0 0 0\n", r).empty());
     CHECK(!parse_replay("row #@#\nexpect\n", r).empty());
+    CHECK(!parse_replay("setup 1 0 100 0 0 0 0 0 0 7\nrow #@#\n", r).empty()); // no such weapon
     CHECK(parse_replay("seed 5\nrow #@#\n3 0 0 0 0 1\nexpect 1\n", r).empty());
     CHECK_EQ(r.inputs.size(), 3u);
+    // Recorded before there was a choice of weapons.
+    CHECK(parse_replay("setup 1 2 100 0 0 0 0 0 1\nrow #@#\n", r).empty());
+    CHECK(r.setup.held == Weapon::Scythe && r.setup.weapon == 2 && r.setup.depth == 1);
 }
 
 // Not exact numbers, but the order must be right: whoever rolls gets further than whoever does
@@ -467,4 +484,115 @@ TEST(the_training_room_rewards_rolling) {
     World idle;
     idle.load_map(training_map());
     CHECK(until(idle, EventType::PlayerDead, 60 * 60));
+}
+
+// --- The hammer ------------------------------------------------------------------------------
+
+TEST(the_hammer_is_slower_but_fells_a_turnip_in_one_blow) {
+    const auto first_hit = [](Weapon weapon) {
+        World w;
+        CHECK(w.load_map(hall(), 1, holding(weapon)).empty());
+        const int id = place(w, EnemyKind::Turnip, 26);
+        steps(w, kEmergeSteps + 1);
+        w.step(press(kAttack));
+        int waited = 1;
+        while (!saw(w, EventType::Hit) && waited < 40) {
+            w.step({});
+            ++waited;
+        }
+        CHECK(waited < 40);
+        return std::pair{waited, find(w, id) != nullptr};
+    };
+    const auto [scythe_steps, scythe_left] = first_hit(Weapon::Scythe);
+    const auto [hammer_steps, hammer_left] = first_hit(Weapon::Hammer);
+    CHECK(hammer_steps > scythe_steps + 6);
+    CHECK(scythe_left);
+    CHECK(!hammer_left);
+}
+
+TEST(the_hammer_breaks_through_the_lid_of_a_spud) {
+    World w = hammer_hall();
+    const int id = place(w, EnemyKind::Spud, 30);
+    steps(w, kEmergeSteps + 1);
+    w.step(press(kAttack));
+    CHECK(until(w, EventType::Hit, 20));
+    CHECK(!saw(w, EventType::Block));
+    CHECK_EQ(find(w, id)->health, spec(EnemyKind::Spud).health - spec(Weapon::Hammer).swings[0].damage);
+}
+
+TEST(the_hammer_knocks_one_enemy_into_the_next) {
+    World w = hammer_hall();
+    const int spud = place(w, EnemyKind::Spud, 28);
+    const int turnip = place(w, EnemyKind::Turnip, 52);
+    steps(w, kEmergeSteps + 1);
+    w.step(press(kAttack));
+    CHECK(until(w, EventType::Crash, 40));
+    const Enemy *behind = find(w, turnip);
+    CHECK(!behind || behind->health < spec(EnemyKind::Turnip).health);
+    CHECK(find(w, spud) && find(w, spud)->flung == 0); // it stops there
+
+    // The scythe pushes it away too, but nothing comes of it.
+    World scythe = empty_hall();
+    place(scythe, EnemyKind::Onion, 26);
+    place(scythe, EnemyKind::Turnip, 48);
+    steps(scythe, kEmergeSteps + 1);
+    scythe.step(press(kAttack));
+    CHECK(!until(scythe, EventType::Crash, 40));
+}
+
+TEST(what_the_hammer_sends_into_a_wall_gets_hurt) {
+    World w;
+    CHECK(w.load_map("HHHHHHH\nH@::::H\nHHHHHHH\n", 1, holding(Weapon::Hammer)).empty());
+    w.stop_waves();
+    const int id = place(w, EnemyKind::Spud, 28);
+    steps(w, kEmergeSteps + 1);
+    w.step(press(kAttack));
+    CHECK(until(w, EventType::Crash, 40));
+    CHECK_EQ(find(w, id)->health, spec(EnemyKind::Spud).health - spec(Weapon::Hammer).swings[0].damage - kFlingDamage);
+}
+
+TEST(a_roll_still_breaks_off_the_hammer) {
+    World w = hammer_hall();
+    w.step(press(kAttack));
+    steps(w, spec(Weapon::Hammer).swings[0].windup - 2);
+    CHECK(w.player().state == PlayerState::Swing);
+    w.step({kAxisMax, 0, 0, 0, kDodge});
+    CHECK(w.player().state == PlayerState::Dodge);
+    CHECK(!until(w, EventType::Impact, 30));
+}
+
+TEST(the_hammer_has_two_blows_and_a_slower_heavy_one) {
+    World w = hammer_hall();
+    for (int i = 0; i < 140; ++i) w.step(press(i % 2 ? 0 : kAttack));
+    CHECK(w.player().swing < spec(Weapon::Hammer).combo);
+    World heavy = hammer_hall();
+    int ready = 0;
+    while (!saw(heavy, EventType::ChargeReady) && ready < 100) {
+        heavy.step(press(kAttack));
+        ++ready;
+    }
+    CHECK(ready > spec(Weapon::Scythe).charge);
+    heavy.step({});
+    CHECK_EQ(heavy.player().swing, kHeavy);
+}
+
+// Both weapons must carry the same bot about as far: one may not simply win. Printed for M4's comparison.
+TEST(both_weapons_carry_the_bot_through_the_training) {
+    for (const int reaction : {12, 1000}) {
+        int waves[kWeaponCount]{};
+        for (std::uint64_t seed = 1; seed <= 8; ++seed) {
+            for (int weapon = 0; weapon < kWeaponCount; ++weapon) {
+                waves[weapon] += play_bot(seed, reaction, 60 * 60 * 5, holding(static_cast<Weapon>(weapon))).world.wave();
+            }
+        }
+        std::printf("  bot, %s: wave %d.%d with the scythe, %d.%d with the hammer\n", reaction < 100 ? "rolling" : "never rolling",
+                    waves[0] / 8, waves[0] % 8 * 10 / 8, waves[1] / 8, waves[1] % 8 * 10 / 8);
+        CHECK(waves[1] * 3 >= waves[0] * 2);
+        CHECK(waves[0] * 3 >= waves[1] * 2);
+    }
+    const BotRun run = play_bot(3, 12, 60 * 60, holding(Weapon::Hammer));
+    Replay read;
+    CHECK(parse_replay(format_replay(run.replay), read).empty());
+    CHECK(read.setup.held == Weapon::Hammer);
+    CHECK(run_replay(read).checksum() == read.expect);
 }

@@ -100,9 +100,12 @@ void World::step_enemy(Enemy &e) {
     e.shoved = std::max(0, e.shoved - 1);
     if (e.timer % 8 == 0) e.poise_lost = std::max(0, e.poise_lost - 1);
     if (!e.knock.zero()) {
-        move_enemy(e, e.knock);
+        const bool free = move_enemy(e, e.knock);
+        if (e.flung > 0) crash(e, free);
         e.knock = {e.knock.x * 13 / 16, e.knock.y * 13 / 16};
     }
+    e.flung = e.knock.zero() ? 0 : std::max(0, e.flung - 1);
+    if (e.health <= 0) return;
     const Vec to_player = player_.pos() - e.pos();
     const int distance = length(to_player);
 
@@ -212,6 +215,23 @@ void World::separate() {
             if (pushable(b)) move_enemy(b, push);
         }
     }
+}
+
+// The first thing it runs into takes the blow, and so does the enemy itself if that is a wall. Then it stops.
+void World::crash(Enemy &e, bool free) {
+    bool crashed = !free;
+    for (Enemy &other : enemies_) {
+        if (other.id == e.id || other.health <= 0 || other.state == EnemyState::Emerge) continue;
+        const Vec to = other.pos() - e.pos();
+        if (length(to) > px(spec(e.kind).radius + spec(other.kind).radius)) continue;
+        crashed = true;
+        hit_enemy(other, strength(kFlingDamage), kFlingPoise, with_length(to.zero() ? e.knock : to, speed(220)));
+    }
+    if (!crashed) return;
+    event(EventType::Crash, e.pos());
+    e.flung = 0;
+    e.knock = {};
+    if (!free) hit_enemy(e, strength(kFlingDamage), kFlingPoise, {});
 }
 
 // All at once in the first step, so that a roll at the right moment passes through it.

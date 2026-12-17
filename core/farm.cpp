@@ -1,8 +1,9 @@
 // The farm. The save is text, one item per line, the first word says what it is:
-//   bensfarm 3                 version
+//   bensfarm 4                 version
 //   day 3
 //   money 45
 //   weapon 1
+//   held hammer                the weapon he takes along
 //   well 1
 //   water 7                    left in the can
 //   depth 1                    open levels of the cellar after the first
@@ -16,6 +17,7 @@
 //   1: M2
 //   2: M3: flag, friend
 //   3: water, depth
+//   4: held (before: the scythe)
 // When the format changes, raise Farm::kSaveVersion, keep reading the older versions, and keep
 // a save of each version in tests/saves.
 
@@ -28,6 +30,8 @@
 namespace bf {
 
 namespace {
+
+constexpr std::array<std::string_view, kWeaponCount> kWeaponKeys{"scythe", "hammer"};
 
 constexpr int kMaxNumber = 1'000'000'000;
 
@@ -224,6 +228,12 @@ bool Farm::upgrade_weapon() {
     return true;
 }
 
+bool Farm::hold(Weapon weapon) {
+    if (!has(weapon)) return false;
+    held_ = weapon;
+    return true;
+}
+
 // --- Story and people ----------------------------------------------------------
 
 void Farm::set_flag(const std::string &name, bool on) {
@@ -273,6 +283,7 @@ Setup Farm::begin_run(int depth) {
     setup.depth = std::clamp(depth, 0, depth_);
     setup.room = 1;
     setup.weapon = weapon_;
+    setup.held = held_;
     setup.food = {std::min(carry(), count(Item::Carrot)), std::min(carry(), count(Item::Pepper))};
     add(Item::Carrot, -setup.food[0]);
     add(Item::Pepper, -setup.food[1]);
@@ -297,7 +308,8 @@ void Farm::end_run(const Setup &left, bool died) {
 std::string Farm::save() const {
     std::ostringstream out;
     out << "bensfarm " << kSaveVersion << "\nday " << day_ << "\nmoney " << money_ << "\nweapon " << weapon_
-        << "\nwell " << well_ << "\nwater " << water_ << "\ndepth " << depth_ << '\n';
+        << "\nheld " << kWeaponKeys[static_cast<std::size_t>(held_)] << "\nwell " << well_ << "\nwater " << water_
+        << "\ndepth " << depth_ << '\n';
     for (std::size_t i = 0; i < kItems.size(); ++i) out << "item " << kItems[i].key << ' ' << items_[i] << '\n';
     for (const Plot &p : plots_) {
         if (!p.planted && !p.wet) continue;
@@ -337,6 +349,12 @@ std::string Farm::load(std::string_view text, const TileMap &map) {
             read(farm.money_, 0, kMaxNumber);
         } else if (first == "weapon") {
             read(farm.weapon_, 0, kMaxWeapon);
+        } else if (first == "held") {
+            std::string key;
+            words >> key;
+            const auto it = std::find(kWeaponKeys.begin(), kWeaponKeys.end(), key);
+            if (it == kWeaponKeys.end()) return problem + "unknown weapon " + key;
+            farm.held_ = static_cast<Weapon>(it - kWeaponKeys.begin());
         } else if (first == "well") {
             words >> farm.well_;
         } else if (first == "water") {

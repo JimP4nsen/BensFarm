@@ -22,6 +22,7 @@ const POND := "~"
 const BED := "V"
 const DOOR := "d"
 const WAY_UP := "U"
+const RACK := "i"  # in the training room: the other weapon
 const REACH := 24
 const FARM_PLACES := [WELL, HOUSE, LUNCH]
 const TOWN_PLACES := [CART, ANVIL, BOARD, "1", "2", "3", "4", "5", "6", "7", "8", MapView.CAT]
@@ -88,6 +89,7 @@ var _frames: Array[float] = []
 ## Actions pressed while a menu was open or an area changed: they count again once released.
 var _muted := {}
 var _after_talk := Callable()
+var _training_weapon := WorldSim.WEAPON_SCYTHE  # what Ben took along, unless he changed it at the rack
 
 
 func _ready() -> void:
@@ -187,7 +189,9 @@ func enter(map_name: String, game_seed := -1) -> void:
 	if game_seed < 0:
 		game_seed = randi()
 	var text := _map_text(map_name)
-	var problem := sim.load_training(text, game_seed, farm.get_weapon()) if map_name == TRAINING \
+	if map_name != TRAINING:
+		_training_weapon = farm.get_held_weapon()
+	var problem := sim.load_training(text, game_seed, farm.get_weapon(), _training_weapon) if map_name == TRAINING \
 			else sim.load_map(text, game_seed)
 	_build(map_name, problem)
 
@@ -590,6 +594,8 @@ func _offer_well() -> Array:
 
 
 func _offer_cellar() -> Array:
+	if area == TRAINING and sim.near_tile(RACK, REACH):
+		return ["train with the %s" % Trade.WEAPONS[1 - _training_weapon].to_lower(), _swap_training_weapon]
 	if sim.get_room() == 0 or not sim.is_room_clear():
 		return []
 	if sim.near_tile(DOOR, REACH):
@@ -597,6 +603,15 @@ func _offer_cellar() -> Array:
 	if sim.near_tile(WAY_UP, REACH):
 		return ["climb up with the loot", climb_up]
 	return []
+
+
+## Here it costs nothing: both weapons, from the start, and the waves begin again.
+func _swap_training_weapon() -> void:
+	_training_weapon = 1 - _training_weapon
+	enter(TRAINING)
+	sfx.play("pickup")
+	hud.say("The hammer: slow, but what it hits flies" if _training_weapon == WorldSim.WEAPON_HAMMER \
+			else "The scythe: quick, and wide")
 
 
 func _open_winch() -> void:
@@ -614,7 +629,21 @@ func _react() -> void:
 		var value := events[i + 3]
 		match events[i]:
 			WorldSim.EVENT_SWING:
-				sfx.play("swing_heavy" if value >= 2 else "swing")
+				if sim.get_weapon() == WorldSim.WEAPON_HAMMER:
+					sfx.play("heave")
+				else:
+					sfx.play("swing_heavy" if value >= 2 else "swing")
+			WorldSim.EVENT_IMPACT:
+				if sim.get_weapon() == WorldSim.WEAPON_HAMMER:  # the scythe makes its noise when it hits
+					var heavy := value == 3
+					sfx.play("smash")
+					_fight_fx.burst(at, DUST, 16 if heavy else 8, 130.0 if heavy else 80.0, 4.0)
+					_jolt(6.0 if heavy else 3.5, 70 if heavy else 40, 0.8 if heavy else 0.5)
+			WorldSim.EVENT_CRASH:
+				sfx.play("crash")
+				_fight_fx.burst(at, DUST, 12, 120.0, 4.0)
+				_fight_fx.burst(at, SPARK, 6, 100.0)
+				_jolt(5.0, 60, 0.7)
 			WorldSim.EVENT_HIT:
 				var big := value >= 18
 				sfx.play("hit_heavy" if big else "hit")
@@ -767,7 +796,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		open_journal()
 	elif event.is_action_pressed("inventory") and is_peaceful():
 		get_viewport().set_input_as_handled()
-		menu.open([["Close", func() -> void: pass, true]], trade.bag_title)
+		menu.open(trade.bag(), trade.bag_title)
 	elif OS.is_debug_build() and event is InputEventKey and event.pressed and not event.echo:
 		match event.keycode:
 			KEY_F3:

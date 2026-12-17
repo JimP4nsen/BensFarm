@@ -1,13 +1,15 @@
 class_name PlayerView
 extends Node2D
 ## Shows Ben. Walking: one row per facing (WorldSim.FACING_*), four columns. Fighting: ben_fight.png
-## with the same rows and the columns POSE_*. The scythe is a sprite of its own in his hands.
+## with the same rows and the columns POSE_*. The weapon is a sprite of its own in his hands.
 
 const WALK_FPS := 8.0
 const BODY := preload("res://art/player.png")
 const EMPTY_HANDS := preload("res://art/ben_walk.png")
 const FIGHT := preload("res://art/ben_fight.png")
 const POUR := preload("res://art/ben_pour.png")
+## By WorldSim.WEAPON_*. Both lie to the right, held at (8, 24).
+const WEAPONS := [preload("res://art/scythe.png"), preload("res://art/hammer.png")]
 const WALK_FRAMES := Vector2i(4, 4)
 const FIGHT_FRAMES := Vector2i(18, 4)
 const POUR_FRAMES := Vector2i(3, 4)
@@ -35,7 +37,7 @@ const POUR_SPOUTS := [
 ]
 const FALL_STEPS := 12  # from the last hit until he lies on the ground
 
-## Where the scythe is held, in pixels of the frame: per facing, columns 1 to 10.
+## Where the weapon is held, in pixels of the frame: per facing, columns 1 to 10.
 const HANDS := [
 	[Vector2(34, 65), Vector2(46, 58), Vector2(68, 55), Vector2(62, 64), Vector2(36, 60),
 		Vector2(27, 63), Vector2(29, 42), Vector2(61, 62), Vector2(65, 80), Vector2(26, 46)],
@@ -56,7 +58,7 @@ var _walked := 0.0
 var _steps := 0
 var _in_cellar: bool
 var _body := Sprite2D.new()
-var _scythe := Sprite2D.new()
+var _weapon := Sprite2D.new()
 var _water := Node2D.new()
 var _pouring := 0  # steps left
 var _pour_facing := 0
@@ -67,12 +69,11 @@ func _init(in_cellar := false) -> void:
 	_body.centered = false
 	_body.scale = Vector2.ONE * DETAIL_SCALE
 	add_child(_body)
-	_scythe.texture = preload("res://art/scythe.png")
-	_scythe.centered = false
-	_scythe.offset = Vector2(-8, -24)  # the end Ben holds
-	_scythe.scale = Vector2.ONE * DETAIL_SCALE
-	_scythe.hide()
-	add_child(_scythe)
+	_weapon.centered = false
+	_weapon.offset = Vector2(-8, -24)  # the end Ben holds
+	_weapon.scale = Vector2.ONE * DETAIL_SCALE
+	_weapon.hide()
+	add_child(_weapon)
 	_water.draw.connect(_draw_water)
 	add_child(_water)
 
@@ -103,7 +104,8 @@ func show_state(sim: WorldSim) -> void:
 	# Safe after a hit: blinks.
 	var blinks := sim.is_player_safe() and state != WorldSim.STATE_DEAD and state != WorldSim.STATE_FLY
 	modulate.a = 0.45 if blinks and _steps % 8 < 4 else 1.0
-	_show_scythe(sim, state, facing, pose)
+	_weapon.texture = WEAPONS[sim.get_weapon()]
+	_show_weapon(sim, state, facing, pose)
 
 
 func _pour_frame() -> int:
@@ -140,7 +142,7 @@ static func _pose(sim: WorldSim, state: int) -> int:
 		WorldSim.STATE_SWING:
 			var part := clampi(int(sim.get_swing_phase()), 0, 2)
 			var swing := sim.get_swing()
-			if swing >= 2:
+			if swing >= 2 or sim.get_weapon() == WorldSim.WEAPON_HAMMER:  # the hammer comes down from above
 				return POSE_BIG_SWING + part
 			# Seen from the front and from the right, the drawn swings go the other way round
 			# than the scythe, so they change places.
@@ -179,22 +181,22 @@ static func rope_hand(sim: WorldSim) -> Vector2:
 	return sim.get_player_position() + _from_feet(hand - Vector2(_shift(state, facing), 0))
 
 
-func _show_scythe(sim: WorldSim, state: int, facing: int, pose: int) -> void:
-	_scythe.visible = state == WorldSim.STATE_SWING or state == WorldSim.STATE_CHARGE
-	if not _scythe.visible:
+func _show_weapon(sim: WorldSim, state: int, facing: int, pose: int) -> void:
+	_weapon.visible = state == WorldSim.STATE_SWING or state == WorldSim.STATE_CHARGE
+	if not _weapon.visible:
 		return
-	_scythe.position = _from_feet(HANDS[facing][pose])
+	_weapon.position = _from_feet(HANDS[facing][pose])
 	if state == WorldSim.STATE_CHARGE:
 		var side := _big_swing_side(sim)
-		_scythe.flip_v = side < 0.0
-		_scythe.rotation = sim.get_player_direction().angle() - side * 2.2
+		_weapon.flip_v = side < 0.0
+		_weapon.rotation = sim.get_player_direction().angle() - side * 2.2
 		if sim.get_charge() >= 1.0:
-			_scythe.rotation += 0.06 * (1 if _steps % 4 < 2 else -1)
+			_weapon.rotation += 0.06 * (1 if _steps % 4 < 2 else -1)
 	else:
-		_scythe.flip_v = swing_side(sim) < 0.0  # the blade goes first
-		_scythe.rotation = swing_angle(sim)
+		_weapon.flip_v = swing_side(sim) < 0.0  # the blade goes first
+		_weapon.rotation = swing_angle(sim)
 	# Behind Ben while it points away from the viewer, or while his back hides his hands.
-	move_child(_scythe, 0 if facing == WorldSim.FACING_UP or sin(_scythe.rotation) < 0.0 else 1)
+	move_child(_weapon, 0 if facing == WorldSim.FACING_UP or sin(_weapon.rotation) < 0.0 else 1)
 
 
 ## 1: the swing goes clockwise, -1: the other way.
@@ -212,7 +214,7 @@ static func _big_swing_side(sim: WorldSim) -> float:
 	return -1.0 if sim.get_player_facing() in [WorldSim.FACING_DOWN, WorldSim.FACING_LEFT] else 1.0
 
 
-## Where the scythe points during a swing.
+## Where the weapon points during a swing.
 static func swing_angle(sim: WorldSim) -> float:
 	var arc := sim.get_swing_arc()
 	var through := smoothstep(0.0, 1.0, clampf(sim.get_swing_phase() - 1.0, 0.0, 1.0))

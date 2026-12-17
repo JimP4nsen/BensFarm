@@ -157,6 +157,9 @@ void FarmSim::_bind_methods() {
     BIND(can_repair_well);
     BIND(repair_well, "stars");
     BIND(upgrade_weapon);
+    BIND(has_weapon, "weapon");
+    BIND(hold_weapon, "weapon");
+    BIND(get_held_weapon);
     BIND(get_upgrade_price);
     BIND(load_story, "text");
     BIND(talk, "node");

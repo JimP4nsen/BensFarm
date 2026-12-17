@@ -26,8 +26,9 @@ public:
     // For FarmSim: a map with what Ben brings along.
     String load(const String &text, int64_t seed, const bf::Setup &setup);
     const bf::World &world() const { return world_; }
-    // Training with the scythe as it is now.
-    String load_training(const String &text, int64_t seed, int weapon);
+    // Training with Ben's weapon at this level. held: WEAPON_*.
+    String load_training(const String &text, int64_t seed, int level, int held);
+    int get_weapon() const { return static_cast<int>(world_.setup().held); } // WEAPON_*
     void stand_below(const String &tile);
     void come_from(const String &tile); // a road
 
@@ -92,6 +93,8 @@ protected:
     static void _bind_methods();
 
 private:
+    const bf::Swing &swing() const; // the one he swings now
+
     bf::World world_;
     bf::Replay recording_;
 };

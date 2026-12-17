@@ -28,6 +28,7 @@ goal [met_iwan, !soup_done] Bring Iwan 3 carrots for his soup ({carrot}/3)
 goal [met_grete, !bet_won] Show Lo 6 carrots at once, he only looks ({carrot}/6)
 goal [asked_down, soup_done, bet_won, !winch_parts] Ask Marta for the winch parts
 goal [well>=1, !first_descent] Climb down the well
+goal [first_descent, met_marta, !hammer] Marta has something for the cellar
 goal [first_descent, met_marta, !ore_done] Bring Marta 5 ore ({ore}/5)
 goal [well_done, met_iwan, soup_done, !stew_done] Bring Iwan 2 peppers for the stew ({pepper}/2)
 goal [well_done, bet_won, !cabbage_done] Bring Grete 3 cabbages ({cabbage}/3)
@@ -71,6 +72,7 @@ news iwan [met_iwan, !soup_done, carrot>=3]
 news lo [met_grete, !bet_won, carrot>=6]
 news marta [met_marta, asked_down, soup_done, bet_won, !winch_parts]
 news marta [met_marta, first_descent, !ore_done, ore>=5]
+news marta [met_marta, first_descent, !hammer]
 news iwan [soup_done, well_done, !stew_done, pepper>=2]
 news grete [bet_won, well_done, !cabbage_done, cabbage>=3]
 chat marta [met_marta, level_marta>=1, !marta_one]
@@ -354,6 +356,7 @@ node marta
   [level_marta>=1, !marta_one] goto marta_one
   [level_marta>=2, !marta_two] goto marta_two
   [first_descent, !ore_asked] goto marta_ore_ask
+  [first_descent, !hammer] goto marta_hammer
   [well_done] Marta: Still got all your fingers. Good. What do you need?
   [!well_done] Marta: Talk. I can hammer and listen.
   > Can you look at my scythe? -> marta_anvil
@@ -405,8 +408,19 @@ node marta_ore_ask
   Marta: You've been down. Don't tell me. You have that look, like somebody who's been sworn at by a vegetable.
   Marta: One thing. Bring me five pieces of ore from there. Not for your scythe. I want to look at it. I pay 60 coins.
   set ore_asked
-  > [ore>=5] Here they are. -> marta_ore
-  > I'll bring some. -> end
+  goto marta_hammer
+
+# M4: the second weapon. Lent, not given: it stays Marta's.
+node marta_hammer
+  : Marta takes a hammer off the wall. Its head is the size of a loaf, its handle black from her hands.
+  Marta: Take this down with you. A scythe is for things that stand in rows and wait their turn.
+  Marta: Things down there don't wait. Hit one properly with this and it goes flying into its friends.
+  Ben: It's heavier than it looks.
+  Marta: So's the work. Swing it late, and let it fall. I want it back, by the way. Not today.
+  : Marta lends Ben her hammer. In the bag he chooses which of the two he takes along. Her work at the anvil counts for both.
+  set hammer
+  > [ore>=5, !ore_done] I've got your ore already. -> marta_ore
+  > Thanks, Marta. -> end
 
 node marta_ore
   take ore 5

@@ -13,13 +13,13 @@ with CMake, for Windows and Android (Retroid Pocket 6). The plan is in `todo.md`
   `story/` (what people say and what there is to do; the format is explained in `core/story.h`),
   `art/` (game-ready PNGs), `tests/smoke_test.gd`
 - `tools/art/make_art.py` - terrain, fence, lily pads, and launcher art
-- `tools/art/make_fight_art.py` - fallback combat sprites
+- `tools/art/make_fight_art.py` - fallback combat sprites; its `hammer.png` is still the one in the game
 - `tools/art/make_farm_art.py` - original M2 sprites for farming, trade, the cellar, and the winch
 - `tools/art/make_town_art.py` - first version of the town's people, houses and street furniture
 - `tools/art/make_home_art.py` - first version of the inside of the house, and the watering can
 - `godot/tools/` - scripts that save pictures of the fight and of the town
 - `tools/art/make_training_art.py` - fallback sprites for the later waves and training room
-- `tools/audio/make_sounds.py` - the sound effects
+- `tools/audio/make_sounds.py` - the sound effects (`python tools/audio/make_sounds.py heave` makes only that one)
 - `.tools/` - Godot, CMake, Ninja, Aseprite (not committed, see below)
 
 ## Setup on a new machine
@@ -52,8 +52,8 @@ Debug builds: F3 timing, F5 training room, F9 40 enemies (also in the pause menu
 | Aim | right stick, otherwise where Ben looks | mouse, otherwise where Ben looks | |
 | Attack; hold, then release: heavy attack. On the field: plant, water, harvest (hold to go on) | A | J, left click | confirm |
 | Dodge roll | B | Space | back |
-| Use: well, house, bed, pond (fills the can), market cart, anvil, door, rope; talk | X | E | go on |
-| Bag (not in the cellar) | Y | Tab | |
+| Use: well, house, bed, pond (fills the can), market cart, anvil, door, rope, weapon rack in training; talk | X | E | go on |
+| Bag (not in the cellar): what he has; scythe or hammer once Marta lent it | Y | Tab | |
 | Rope (skill 1) | R1 | 1, right click | |
 | Skills 2-4 (not yet) | R2, L1, L2 | 2-4 | |
 | Choose seeds or compost; in the cellar: food | D-pad left / right | K / L | |
@@ -103,5 +103,5 @@ Pass sprite names without `.png` to select individual outputs, for example
 | `can.png` | 40 × 30 watering can, spout to the right, held at 13, 5 |
 | `inn.png`, `smithy.png`, `shop.png` | Like cottage and barn: 280 × 186 and 204 × 167 |
 | `board.png`, `signpost.png`, `lamp.png` | Street furniture, anchored at bottom center |
-| `scythe.png`, `seed.png` | Ben's scythe and the onion's seed projectile |
+| `scythe.png`, `hammer.png`, `seed.png` | Ben's two weapons (80 × 48, held at 8, 24) and the onion's seed projectile |
 | `icon*.png` | app icon 192 x 192, Android layers 432 x 432 |

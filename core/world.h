@@ -43,12 +43,13 @@ struct Input {
 // What Ben brings along when he enters a map.
 struct Setup {
     int room = 0;   // 1 to kRoomCount: a room of the cellar; 0: anywhere else
-    int weapon = 0; // level of the scythe
+    int weapon = 0; // level of the weapon: Marta works on both
     int health = kPlayerHealth;
     std::array<int, kFoodCount> food{};
     bool spiced = false; // ate a pepper in this run
     std::array<int, kLootCount> loot{};
     int depth = 0; // level of the cellar, 0 to kDepthCount - 1
+    Weapon held = Weapon::Scythe;
 
     bool operator==(const Setup &) const = default;
 };
@@ -64,7 +65,7 @@ struct Player {
     int timer = 0;     // steps in this state
     Vec dir{0, kUnit}; // where he aims, swings, rolls
     int health = kPlayerHealth;
-    int swing = 0;     // index into kSwings
+    int swing = 0;     // index into the swings of the weapon
     int combo_window = 0;
     int safe = 0;      // steps in which he cannot be hit
     int dodge_pause = 0;
@@ -94,6 +95,7 @@ struct Enemy {
     int pause = 0;      // until the next attack
     int last_swing = 0; // the swing that hit it last: one swing hits once
     int shoved = 0;     // steps until a rolling cask can hit it again
+    int flung = 0;      // steps in which it hurts what it crashes into (the hammer sent it flying)
 
     Vec pos() const { return {x, y}; }
 };
@@ -141,7 +143,8 @@ inline constexpr int kWalkerStops = 30; // pixels from Ben
 
 // What happened in a step, for pictures, sounds and vibration.
 enum class EventType : std::uint8_t {
-    Swing,      // value: index into kSwings
+    Swing,      // value: index into the swings of the weapon; at the start of the windup
+    Impact,     // value: the same; the first step in which the swing hits
     Hit,        // value: damage
     Kill,       // value: kind
     PlayerHurt, // value: damage
@@ -161,6 +164,7 @@ enum class EventType : std::uint8_t {
     Eat,        // value: kind of food
     Burst,      // a puffball
     Block,      // a spud's lid stopped the blow
+    Crash,      // something the hammer sent flying hit another enemy or a wall
 };
 
 struct Event {
@@ -216,6 +220,8 @@ private:
     void start_swing(int index, const Input &input, Vec move);
     void step_swing(const Input &input, Vec move);
     void apply_swing(const Swing &swing);
+    const WeaponSpec &weapon() const { return spec(setup_.held); }
+    const Swing &swing_spec(int index) const { return weapon().swings[static_cast<std::size_t>(index)]; }
     void step_hook();
     void step_fly();
     void end_hitch();
@@ -238,6 +244,7 @@ private:
     Enemy *find_enemy(int id);
     void shoot(const Enemy &enemy);
     void burst(const Enemy &enemy);
+    void crash(Enemy &enemy, bool free); // after it was knocked away; free: no wall stopped it
     void step_shots();
     void step_waves();
     void step_pickups();

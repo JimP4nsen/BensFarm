@@ -42,9 +42,10 @@ int state_steps(const bf::Enemy &e) {
 
 String WorldSim::load_map(const String &text, int64_t seed) { return load(text, seed, {}); }
 
-String WorldSim::load_training(const String &text, int64_t seed, int weapon) {
+String WorldSim::load_training(const String &text, int64_t seed, int level, int held) {
     bf::Setup setup;
-    setup.weapon = weapon;
+    setup.weapon = level;
+    setup.held = static_cast<bf::Weapon>(std::clamp(held, 0, bf::kWeaponCount - 1));
     return load(text, seed, setup);
 }
 
@@ -135,7 +136,7 @@ float WorldSim::get_player_progress() const { return share(world_.player().timer
 
 float WorldSim::get_charge() const {
     const bf::Player &p = world_.player();
-    return p.state == bf::PlayerState::Charge ? share(p.timer, bf::kChargeSteps) : 0.0f;
+    return p.state == bf::PlayerState::Charge ? share(p.timer, bf::spec(world_.setup().held).charge) : 0.0f;
 }
 
 float WorldSim::get_hitch_ready() const {
@@ -146,19 +147,21 @@ float WorldSim::get_hitch_ready() const {
 
 int WorldSim::get_swing() const { return world_.player().swing; }
 
+const bf::Swing &WorldSim::swing() const {
+    return bf::spec(world_.setup().held).swings[static_cast<std::size_t>(world_.player().swing)];
+}
+
 float WorldSim::get_swing_phase() const {
-    const bf::Swing &s = bf::kSwings[static_cast<std::size_t>(world_.player().swing)];
+    const bf::Swing &s = swing();
     const int timer = world_.player().timer;
     if (timer <= s.windup) return share(timer, s.windup);
     if (timer <= s.windup + s.active) return 1.0f + share(timer - s.windup, s.active);
     return 2.0f + share(timer - s.windup - s.active, s.recover);
 }
 
-int WorldSim::get_swing_reach() const { return bf::kSwings[static_cast<std::size_t>(world_.player().swing)].reach; }
+int WorldSim::get_swing_reach() const { return swing().reach; }
 
-float WorldSim::get_swing_arc() const {
-    return std::acos(static_cast<float>(bf::kSwings[static_cast<std::size_t>(world_.player().swing)].cos_arc) / bf::kUnit);
-}
+float WorldSim::get_swing_arc() const { return std::acos(static_cast<float>(swing().cos_arc) / bf::kUnit); }
 
 // --- Others --------------------------------------------------------------------
 
@@ -248,7 +251,8 @@ void WorldSim::spawn_crowd(int count) {
 
 void WorldSim::_bind_methods() {
     BIND(load_map, "text", "seed");
-    BIND(load_training, "text", "seed", "weapon");
+    BIND(load_training, "text", "seed", "level", "held");
+    BIND(get_weapon);
     BIND(stand_below, "tile");
     BIND(come_from, "tile");
     BIND(distance_to, "tile", "pixels");
@@ -361,6 +365,11 @@ void WorldSim::_bind_methods() {
     BIND_NUMBER(EVENT_EAT, bf::EventType::Eat);
     BIND_NUMBER(EVENT_BURST, bf::EventType::Burst);
     BIND_NUMBER(EVENT_BLOCK, bf::EventType::Block);
+    BIND_NUMBER(EVENT_IMPACT, bf::EventType::Impact);
+    BIND_NUMBER(EVENT_CRASH, bf::EventType::Crash);
+
+    BIND_NUMBER(WEAPON_SCYTHE, bf::Weapon::Scythe);
+    BIND_NUMBER(WEAPON_HAMMER, bf::Weapon::Hammer);
 }
 
 } // namespace godot

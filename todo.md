@@ -1,12 +1,14 @@
 # Bens Farm: Roadmap and Handover
 
-Last updated 2026-12-17. M2 passed. M3 and M3b are built and still need the owner's playthrough.
+Last updated 2026-12-17. M2 passed. M3 and M3b are built and still need the owner's playthrough. M4 has begun: the hammer
+is built, the skill point is next.
 
 ## What to do next
 
 1. **Play the opening from a fresh save** with Ben and the owner. Start with [M3c](#m3c-the-first-three-days).
    Watch where they get stuck and when they first want to fight. Keep the existing save safe.
 2. **Give Ben two ways to win the same fight** in M4. Try them in the training room and the existing cellar.
+   The hammer is in (rack in the training room); next is the first skill point.
 3. **Finish one adventure** in M5, all the way to the morning after the Rootmother. Then expand the farm and the world.
 
 The plan from M3c onward is a proposal. The moment to aim for comes from [the concept](design/concept/README.md).
@@ -239,9 +241,18 @@ selling the surplus carrots at the cart pays for the repair and leaves three for
 
 Start with Ben's skill tree and second weapon. Use the same enemies and seed to find out what each choice changes.
 
-- [ ] **Scythe and hammer.** Keep the scythe's moving sweep. Give the hammer a slow, narrow strike that
-      knocks a spud into the enemies behind it. Let Marta lend it after the first descent. Try both for free in training.
-      Keep the roll responsive and Hitch on R1. Give each weapon a recognisable wind-up, impact and sound.
+- [x] **Scythe and hammer.** Built 2026-12-17. Weapons are a table in `combat.h` (`kWeapons`: swings, combo length,
+      charge time); the scythe's numbers are unchanged. The hammer: two blows of 12 and 14 steps wind-up, 45 degrees to
+      each side, 24 and 30 damage, enough poise to go through a spud's lid. What it hits flies (`Enemy::flung`) and hurts
+      the first enemy it crashes into, or itself against a wall (14). The heavy blow comes after 34 steps of holding,
+      all round. The roll still breaks off every blow. Marta lends it in `marta_hammer` right after asking for the ore
+      (a goal and a mark point to her); the bag (Y) chooses which weapon goes into the cellar. In the training room the
+      rack (`i`) swaps it for free and starts the waves again. Sounds `heave` (lifting), `smash` (it lands, also on
+      nothing) and `crash`; dust and shake on impact. Placeholder `hammer.png`; Ben uses the big-swing poses for it.
+      Bot in training: rolling 12.8 waves with the scythe, 11.3 with the hammer; never rolling 7.5 and 7.3. The bot
+      does not aim enemies at each other, so this only says that neither weapon is useless
+- [ ] Owner checks by hand: does the hammer feel heavy but not sluggish, can one see what it will hit, is knocking a
+      spud into a turnip something one does on purpose? Then compare both in the cellar
 - [ ] **First skill point.** Award it on the first room clear, keep it through defeat and let Dr. Aas reset it.
       Try one choice per branch. Blade follows a pull with a cut, Ward guards on landing, Wild roots nearby
       enemies. Let players preview each move with the pad. Check that switching weapons keeps the skill useful.
@@ -250,6 +261,9 @@ Start with Ben's skill tree and second weapon. Use the same enemies and seed to 
       finished him. Let him practise that enemy without spending tomorrow's run.
 - [ ] Carry weapon type, level and skills through `Farm`, `Setup`, training, room changes and replay. Read v1–v3
       saves as scythe owners with their upgrades intact. Add a save fixture and replay checks for each new format.
+      Weapon type done 2026-12-17: save version 4 (`held`), `tests/saves/v4.txt`, `Setup::held` (last field, so the
+      older brace initialisations still fit), the replay's `setup` line has it as last number (missing: scythe).
+      Skills still to do
 - [ ] **Playtest.** Face a swarm, a spud and a cask with both weapons. Can Ben demonstrate a different tactic
       with each and say when he'd switch? Compare rooms cleared, hits to stagger and damage taken with the same
       food and upgrades. If one always wins, change its reach or timing first.
@@ -333,6 +347,11 @@ Start with Ben's skill tree and second weapon. Use the same enemies and seed to 
 - [ ] Play from a new save and an upgraded one on Windows and Android. Check suspend, resume, backup recovery
       and frame times in the busiest fights. Back up the release key and test an upgrade before shipping both builds.
 
+## Decisions in M4
+- One weapon level for both weapons (2026-12-17): Marta's work at the anvil counts for scythe and hammer, so trying
+  the hammer never costs the upgrades. If the owner wants a choice of what to improve, split `Farm::weapon_` later.
+- The hammer is free in the training room from the start, as the plan says; in the cellar only after Marta lent it.
+
 ## Open questions for the owner
 1. Is the hero *Ben*, and may the player change name and looks? (assumed: Ben, fixed)
 2. Why did he flee? `design/concept/README.md` has an answer (the three tugs at the floodgates), but the owner wants to
@@ -360,6 +379,8 @@ Start with Ben's skill tree and second weapon. Use the same enemies and seed to 
 - The farm's letters `c l p m` are the field of a new game only; later the save says what grows. Saves find plots by their
   tile, so moving the field on the map empties it.
 - Owner rule: after every test on the device, switch the screen off: `adb shell input keyevent KEYCODE_SLEEP`.
+- A new event or sound for the hammer only: the core sends `Swing` and `Impact` for both weapons, the view decides
+  by `WorldSim.get_weapon()` what to play.
 - `adb` can press keys in the game: `input keyevent 133` is F3 (timing, also in `adb logcat -s godot`), 135 F5, 139 F9.
 - Full-screen Controls made in code need `set_anchors_and_offsets_preset`: `set_anchors_preset` keeps the size 0.
 - Do not pipe the output of `build.ps1 deploy`: the adb server it may start keeps the pipe open, and the command

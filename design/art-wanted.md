@@ -68,6 +68,7 @@ attack must be easy to tell from the rest by its outline alone. More walking fra
 | File | Size | What |
 |---|---|---|
 | `scythe.png` | 80 x 48 | Lies to the right, blade pointing down; Ben holds it at the point 8, 24 from the top left |
+| `hammer.png` | 80 x 48 | **M4, placeholder in the game.** Marta's sledge, lent to Ben: long handle black from her hands, head the size of a loaf. Lies to the right like the scythe, held at 8, 24 |
 | `seed.png` | 16 x 16 | The seed the onion spits |
 | new: `hook.png` | 16 x 16 | End of the red rope, pointing right |
 | new: `cut.png` | 5 frames of 128 x 128 | The light trail of a swing to the right, if you want a drawn one instead of the computed one |
@@ -88,7 +89,9 @@ The original M2 pixel art can be regenerated for comparison in the preview direc
 | `winch_shaft.png`, `winch_bucket.png` | 248 x 380, 56 x 48 | Side view of the well shaft and the swinging bucket of stones |
 
 ## Not yet
-The Rootmother herself, other weapons, icons for skills. The lists will follow here.
+The Rootmother herself, sword and spear, icons for skills. The lists will follow here.
+For the hammer the game uses the columns 7-9 of `ben_fight.png` (the big swing) for every blow. Its own three poses (lifting it
+over the shoulder, bringing it down, the head on the floor) would make it read better; ask before drawing them.
 
 ## 6. Town (M3)
 The town's four stationary people, three buildings and street furniture have replacement sprites.

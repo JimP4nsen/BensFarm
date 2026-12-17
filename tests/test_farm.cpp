@@ -268,6 +268,20 @@ TEST(the_scythe_gets_better_up_to_its_last_level) {
 
 // --- The run ---------------------------------------------------------------------------
 
+TEST(marta_lends_the_hammer_and_ben_takes_it_along) {
+    Farm farm = small_farm();
+    CHECK(farm.held() == Weapon::Scythe);
+    CHECK(!farm.has(Weapon::Hammer));
+    CHECK(!farm.hold(Weapon::Hammer));
+    farm.set_flag("hammer", true);
+    CHECK(farm.hold(Weapon::Hammer));
+    CHECK(farm.begin_run().held == Weapon::Hammer);
+    Farm loaded;
+    CHECK(loaded.load(farm.save(), small_map()).empty());
+    CHECK(loaded.held() == Weapon::Hammer);
+    CHECK(loaded.hold(Weapon::Scythe));
+}
+
 TEST(a_run_takes_food_along_and_brings_loot_back) {
     Farm farm = small_farm();
     farm.add_money(kWellPrice);
@@ -335,7 +349,7 @@ TEST(every_level_of_the_scythe_saves_hits) {
     const auto swings = [](EnemyKind kind, int level) {
         int health = spec(kind).health;
         for (int i = 0; i < kHeavy; ++i) {
-            health -= kSwings[static_cast<std::size_t>(i)].damage * (100 + kLevelDamage * level) / 100;
+            health -= spec(Weapon::Scythe).swings[static_cast<std::size_t>(i)].damage * (100 + kLevelDamage * level) / 100;
             if (health <= 0) return i + 1;
         }
         return 99;
@@ -485,6 +499,7 @@ TEST(old_saves_can_still_be_read) {
         CHECK_EQ(farm.friendship(Person::Marta), version < 2 ? 0 : 7);
         CHECK_EQ(farm.water(), version < 3 ? kCan : 5);
         CHECK_EQ(farm.depth(), version < 3 ? 0 : 1);
+        CHECK(farm.held() == (version < 4 ? Weapon::Scythe : Weapon::Hammer)); // the scythe, before there was a choice
         CHECK(std::any_of(farm.plots().begin(), farm.plots().end(), [](const Plot &p) { return p.planted; }));
     }
 }

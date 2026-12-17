@@ -118,7 +118,7 @@ enum class Work : std::uint8_t { None, Plant, Water, Feed, Harvest };
 
 class Farm {
 public:
-    static constexpr int kSaveVersion = 3;
+    static constexpr int kSaveVersion = 4;
 
     // A new game. The field is the soil on the map with what grows there.
     void start(const TileMap &map);
@@ -146,7 +146,11 @@ public:
     bool can_repair_well() const { return !well_ && flag("winch_parts") && money_ >= kWellPrice; } // parts: from Marta
     bool repair_well(int stars); // 1 to 3
     std::optional<Upgrade> next_upgrade() const; // cheaper for Marta's friends; nothing at the last level
-    bool upgrade_weapon();
+    bool upgrade_weapon();                       // the level counts for every weapon
+    // The scythe is his own; the hammer is Marta's, lent to him (flag "hammer").
+    bool has(Weapon weapon) const { return weapon == Weapon::Scythe || flag("hammer"); }
+    bool hold(Weapon weapon); // takes it along from now on; false if he does not have it
+    Weapon held() const { return held_; }
 
     bool flag(const std::string &name) const { return flags_.contains(name); }
     void set_flag(const std::string &name, bool on);
@@ -198,6 +202,7 @@ private:
     int money_ = 0;
     std::array<int, kItemCount> items_{};
     int weapon_ = 0;
+    Weapon held_ = Weapon::Scythe;
     bool well_ = false;
     int water_ = kCan;
     int depth_ = 0;

@@ -143,6 +143,22 @@ def scythe():
     return image
 
 
+def hammer():
+    """Marta's spare sledge. Lies to the right like the scythe; Ben holds it at the left end (8, 24)."""
+    image, d = canvas(80, 48)
+    d.line((4, 24, 58, 24), OUTLINE, 6)
+    d.line((4, 24, 58, 24), "#7a4a2a", 4)
+    d.line((4, 23, 58, 23), "#a8703f", 1)
+    for x in (8, 12, 16):  # leather grip
+        d.line((x, 21, x + 2, 27), "#4a2c1c", 2)
+    d.rectangle((52, 9, 72, 39), "#6f747c", outline=OUTLINE, width=2)
+    d.rectangle((54, 11, 70, 15), "#9aa3ad")
+    d.rectangle((54, 33, 70, 37), "#4f545b")
+    d.line((55, 16, 55, 31), "#c9d2da", 2)  # a worn, bright edge
+    d.rectangle((48, 20, 52, 28), "#4f545b", outline=OUTLINE)  # the wedge through the head
+    return image
+
+
 def post():
     image, d = canvas(32, 60)
     d.ellipse((3, 48, 29, 59), "#1c2c30")
@@ -207,7 +223,7 @@ def cellar():
     return image
 
 
-PICTURES = [turnip, cask, onion, seed, scythe, post, cellar]
+PICTURES = [turnip, cask, onion, seed, scythe, hammer, post, cellar]
 
 if __name__ == "__main__":
     generate_missing(PICTURES)

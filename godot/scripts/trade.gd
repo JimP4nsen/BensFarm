@@ -3,6 +3,8 @@ extends RefCounted
 ## The lines of the menus at the market cart, at the anvil and of the bag, for PauseMenu.open().
 
 const PACK := 5  # seeds bought at once
+## By WorldSim.WEAPON_*.
+const WEAPONS := ["Scythe", "Hammer"]
 const MONEY := -1  # for FarmSim.get_need()
 
 var farm: FarmSim
@@ -68,8 +70,10 @@ func anvil() -> Array:
 		["Leave", func() -> void: pass, true],
 		[func() -> String:
 			var price := farm.get_upgrade_price()
-			return "The scythe cannot get any better" if price == Vector2i.ZERO else \
-				"Scythe +%d   %d ore, %d coins" % [farm.get_weapon() + 1, price.x, price.y],
+			if price == Vector2i.ZERO:
+				return "Scythe and hammer cannot get any better" if weapons() != "Scythe" \
+					else "The scythe cannot get any better"
+			return "%s +%d   %d ore, %d coins" % [weapons(), farm.get_weapon() + 1, price.x, price.y],
 		func() -> void: _sound(farm.upgrade_weapon(), "upgrade"), false, can_upgrade, FarmSim.ORE],
 	]
 
@@ -79,19 +83,37 @@ func can_upgrade() -> bool:
 	return price != Vector2i.ZERO and farm.get_count(FarmSim.ORE) >= price.x and farm.get_money() >= price.y
 
 
+## What Marta works on: everything Ben has, for the level counts for all of it.
+func weapons() -> String:
+	return "Scythe and hammer" if farm.has_weapon(WorldSim.WEAPON_HAMMER) else "Scythe"
+
+
+func weapon_name(weapon: int) -> String:
+	return WEAPONS[weapon] + (" +%d" % farm.get_weapon() if farm.get_weapon() else "")
+
+
 func bag_title() -> String:
-	var lines := [money(), "Scythe +%d" % farm.get_weapon() if farm.get_weapon() else "Scythe"]
+	var lines := [money(), weapon_name(farm.get_held_weapon())]
 	for item in FarmSim.ITEM_COUNT:
 		if farm.get_count(item):
 			lines.append("%s: %d" % [Items.NAMES[item], farm.get_count(item)])
 	return "\n".join(lines)
 
 
+## The lines of the bag: once Marta has lent the hammer, which of the two he takes along.
+func bag() -> Array:
+	var lines := [["Close", func() -> void: pass, true]]
+	if farm.has_weapon(WorldSim.WEAPON_HAMMER):
+		lines.append([func() -> String: return "Take the %s along instead" % WEAPONS[1 - farm.get_held_weapon()].to_lower(),
+			func() -> void: _sound(farm.hold_weapon(1 - farm.get_held_weapon()), "pickup"), false])
+	return lines
+
+
 ## What to work towards when the story has nothing to do, for the corner of the screen.
 func goal() -> String:
 	var price := farm.get_upgrade_price()
-	return "" if price == Vector2i.ZERO else "Next: scythe +%d, %d/%d ore, %d coins" % [farm.get_weapon() + 1,
-			farm.get_count(FarmSim.ORE), price.x, price.y]
+	return "" if price == Vector2i.ZERO else "Next: %s +%d, %d/%d ore, %d coins" % [weapons().to_lower(),
+			farm.get_weapon() + 1, farm.get_count(FarmSim.ORE), price.x, price.y]
 
 
 func _sound(worked: bool, sound: String) -> void:

@@ -30,7 +30,7 @@ inline constexpr int kDodgeSafeSteps = 14; // cannot be hit in the first steps o
 inline constexpr int kDodgePause = 8;      // before the next roll
 inline constexpr int kDodgeSpeed = speed(230);
 
-// The scythe: three swings in a row, and the heavy one after holding the button.
+// A swing of a weapon. Light swings follow each other in a combo; the heavy one comes after holding the button.
 struct Swing {
     int windup, active, recover;
     int chain;   // the next swing may start this many steps after the start
@@ -41,16 +41,43 @@ struct Swing {
     int knock;   // sub-pixels per step, fading
     int lunge;   // step forward, sub-pixels per step
     int stop;    // hit stop
+    int fling = 0; // steps in which a light enemy it knocked away hurts what it crashes into
 };
-inline constexpr std::array<Swing, 4> kSwings{{
-    {3, 4, 11, 11, 32, 66, 10, 10, speed(150), speed(70), 3},     // 75 degrees to each side
-    {3, 4, 11, 11, 32, 66, 10, 10, speed(150), speed(70), 3},
-    {7, 5, 16, 22, 38, -88, 18, 26, speed(280), speed(130), 5},   // 110 degrees
-    {5, 6, 20, 31, 46, -kUnit, 36, 60, speed(380), speed(60), 8}, // all round
-}};
+
+enum class Weapon : std::uint8_t { Scythe = 0, Hammer };
+inline constexpr int kWeaponCount = 2;
+
+struct WeaponSpec {
+    std::array<Swing, 4> swings; // the light ones from 0, the heavy one at kHeavy
+    int combo;                   // light swings in a row
+    int charge;                  // steps of holding until the heavy one is ready
+};
 inline constexpr int kHeavy = 3;
 inline constexpr int kComboWindow = 18; // after a swing, the next press continues the combo
-inline constexpr int kChargeSteps = 26;
+inline constexpr std::array<WeaponSpec, kWeaponCount> kWeapons{{
+    // The scythe moves while it cuts: wide sweeps that keep a crowd at bay.
+    {{{
+         {3, 4, 11, 11, 32, 66, 10, 10, speed(150), speed(70), 3},     // 75 degrees to each side
+         {3, 4, 11, 11, 32, 66, 10, 10, speed(150), speed(70), 3},
+         {7, 5, 16, 22, 38, -88, 18, 26, speed(280), speed(130), 5},   // 110 degrees
+         {5, 6, 20, 31, 46, -kUnit, 36, 60, speed(380), speed(60), 8}, // all round
+     }},
+     3, 26},
+    // The hammer: slow and narrow, but one blow fells a turnip, breaks through a spud's lid and sends what
+    // it hits flying into the ones behind. The heavy blow shakes the ground all round.
+    {{{
+         {12, 4, 16, 22, 30, 181, 24, 40, speed(420), speed(40), 7, 16},  // 45 degrees to each side
+         {14, 5, 18, 26, 32, 181, 30, 50, speed(480), speed(90), 8, 18},
+         {},
+         {10, 6, 26, 42, 44, -kUnit, 40, 80, speed(360), 0, 10, 12},     // all round
+     }},
+     2, 34},
+}};
+constexpr const WeaponSpec &spec(Weapon weapon) { return kWeapons[static_cast<std::size_t>(weapon)]; }
+
+// An enemy that the hammer sent flying.
+inline constexpr int kFlingDamage = 14; // to what it crashes into, and to itself against a wall
+inline constexpr int kFlingPoise = 30;
 
 // Aim help: turns the swing to the closest enemy inside this cone.
 inline constexpr int kAimHelpExtra = 22; // beyond the reach

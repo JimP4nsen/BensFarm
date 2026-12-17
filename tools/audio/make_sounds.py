@@ -1,12 +1,13 @@
 """Generates the sound effects: godot/sounds/<name>.wav. Needs numpy.
 
-    python tools/audio/make_sounds.py
+    python tools/audio/make_sounds.py [name ...]   (default: all)
 
 A sound is a list of voices mixed together: (wave, from Hz, to Hz, seconds, volume, options).
 For noise the "pitch" is how often it changes: high hisses, low rumbles. Options: attack
 (seconds), delay (seconds), curve (higher: fades faster at first).
 A recorded file can replace a sound later; then drop its recipe here.
 """
+import sys
 import wave
 from pathlib import Path
 
@@ -54,6 +55,13 @@ SOUNDS = {
     "burst": [("sine", 240, 60, 0.22, 0.7, {}), ("noise", 1100, 4200, 0.4, 0.55, {"curve": 2})],
     "block": [("square", 1180, 1120, 0.14, 0.25, {}), ("triangle", 1770, 1700, 0.22, 0.35, {}),
               ("noise", 5000, 2000, 0.04, 0.4, {})],
+    # The hammer: a slow, low breath as it goes up, a thud that shakes the floor, and the crunch of
+    # something it sent flying.
+    "heave": [("noise", 400, 1400, 0.24, 0.35, {"attack": 0.16, "curve": 1}), ("sine", 90, 140, 0.24, 0.3, {"attack": 0.12})],
+    "smash": [("sine", 110, 38, 0.4, 1.0, {}), ("noise", 2400, 160, 0.3, 0.75, {"curve": 3}),
+              ("square", 240, 150, 0.05, 0.3, {})],
+    "crash": [("noise", 3200, 400, 0.18, 0.7, {"curve": 2}), ("sine", 200, 70, 0.2, 0.7, {}),
+              ("noise", 1600, 300, 0.1, 0.5, {"delay": 0.06})],
     "step_menu": [("square", 620, 620, 0.03, 0.2, {})],
     # A copper saucepan knocked over in the kitchen: a hollow knock, a ring, and a smaller wobble after it.
     "clonk": [("sine", 190, 150, 0.3, 0.8, {}), ("triangle", 760, 720, 0.6, 0.25, {"curve": 2}),
@@ -81,9 +89,11 @@ def voice(kind, start, end, seconds, volume, options, rng):
     return np.concatenate([np.zeros(int(options.get("delay", 0) * RATE)), sound * envelope * volume])
 
 
-def main():
+def main(names):
     OUT.mkdir(parents=True, exist_ok=True)
     for name, voices in SOUNDS.items():
+        if names and name not in names:
+            continue
         rng = np.random.default_rng(7)
         parts = [voice(*v, rng) for v in voices]
         mix = np.zeros(max(map(len, parts)))
@@ -99,4 +109,4 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    main(sys.argv[1:])

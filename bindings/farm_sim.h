@@ -43,6 +43,10 @@ public:
     bool can_repair_well() const { return farm_.can_repair_well(); }
     bool repair_well(int stars) { return farm_.repair_well(stars); }
     bool upgrade_weapon() { return farm_.upgrade_weapon(); }
+    // WorldSim.WEAPON_*: which he has (the hammer once Marta lent it), which he takes along.
+    bool has_weapon(int weapon) const { return valid_weapon(weapon) && farm_.has(static_cast<bf::Weapon>(weapon)); }
+    bool hold_weapon(int weapon) { return valid_weapon(weapon) && farm_.hold(static_cast<bf::Weapon>(weapon)); }
+    int get_held_weapon() const { return static_cast<int>(farm_.held()); }
     Vector2i get_upgrade_price() const; // ore, money; zero at the last level
 
     PackedStringArray load_story(const String &text); // returns what is wrong with it
@@ -84,7 +88,7 @@ public:
     int get_minute() const { return farm_.minute(); }
     int get_money() const { return farm_.money(); }
     int get_count(int item) const;
-    int get_weapon() const { return farm_.weapon(); }
+    int get_weapon() const { return farm_.weapon(); } // level
     bool has_well() const { return farm_.well(); }
     bool can_descend() const { return farm_.can_descend(); }
 
@@ -97,6 +101,7 @@ protected:
     static void _bind_methods();
 
 private:
+    static bool valid_weapon(int weapon) { return weapon >= 0 && weapon < bf::kWeaponCount; }
     static PackedStringArray to_array(const std::vector<std::string> &texts);
 
     bf::Farm farm_;

@@ -1,4 +1,4 @@
-// Ben: walking, the scythe, the roll and the rope.
+// Ben: walking, the weapon, the roll and the rope.
 
 #include <algorithm>
 #include <cstdlib>
@@ -22,8 +22,6 @@ Vec limited(int x, int y) {
     const Vec v{std::clamp(x, -kAxisMax, kAxisMax), std::clamp(y, -kAxisMax, kAxisMax)};
     return length(v) > kAxisMax ? with_length(v, kAxisMax) : v;
 }
-
-const Swing &swing_spec(int index) { return kSwings[static_cast<std::size_t>(index)]; }
 
 } // namespace
 
@@ -56,9 +54,9 @@ void World::step_player(const Input &input) {
         break;
     case PlayerState::Charge:
         if (try_dodge(move) || try_hitch(input, move)) break;
-        if (p.timer == kChargeSteps) event(EventType::ChargeReady, p.pos());
+        if (p.timer == weapon().charge) event(EventType::ChargeReady, p.pos());
         if (!(input.buttons & kAttack)) {
-            if (p.timer >= kChargeSteps) {
+            if (p.timer >= weapon().charge) {
                 start_swing(kHeavy, input, move);
             } else {
                 set_player_state(PlayerState::Walk);
@@ -136,11 +134,11 @@ bool World::try_dodge(Vec move) {
     return true;
 }
 
-// --- Scythe --------------------------------------------------------------------
+// --- Weapon --------------------------------------------------------------------
 
 bool World::try_swing(const Input &input, Vec move) {
     if (attack_buffer_ == 0) return false;
-    const bool goes_on = player_.combo_window > 0 && player_.swing < kHeavy - 1;
+    const bool goes_on = player_.combo_window > 0 && player_.swing < weapon().combo - 1;
     start_swing(goes_on ? player_.swing + 1 : 0, input, move);
     return true;
 }
@@ -160,11 +158,12 @@ void World::step_swing(const Input &input, Vec move) {
     if (try_dodge(move)) return; // at any time: the roll always saves
     const Swing &swing = swing_spec(p.swing);
     const int active_end = swing.windup + swing.active;
-    if (p.timer <= active_end) move_player(with_length(p.dir, swing.lunge));
+    if (p.timer <= active_end && swing.lunge > 0) move_player(with_length(p.dir, swing.lunge));
+    if (p.timer == swing.windup + 1) event(EventType::Impact, p.pos() + with_length(p.dir, px(swing.reach * 2 / 3)), p.swing);
     if (p.timer > swing.windup && p.timer <= active_end) apply_swing(swing);
     if (p.timer >= swing.chain) {
         if (try_hitch(input, move)) return;
-        if (attack_buffer_ > 0 && p.swing < kHeavy - 1) {
+        if (attack_buffer_ > 0 && p.swing < weapon().combo - 1) {
             start_swing(p.swing + 1, input, move);
             return;
         }
@@ -173,7 +172,7 @@ void World::step_swing(const Input &input, Vec move) {
         if (p.swing != kHeavy && (input.buttons & kAttack) && attack_buffer_ == 0) {
             set_player_state(PlayerState::Charge);
         } else {
-            p.combo_window = p.swing < kHeavy - 1 ? kComboWindow : 0;
+            p.combo_window = p.swing < weapon().combo - 1 ? kComboWindow : 0;
             set_player_state(PlayerState::Walk);
         }
     }
@@ -192,6 +191,7 @@ void World::apply_swing(const Swing &swing) {
         e.last_swing = swings_;
         const Vec away = e.pos() - player_.pos();
         hit_enemy(e, strength(swing.damage), swing.poise, with_length(away.zero() ? player_.dir : away, swing.knock));
+        if (swing.fling > 0 && e.health > 0 && !spec(e.kind).heavy && !e.knock.zero()) e.flung = swing.fling;
         freeze(swing.stop);
     }
     for (Shot &s : shots_) {
@@ -287,7 +287,7 @@ void World::step_fly() {
 
 // --- Food ----------------------------------------------------------------------
 
-int World::strength(int damage) const {
+int World::strength(int damage) const { // with the level of the weapon and the pepper
     return damage * (100 + kLevelDamage * setup_.weapon + (setup_.spiced ? kPepperDamage : 0)) / 100;
 }
 

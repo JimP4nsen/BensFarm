@@ -2,7 +2,7 @@ extends SceneTree
 ## Lets a simple bot fight in the training room and saves pictures of it, to check the look
 ## without playing. Needs a window.
 ##
-##   godot --path godot --script res://tools/fight_shots.gd -- <folder> [seconds] [seconds between pictures]
+##   godot --path godot --script res://tools/fight_shots.gd -- <folder> [seconds] [seconds between pictures] [hammer]
 
 
 func _initialize() -> void:
@@ -12,7 +12,7 @@ func _initialize() -> void:
 func _run() -> void:
 	var args := OS.get_cmdline_user_args()
 	if args.is_empty():
-		printerr("usage: -- <folder> [seconds] [seconds between pictures]")
+		printerr("usage: -- <folder> [seconds] [seconds between pictures] [hammer]")
 		quit(1)
 		return
 	var steps := int((float(args[1]) if args.size() > 1 else 30.0) * 60)
@@ -22,6 +22,8 @@ func _run() -> void:
 	main.tells_story = false
 	root.add_child(main)
 	main.sfx.enabled = false
+	if args.size() > 3 and args[3] == "hammer":
+		main._training_weapon = WorldSim.WEAPON_HAMMER
 	main.enter("training", 5)
 	for i in steps:
 		_play(main.sim, i)
