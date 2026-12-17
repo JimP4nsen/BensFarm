@@ -1,23 +1,173 @@
 class_name PlayerView
-extends Sprite2D
-## One row per facing (WorldSim.FACING_*), four columns of walking.
+extends Node2D
+## Shows Ben. Walking: one row per facing (WorldSim.FACING_*), four columns. Fighting: ben_fight.png
+## with the same rows and the columns POSE_*. The scythe is a sprite of its own in his hands.
 
 const WALK_FPS := 8.0
+const BODY := preload("res://art/player.png")
+const EMPTY_HANDS := preload("res://art/ben_walk.png")
+const FIGHT := preload("res://art/ben_fight.png")
+const WALK_FRAMES := Vector2i(4, 4)
+const FIGHT_FRAMES := Vector2i(18, 4)
+const FIGHT_SIZE := Vector2(96, 96)
+const DETAIL_SCALE := 0.5
+
+## Columns of ben_fight.png. A swing has three: pull back, strike, follow through.
+const POSE_SWING := 0
+const POSE_BIG_SWING := 6
+const POSE_CHARGE := 9
+const POSES_ROLL := [10, 11, 12, 11, 13]
+const POSE_HURT := 14
+const POSE_THROW := 15
+const POSE_FLY := 16
+const POSE_DOWN := 17
+const FALL_STEPS := 12  # from the last hit until he lies on the ground
+
+## Where the scythe is held, in pixels of the frame: per facing, columns 1 to 10.
+const HANDS := [
+	[Vector2(34, 65), Vector2(46, 58), Vector2(68, 55), Vector2(62, 64), Vector2(36, 60),
+		Vector2(27, 63), Vector2(29, 42), Vector2(61, 62), Vector2(65, 80), Vector2(26, 46)],
+	[Vector2(30, 58), Vector2(50, 51), Vector2(72, 52), Vector2(63, 63), Vector2(48, 50),
+		Vector2(23, 52), Vector2(27, 38), Vector2(85, 39), Vector2(74, 70), Vector2(27, 39)],
+	[Vector2(63, 62), Vector2(33, 55), Vector2(22, 54), Vector2(57, 65), Vector2(34, 55),
+		Vector2(24, 64), Vector2(68, 34), Vector2(12, 51), Vector2(22, 71), Vector2(69, 34)],
+	[Vector2(32, 62), Vector2(63, 55), Vector2(74, 54), Vector2(37, 65), Vector2(66, 56),
+		Vector2(73, 64), Vector2(29, 34), Vector2(85, 52), Vector2(74, 71), Vector2(29, 34)],
+]
+## The hand with the rope, per facing.
+const THROW_HANDS := [Vector2(24, 51), Vector2(89, 43), Vector2(17, 45), Vector2(77, 46)]
+const FLY_HANDS := [Vector2(50, 64), Vector2(68, 41), Vector2(15, 58), Vector2(80, 58)]
+## In the sheet, Ben throwing upwards stands this far right of the middle of his frame.
+const THROW_UP_SHIFT := 13.0
 
 var _walked := 0.0
+var _steps := 0
+var _in_cellar: bool
+var _body := Sprite2D.new()
+var _scythe := Sprite2D.new()
 
 
-func _init() -> void:
-	texture = preload("res://art/player.png")
-	hframes = 4
-	vframes = 4
-	centered = false
-	offset = -Vector2(texture.get_size().x / hframes / 2.0, texture.get_size().y / vframes)
-	scale = Vector2.ONE * 0.5
+func _init(in_cellar := false) -> void:
+	_in_cellar = in_cellar
+	_body.centered = false
+	_body.scale = Vector2.ONE * DETAIL_SCALE
+	add_child(_body)
+	_scythe.texture = preload("res://art/scythe.png")
+	_scythe.centered = false
+	_scythe.offset = Vector2(-8, -24)  # the end Ben holds
+	_scythe.scale = Vector2.ONE * DETAIL_SCALE
+	_scythe.hide()
+	add_child(_scythe)
 
 
 ## Called once per physics step.
-func show_state(feet: Vector2, facing: int, moving: bool) -> void:
-	position = feet.round()
-	_walked = _walked + WALK_FPS / Engine.physics_ticks_per_second if moving else 0.0
-	frame_coords = Vector2i(int(_walked) % 4, facing)
+func show_state(sim: WorldSim) -> void:
+	_steps += 1
+	position = sim.get_player_position().round()
+	var state := sim.get_player_state()
+	var facing := sim.get_player_facing()
+	_walked = _walked + WALK_FPS / Engine.physics_ticks_per_second if sim.is_player_moving() else 0.0
+	var pose := _pose(sim, state)
+	if pose < 0:
+		_show_frame(EMPTY_HANDS if _in_cellar else BODY, WALK_FRAMES, Vector2i(int(_walked) % WALK_FRAMES.x, facing))
+	else:
+		_show_frame(FIGHT, FIGHT_FRAMES, Vector2i(pose, facing))
+		_body.offset.x -= _shift(state, facing)
+	# Safe after a hit: blinks.
+	var blinks := sim.is_player_safe() and state != WorldSim.STATE_DEAD and state != WorldSim.STATE_FLY
+	modulate.a = 0.45 if blinks and _steps % 8 < 4 else 1.0
+	_show_scythe(sim, state, facing, pose)
+
+
+func _show_frame(sheet: Texture2D, frames: Vector2i, at: Vector2i) -> void:
+	_body.texture = sheet
+	_body.hframes = frames.x
+	_body.vframes = frames.y
+	_body.frame_coords = at
+	var size := sheet.get_size() / Vector2(frames)
+	_body.offset = Vector2(-size.x / 2.0, -size.y)  # the feet are at the bottom middle
+
+
+## The column of ben_fight.png, or -1 while he only walks.
+static func _pose(sim: WorldSim, state: int) -> int:
+	match state:
+		WorldSim.STATE_SWING:
+			var part := clampi(int(sim.get_swing_phase()), 0, 2)
+			var swing := sim.get_swing()
+			if swing >= 2:
+				return POSE_BIG_SWING + part
+			# Seen from the front and from the right, the drawn swings go the other way round
+			# than the scythe, so they change places.
+			if sim.get_player_facing() in [WorldSim.FACING_DOWN, WorldSim.FACING_RIGHT]:
+				swing = 1 - swing
+			return POSE_SWING + swing * 3 + part
+		WorldSim.STATE_CHARGE:
+			return POSE_CHARGE
+		WorldSim.STATE_DODGE:
+			return POSES_ROLL[mini(int(sim.get_player_progress() * POSES_ROLL.size()), POSES_ROLL.size() - 1)]
+		WorldSim.STATE_HURT:
+			return POSE_HURT
+		WorldSim.STATE_HITCH:
+			return POSE_THROW
+		WorldSim.STATE_FLY:
+			return POSE_FLY
+		WorldSim.STATE_DEAD:
+			return POSE_HURT if sim.get_player_timer() < FALL_STEPS else POSE_DOWN
+	return -1
+
+
+static func _shift(state: int, facing: int) -> float:
+	return THROW_UP_SHIFT if state == WorldSim.STATE_HITCH and facing == WorldSim.FACING_UP else 0.0
+
+
+## From a pixel of a fight frame to a place seen from the feet.
+static func _from_feet(pixel: Vector2) -> Vector2:
+	return (pixel - Vector2(FIGHT_SIZE.x / 2.0, FIGHT_SIZE.y)) * DETAIL_SCALE
+
+
+## Where the rope leaves Ben's hand, on the map.
+static func rope_hand(sim: WorldSim) -> Vector2:
+	var state := sim.get_player_state()
+	var facing := sim.get_player_facing()
+	var hand: Vector2 = (FLY_HANDS if state == WorldSim.STATE_FLY else THROW_HANDS)[facing]
+	return sim.get_player_position() + _from_feet(hand - Vector2(_shift(state, facing), 0))
+
+
+func _show_scythe(sim: WorldSim, state: int, facing: int, pose: int) -> void:
+	_scythe.visible = state == WorldSim.STATE_SWING or state == WorldSim.STATE_CHARGE
+	if not _scythe.visible:
+		return
+	_scythe.position = _from_feet(HANDS[facing][pose])
+	if state == WorldSim.STATE_CHARGE:
+		var side := _big_swing_side(sim)
+		_scythe.flip_v = side < 0.0
+		_scythe.rotation = sim.get_player_direction().angle() - side * 2.2
+		if sim.get_charge() >= 1.0:
+			_scythe.rotation += 0.06 * (1 if _steps % 4 < 2 else -1)
+	else:
+		_scythe.flip_v = swing_side(sim) < 0.0  # the blade goes first
+		_scythe.rotation = swing_angle(sim)
+	# Behind Ben while it points away from the viewer, or while his back hides his hands.
+	move_child(_scythe, 0 if facing == WorldSim.FACING_UP or sin(_scythe.rotation) < 0.0 else 1)
+
+
+## 1: the swing goes clockwise, -1: the other way.
+static func swing_side(sim: WorldSim) -> float:
+	match sim.get_swing():
+		0:
+			return 1.0
+		1:
+			return -1.0  # comes back
+	return _big_swing_side(sim)
+
+
+## The way the big swing is drawn: from the raised hand down to the other side.
+static func _big_swing_side(sim: WorldSim) -> float:
+	return -1.0 if sim.get_player_facing() in [WorldSim.FACING_DOWN, WorldSim.FACING_LEFT] else 1.0
+
+
+## Where the scythe points during a swing.
+static func swing_angle(sim: WorldSim) -> float:
+	var arc := sim.get_swing_arc()
+	var through := smoothstep(0.0, 1.0, clampf(sim.get_swing_phase() - 1.0, 0.0, 1.0))
+	return sim.get_player_direction().angle() + swing_side(sim) * lerpf(-arc, arc, through)

@@ -1,0 +1,143 @@
+class_name FightFx
+extends Node2D
+## What flies over everybody: the cut, the rope, seeds, sparks, numbers, health bars.
+
+const FONT := preload("res://fonts/text.fnt")
+const FONT_SIZE := 11
+const SEED := preload("res://art/seed.png")
+const ROPE := Color("d23c34")
+const ROPE_DARK := Color("6e1c1e")
+const CUT := Color("fff3c4")
+const HEIGHT := Vector2(0, -10)  # things fly this high above the ground
+const MAX_BITS := 240
+const NUMBER_STEPS := 40
+
+var sim: WorldSim
+
+var _bits: Array[Dictionary] = []     # {at, speed, age, life, colour, size}
+var _numbers: Array[Dictionary] = []  # {at, text, age, colour, size}
+var _ghosts: Array[Dictionary] = []   # {at, age}: the trail of a roll
+var _steps := 0
+
+
+func clear() -> void:
+	_bits.clear()
+	_numbers.clear()
+	_ghosts.clear()
+
+
+func burst(at: Vector2, colour: Color, count: int, speed := 90.0, size := 2.0) -> void:
+	for i in mini(count, MAX_BITS - _bits.size()):
+		_bits.append({at = at + HEIGHT, speed = Vector2.from_angle(randf() * TAU) * randf_range(0.3, 1.0) * speed,
+			age = 0, life = randi_range(12, 26), colour = colour, size = randf_range(1.0, size)})
+
+
+func number(at: Vector2, text: String, colour: Color, big := false) -> void:
+	_numbers.append({at = at + Vector2(randf_range(-6, 6), -26), text = text, age = 0, colour = colour,
+		size = 2.0 if big else 1.0})
+
+
+## Called once per physics step.
+func advance() -> void:
+	_steps += 1
+	for bit in _bits:
+		bit.age += 1
+		bit.at += bit.speed / Engine.physics_ticks_per_second
+		bit.speed *= 0.9
+	_bits = _bits.filter(func(bit: Dictionary) -> bool: return bit.age < bit.life)
+	for n in _numbers:
+		n.age += 1
+		n.at.y -= 0.9 * (1.0 - n.age / float(NUMBER_STEPS))
+	_numbers = _numbers.filter(func(n: Dictionary) -> bool: return n.age < NUMBER_STEPS)
+	if sim.get_player_state() in [WorldSim.STATE_DODGE, WorldSim.STATE_FLY] and _steps % 2 == 0:
+		_ghosts.append({at = sim.get_player_position(), age = 0})
+	for ghost in _ghosts:
+		ghost.age += 1
+	_ghosts = _ghosts.filter(func(ghost: Dictionary) -> bool: return ghost.age < 12)
+	queue_redraw()
+
+
+func _draw() -> void:
+	if sim == null:
+		return
+	for ghost in _ghosts:
+		draw_circle(ghost.at + HEIGHT, 9.0 - ghost.age * 0.5, Color(0.85, 0.95, 1.0, 0.22 * (1.0 - ghost.age / 12.0)))
+	_draw_rope()
+	_draw_cut()
+	_draw_seeds()
+	_draw_enemies()
+	for bit in _bits:
+		var size: float = bit.size
+		draw_rect(Rect2(bit.at - Vector2.ONE * size / 2.0, Vector2.ONE * size), Color(bit.colour, 1.0 - bit.age / float(bit.life)))
+	for n in _numbers:
+		var alpha := clampf((NUMBER_STEPS - n.age) / 12.0, 0.0, 1.0)
+		var width := FONT.get_string_size(n.text, HORIZONTAL_ALIGNMENT_LEFT, -1, FONT_SIZE).x
+		draw_set_transform(n.at.round(), 0.0, Vector2.ONE * n.size)
+		draw_string(FONT, Vector2(-width / 2.0 + 1, 1), n.text, HORIZONTAL_ALIGNMENT_LEFT, -1, FONT_SIZE, Color(0, 0, 0, alpha))
+		draw_string(FONT, Vector2(-width / 2.0, 0), n.text, HORIZONTAL_ALIGNMENT_LEFT, -1, FONT_SIZE, Color(n.colour, alpha))
+	draw_set_transform(Vector2.ZERO)
+
+
+## The area the swing really reaches.
+func _draw_cut() -> void:
+	if sim.get_player_state() != WorldSim.STATE_SWING:
+		return
+	var phase := sim.get_swing_phase()
+	if phase <= 1.0 or phase >= 2.6:
+		return
+	var alpha := 0.85 if phase < 2.0 else 0.85 * (1.0 - (phase - 2.0) / 0.6)
+	var arc := sim.get_swing_arc()
+	var from := sim.get_player_direction().angle() - PlayerView.swing_side(sim) * arc
+	var to := PlayerView.swing_angle(sim)
+	var outer := float(sim.get_swing_reach())
+	var middle := sim.get_player_position() + HEIGHT
+	const PARTS := 20
+	for i in PARTS:
+		# A crescent: thin where the cut began, thick at the blade.
+		var a := lerpf(from, to, i / float(PARTS))
+		var b := lerpf(from, to, (i + 1) / float(PARTS))
+		var inner_a := outer * lerpf(1.0, 0.55, i / float(PARTS))
+		var inner_b := outer * lerpf(1.0, 0.55, (i + 1) / float(PARTS))
+		if absf(b - a) < 0.001:
+			break
+		var colour := Color(CUT, alpha * (i + 1) / PARTS)
+		draw_primitive([middle + Vector2.from_angle(a) * outer, middle + Vector2.from_angle(b) * outer,
+			middle + Vector2.from_angle(b) * inner_b], [colour, colour, colour], [])
+		if i > 0:
+			draw_primitive([middle + Vector2.from_angle(a) * outer, middle + Vector2.from_angle(b) * inner_b,
+				middle + Vector2.from_angle(a) * inner_a], [colour, colour, colour], [])
+
+
+func _draw_rope() -> void:
+	if sim.get_player_state() not in [WorldSim.STATE_HITCH, WorldSim.STATE_FLY]:
+		return
+	var from := PlayerView.rope_hand(sim)
+	var to := sim.get_hook_position() + HEIGHT
+	draw_line(from + Vector2.DOWN, to + Vector2.DOWN, ROPE_DARK, 2.0)
+	draw_line(from, to, ROPE, 1.5)
+	draw_circle(to, 3.0, ROPE_DARK)
+	draw_circle(to, 2.0, Color("d8dee8"))
+
+
+func _draw_seeds() -> void:
+	var shots := sim.get_shots()
+	for i in range(0, shots.size(), WorldSim.SHOT_STRIDE):
+		var at := Vector2(shots[i + 1], shots[i + 2]) + HEIGHT
+		var direction := Vector2(shots[i + 3], shots[i + 4])
+		var ours := shots[i + 5] > 0.0
+		draw_line(at, at - direction * (16.0 if ours else 8.0), Color(CUT if ours else Color("ff8a4a"), 0.5), 3.0)
+		draw_texture_rect(SEED, Rect2(at - Vector2(4, 4), Vector2(8, 8)), false, Color.WHITE if ours else Color("ffd0b0"))
+
+
+func _draw_enemies() -> void:
+	var enemies := sim.get_enemies()
+	for i in range(0, enemies.size(), WorldSim.ENEMY_STRIDE):
+		var at := Vector2(enemies[i + 2], enemies[i + 3]).round()
+		var top := at - Vector2(0, 38 if int(enemies[i + 1]) == WorldSim.ENEMY_CASK else 31)
+		if enemies[i + 7] < 1.0:
+			draw_rect(Rect2(top - Vector2(9, 0), Vector2(18, 3)), Color("1a1418"))
+			draw_rect(Rect2(top - Vector2(8, -1), Vector2(16 * enemies[i + 7], 1)), Color("e0503c"))
+		if int(enemies[i + 4]) == WorldSim.ENEMY_STUNNED:
+			for star in 3:
+				var angle := _steps * 0.12 + star * TAU / 3.0
+				draw_rect(Rect2(top + Vector2(cos(angle) * 10.0 - 1, sin(angle) * 3.0 - 5), Vector2(2, 2)), Color("ffe07a"))

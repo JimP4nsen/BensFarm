@@ -1,89 +1,153 @@
 #include "world.h"
 
 #include <algorithm>
-#include <cstdlib>
+#include <utility>
 
 namespace bf {
 
 namespace {
 
-constexpr int kTile = kTileSize * kSub;
+constexpr int kTile = px(kTileSize);
 
-// One step may never skip over a tile.
-static_assert(kWalkSpeed < kTile);
+// Nothing may skip over a tile in one step.
+static_assert(std::max({kWalkSpeed, kDodgeSpeed, kHitchSpeed, kHitchPull, kReflectedSpeed}) < kTile);
 
 // Rounds down for negative values too.
 int tile_of(int sub) {
     return sub >= 0 ? sub / kTile : -((-sub + kTile - 1) / kTile);
 }
 
-int int_sqrt(int v) {
-    int r = 0;
-    while ((r + 1) * (r + 1) <= v) ++r;
-    return r;
+// Where somebody stands on a tile.
+Vec standing_on(int x, int y) {
+    return {x * kTile + kTile / 2, y * kTile + kTile * 3 / 4};
 }
 
 } // namespace
 
-std::string World::load_map(std::string_view text) {
-    std::string problem = map_.load(text);
-    if (problem.empty()) {
-        player_ = {};
-        player_.x = map_.spawn_x() * kTile + kTile / 2;
-        player_.y = map_.spawn_y() * kTile + kTile * 3 / 4;
+std::string World::load_map(std::string_view text, std::uint64_t seed) {
+    TileMap map;
+    std::string problem = map.load(text);
+    if (!problem.empty()) return problem;
+    *this = World{};
+    map_ = std::move(map);
+    rng_ = Rng(seed);
+    const Vec start = standing_on(map_.spawn_x(), map_.spawn_y());
+    player_.x = start.x;
+    player_.y = start.y;
+    for (int y = 0; y < map_.height(); ++y) {
+        for (int x = 0; x < map_.width(); ++x) {
+            if (map_.at(x, y) == 'e') gates_.push_back(standing_on(x, y));
+        }
     }
-    return problem;
+    waves_ = !gates_.empty();
+    return {};
 }
 
 void World::step(Input input) {
-    int x = std::clamp(input.x, -kAxisMax, kAxisMax);
-    int y = std::clamp(input.y, -kAxisMax, kAxisMax);
-    // Diagonals are not faster.
-    const int length_squared = x * x + y * y;
-    if (length_squared > kAxisMax * kAxisMax) {
-        const int length = int_sqrt(length_squared);
-        x = x * kAxisMax / length;
-        y = y * kAxisMax / length;
+    events_.clear();
+    const int pressed = input.buttons & ~held_;
+    held_ = input.buttons;
+    // Presses are remembered during the hit stop too, otherwise they would get lost.
+    if (pressed & kAttack) attack_buffer_ = kPressBuffer;
+    if (pressed & kDodge) dodge_buffer_ = kPressBuffer;
+    if (pressed & kHitch) hitch_buffer_ = kPressBuffer;
+    if (freeze_ > 0) {
+        --freeze_;
+        return;
     }
-
-    player_.moving = x != 0 || y != 0;
-    if (!player_.moving) return;
-    if (std::abs(x) > std::abs(y)) {
-        player_.facing = x > 0 ? Facing::Right : Facing::Left;
-    } else if (std::abs(y) > std::abs(x)) {
-        player_.facing = y > 0 ? Facing::Down : Facing::Up;
-    } // an exact diagonal keeps the facing
-
-    // One axis after the other, so the player slides along walls.
-    move_x(x * kWalkSpeed / kAxisMax);
-    move_y(y * kWalkSpeed / kAxisMax);
+    step_player(input);
+    step_enemies();
+    step_shots();
+    if (waves_) step_waves();
+    attack_buffer_ = std::max(0, attack_buffer_ - 1);
+    dodge_buffer_ = std::max(0, dodge_buffer_ - 1);
+    hitch_buffer_ = std::max(0, hitch_buffer_ - 1);
 }
 
-// The body covers [x - half, x + half) and [y - height, y).
-void World::move_x(int dx) {
-    if (dx == 0) return;
-    player_.x += dx;
-    const int edge = dx > 0 ? player_.x + kBodyHalfWidth - 1 : player_.x - kBodyHalfWidth;
-    const int column = tile_of(edge);
-    for (int row = tile_of(player_.y - kBodyHeight); row <= tile_of(player_.y - 1); ++row) {
-        if (map_.solid(column, row)) {
-            player_.x = dx > 0 ? column * kTile - kBodyHalfWidth : (column + 1) * kTile + kBodyHalfWidth;
-            return;
-        }
-    }
+void World::freeze(int steps) {
+    freeze_ = std::max(freeze_, steps);
 }
 
-void World::move_y(int dy) {
-    if (dy == 0) return;
-    player_.y += dy;
-    const int edge = dy > 0 ? player_.y - 1 : player_.y - kBodyHeight;
-    const int row = tile_of(edge);
-    for (int column = tile_of(player_.x - kBodyHalfWidth); column <= tile_of(player_.x + kBodyHalfWidth - 1); ++column) {
+// A body covers [x - half_width, x + half_width) and [y - height, y).
+bool World::move_x(int &x, int y, int dx, int half_width, int height) const {
+    if (dx == 0) return true;
+    x += dx;
+    const int column = tile_of(dx > 0 ? x + half_width - 1 : x - half_width);
+    for (int row = tile_of(y - height); row <= tile_of(y - 1); ++row) {
         if (map_.solid(column, row)) {
-            player_.y = dy > 0 ? row * kTile : (row + 1) * kTile + kBodyHeight;
-            return;
+            x = dx > 0 ? column * kTile - half_width : (column + 1) * kTile + half_width;
+            return false;
         }
     }
+    return true;
+}
+
+bool World::move_y(int x, int &y, int dy, int half_width, int height) const {
+    if (dy == 0) return true;
+    y += dy;
+    const int row = tile_of(dy > 0 ? y - 1 : y - height);
+    for (int column = tile_of(x - half_width); column <= tile_of(x + half_width - 1); ++column) {
+        if (map_.solid(column, row)) {
+            y = dy > 0 ? row * kTile : (row + 1) * kTile + height;
+            return false;
+        }
+    }
+    return true;
+}
+
+// One axis after the other, so bodies slide along walls.
+bool World::move_player(Vec by) {
+    const bool free_x = move_x(player_.x, player_.y, by.x, kBodyHalfWidth, kBodyHeight);
+    const bool free_y = move_y(player_.x, player_.y, by.y, kBodyHalfWidth, kBodyHeight);
+    return free_x && free_y;
+}
+
+bool World::move_enemy(Enemy &enemy, Vec by) const {
+    const EnemySpec &s = spec(enemy.kind);
+    const bool free_x = move_x(enemy.x, enemy.y, by.x, px(s.half_width), px(s.height));
+    const bool free_y = move_y(enemy.x, enemy.y, by.y, px(s.half_width), px(s.height));
+    return free_x && free_y;
+}
+
+bool World::near_tile(char tile, int pixels) const {
+    const int reach = pixels / kTileSize + 1;
+    const int column = tile_of(player_.x);
+    const int row = tile_of(player_.y);
+    for (int y = row - reach; y <= row + reach; ++y) {
+        for (int x = column - reach; x <= column + reach; ++x) {
+            if (map_.at(x, y) != tile) continue;
+            const Vec closest{std::clamp(player_.x, x * kTile, (x + 1) * kTile),
+                              std::clamp(player_.y, y * kTile, (y + 1) * kTile)};
+            if (length(closest - player_.pos()) <= px(pixels)) return true;
+        }
+    }
+    return false;
+}
+
+std::uint64_t World::checksum() const {
+    std::uint64_t hash = 14695981039346656037ull;
+    const auto add = [&hash](std::uint64_t value) { hash = (hash ^ value) * 1099511628211ull; };
+    const auto add_int = [&add](int value) { add(static_cast<std::uint64_t>(static_cast<std::int64_t>(value))); };
+    add_int(player_.x);
+    add_int(player_.y);
+    add_int(player_.health);
+    add_int(static_cast<int>(player_.state));
+    add_int(player_.timer);
+    add_int(wave_);
+    for (const Enemy &e : enemies_) {
+        add_int(e.id);
+        add_int(e.x);
+        add_int(e.y);
+        add_int(e.health);
+        add_int(static_cast<int>(e.state));
+        add_int(e.timer);
+    }
+    for (const Shot &s : shots_) {
+        add_int(s.x);
+        add_int(s.y);
+    }
+    for (const std::uint64_t word : rng_.state()) add(word);
+    return hash;
 }
 
 } // namespace bf

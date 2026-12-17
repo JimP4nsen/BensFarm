@@ -2,52 +2,276 @@
 
 #include <godot_cpp/core/class_db.hpp>
 
+#include <algorithm>
 #include <cmath>
 
 namespace godot {
 
-String WorldSim::load_map(const String &text) {
+namespace {
+
+constexpr int kEnemyStride = 9;
+constexpr int kShotStride = 6;
+constexpr int kEventStride = 4;
+constexpr std::size_t kMaxRecording = 60 * 60 * 30; // half an hour
+
+float pixels(int sub) { return static_cast<float>(sub) / bf::kSub; }
+Vector2 pixels(bf::Vec v) { return {pixels(v.x), pixels(v.y)}; }
+int axis(real_t value) { return static_cast<int>(std::lround(value * bf::kAxisMax)); }
+
+float share(int part, int whole) {
+    return whole <= 0 ? 1.0f : std::clamp(static_cast<float>(part) / static_cast<float>(whole), 0.0f, 1.0f);
+}
+
+std::string to_std(const String &text) {
     const CharString utf8 = text.utf8();
-    return String::utf8(world_.load_map({utf8.get_data(), static_cast<std::size_t>(utf8.length())}).c_str());
+    return {utf8.get_data(), static_cast<std::size_t>(utf8.length())};
 }
 
-void WorldSim::step(const Vector2 &move) {
-    world_.step({static_cast<int>(std::lround(move.x * bf::kAxisMax)), static_cast<int>(std::lround(move.y * bf::kAxisMax))});
+String to_godot(const std::string &text) { return String::utf8(text.c_str()); }
+
+int state_steps(const bf::Enemy &e) {
+    const bf::EnemySpec &s = bf::spec(e.kind);
+    switch (e.state) {
+    case bf::EnemyState::Emerge: return bf::kEmergeSteps;
+    case bf::EnemyState::Windup: return s.windup;
+    case bf::EnemyState::Act: return s.act;
+    case bf::EnemyState::Recover: return s.recover;
+    case bf::EnemyState::Stagger: return bf::kStaggerSteps;
+    case bf::EnemyState::Stunned: return bf::kStunSteps;
+    default: return 0;
+    }
 }
 
-Vector2i WorldSim::get_map_size() const {
-    return {world_.map().width(), world_.map().height()};
+} // namespace
+
+String WorldSim::load_map(const String &text, int64_t seed) {
+    bf::Replay recording;
+    recording.map = to_std(text);
+    recording.seed = static_cast<std::uint64_t>(seed);
+    const std::string problem = world_.load_map(recording.map, recording.seed);
+    if (problem.empty()) recording_ = std::move(recording);
+    return to_godot(problem);
 }
 
-String WorldSim::get_tile(int x, int y) const {
-    return String::chr(world_.map().at(x, y));
+String WorldSim::check_replay(const String &text) const {
+    bf::Replay replay;
+    const std::string problem = bf::parse_replay(to_std(text), replay);
+    if (!problem.empty()) return to_godot(problem);
+    return bf::run_replay(replay).checksum() == replay.expect ? String() : String("ends differently");
 }
 
-Vector2 WorldSim::get_player_position() const {
-    constexpr real_t sub = bf::kSub;
-    return {world_.player().x / sub, world_.player().y / sub};
+void WorldSim::step(const Vector2 &move, const Vector2 &aim, int buttons) {
+    const bf::Input input{axis(move.x), axis(move.y), axis(aim.x), axis(aim.y), buttons};
+    world_.step(input);
+    if (recording_.inputs.size() < kMaxRecording) {
+        recording_.inputs.push_back(input);
+        recording_.expect = 0;
+        if (recording_.inputs.size() == kMaxRecording) recording_.expect = world_.checksum();
+    }
 }
 
-int WorldSim::get_player_facing() const {
-    return static_cast<int>(world_.player().facing);
+String WorldSim::get_replay() const {
+    bf::Replay replay = recording_;
+    if (replay.inputs.size() < kMaxRecording) replay.expect = world_.checksum();
+    return to_godot(bf::format_replay(replay));
 }
 
-bool WorldSim::is_player_moving() const {
-    return world_.player().moving;
+Vector2i WorldSim::get_map_size() const { return {world_.map().width(), world_.map().height()}; }
+
+String WorldSim::get_tile(int x, int y) const { return String::chr(world_.map().at(x, y)); }
+
+bool WorldSim::near_tile(const String &tile, int distance) const {
+    return tile.length() == 1 && world_.near_tile(static_cast<char>(tile[0]), distance);
 }
+
+// --- Ben -----------------------------------------------------------------------
+
+Vector2 WorldSim::get_player_position() const { return pixels(world_.player().pos()); }
+int WorldSim::get_player_facing() const { return static_cast<int>(world_.player().facing); }
+bool WorldSim::is_player_moving() const { return world_.player().moving; }
+int WorldSim::get_player_state() const { return static_cast<int>(world_.player().state); }
+int WorldSim::get_player_timer() const { return world_.player().timer; }
+Vector2 WorldSim::get_player_direction() const { return pixels(world_.player().dir); }
+int WorldSim::get_player_health() const { return world_.player().health; }
+bool WorldSim::is_player_safe() const { return world_.player().safe > 0; }
+Vector2 WorldSim::get_hook_position() const { return pixels(world_.player().hook); }
+
+float WorldSim::get_player_progress() const { return share(world_.player().timer, bf::kDodgeSteps); }
+
+float WorldSim::get_charge() const {
+    const bf::Player &p = world_.player();
+    return p.state == bf::PlayerState::Charge ? share(p.timer, bf::kChargeSteps) : 0.0f;
+}
+
+float WorldSim::get_hitch_ready() const {
+    const bf::Player &p = world_.player();
+    if (p.state == bf::PlayerState::Hitch || p.state == bf::PlayerState::Fly) return 0.0f;
+    return 1.0f - share(p.hitch_pause, bf::kHitchPause);
+}
+
+int WorldSim::get_swing() const { return world_.player().swing; }
+
+float WorldSim::get_swing_phase() const {
+    const bf::Swing &s = bf::kSwings[static_cast<std::size_t>(world_.player().swing)];
+    const int timer = world_.player().timer;
+    if (timer <= s.windup) return share(timer, s.windup);
+    if (timer <= s.windup + s.active) return 1.0f + share(timer - s.windup, s.active);
+    return 2.0f + share(timer - s.windup - s.active, s.recover);
+}
+
+int WorldSim::get_swing_reach() const { return bf::kSwings[static_cast<std::size_t>(world_.player().swing)].reach; }
+
+float WorldSim::get_swing_arc() const {
+    return std::acos(static_cast<float>(bf::kSwings[static_cast<std::size_t>(world_.player().swing)].cos_arc) / bf::kUnit);
+}
+
+// --- Others --------------------------------------------------------------------
+
+PackedFloat32Array WorldSim::get_enemies() const {
+    PackedFloat32Array out;
+    out.resize(static_cast<int64_t>(world_.enemies().size()) * kEnemyStride);
+    float *at = out.ptrw();
+    for (const bf::Enemy &e : world_.enemies()) {
+        const Vector2 dir = pixels(e.dir);
+        *at++ = static_cast<float>(e.id);
+        *at++ = static_cast<float>(e.kind);
+        *at++ = pixels(e.x);
+        *at++ = pixels(e.y);
+        *at++ = static_cast<float>(e.state);
+        *at++ = dir.x;
+        *at++ = dir.y;
+        *at++ = share(e.health, bf::spec(e.kind).health);
+        *at++ = share(e.timer, state_steps(e));
+    }
+    return out;
+}
+
+PackedFloat32Array WorldSim::get_shots() const {
+    PackedFloat32Array out;
+    out.resize(static_cast<int64_t>(world_.shots().size()) * kShotStride);
+    float *at = out.ptrw();
+    for (const bf::Shot &s : world_.shots()) {
+        const Vector2 dir = pixels(bf::with_length(s.velocity, bf::kUnit));
+        *at++ = static_cast<float>(s.id);
+        *at++ = pixels(s.x);
+        *at++ = pixels(s.y);
+        *at++ = dir.x;
+        *at++ = dir.y;
+        *at++ = s.reflected ? 1.0f : 0.0f;
+    }
+    return out;
+}
+
+PackedInt32Array WorldSim::get_events() const {
+    PackedInt32Array out;
+    out.resize(static_cast<int64_t>(world_.events().size()) * kEventStride);
+    int32_t *at = out.ptrw();
+    for (const bf::Event &e : world_.events()) {
+        *at++ = static_cast<int32_t>(e.type);
+        *at++ = e.x / bf::kSub;
+        *at++ = e.y / bf::kSub;
+        *at++ = e.value;
+    }
+    return out;
+}
+
+int WorldSim::get_enemy_radius(int kind) const {
+    return kind >= 0 && kind < bf::kEnemyKindCount ? bf::spec(static_cast<bf::EnemyKind>(kind)).radius : 0;
+}
+
+void WorldSim::spawn_crowd(int count) {
+    world_.stop_waves();
+    world_.spawn_crowd(std::clamp(count, 0, 200));
+    // This is not an input, so a replay cannot repeat it.
+    recording_.inputs.clear();
+}
+
+#define BIND(method, ...) ClassDB::bind_method(D_METHOD(#method, ##__VA_ARGS__), &WorldSim::method)
+#define BIND_NUMBER(name, value) ClassDB::bind_integer_constant(get_class_static(), StringName(), #name, static_cast<int64_t>(value))
 
 void WorldSim::_bind_methods() {
-    ClassDB::bind_method(D_METHOD("load_map", "text"), &WorldSim::load_map);
-    ClassDB::bind_method(D_METHOD("step", "move"), &WorldSim::step);
-    ClassDB::bind_method(D_METHOD("get_map_size"), &WorldSim::get_map_size);
-    ClassDB::bind_method(D_METHOD("get_tile", "x", "y"), &WorldSim::get_tile);
-    ClassDB::bind_method(D_METHOD("get_player_position"), &WorldSim::get_player_position);
-    ClassDB::bind_method(D_METHOD("get_player_facing"), &WorldSim::get_player_facing);
-    ClassDB::bind_method(D_METHOD("is_player_moving"), &WorldSim::is_player_moving);
-    BIND_CONSTANT(FACING_DOWN);
-    BIND_CONSTANT(FACING_UP);
-    BIND_CONSTANT(FACING_LEFT);
-    BIND_CONSTANT(FACING_RIGHT);
+    BIND(load_map, "text", "seed");
+    BIND(check_replay, "text");
+    BIND(step, "move", "aim", "buttons");
+    BIND(get_map_size);
+    BIND(get_tile, "x", "y");
+    BIND(near_tile, "tile", "pixels");
+    BIND(get_player_position);
+    BIND(get_player_facing);
+    BIND(is_player_moving);
+    BIND(get_player_state);
+    BIND(get_player_timer);
+    BIND(get_player_direction);
+    BIND(get_player_health);
+    BIND(get_player_max_health);
+    BIND(is_player_safe);
+    BIND(get_player_progress);
+    BIND(get_charge);
+    BIND(get_hitch_ready);
+    BIND(get_hook_position);
+    BIND(get_swing);
+    BIND(get_swing_phase);
+    BIND(get_swing_reach);
+    BIND(get_swing_arc);
+    BIND(get_enemies);
+    BIND(get_shots);
+    BIND(get_events);
+    BIND(get_enemy_radius, "kind");
+    BIND(get_wave);
+    BIND(get_enemies_left);
+    BIND(spawn_crowd, "count");
+    BIND(get_replay);
+
+    BIND_NUMBER(ENEMY_STRIDE, kEnemyStride);
+    BIND_NUMBER(SHOT_STRIDE, kShotStride);
+    BIND_NUMBER(EVENT_STRIDE, kEventStride);
+
+    BIND_NUMBER(BUTTON_ATTACK, bf::kAttack);
+    BIND_NUMBER(BUTTON_DODGE, bf::kDodge);
+    BIND_NUMBER(BUTTON_HITCH, bf::kHitch);
+
+    BIND_NUMBER(FACING_DOWN, bf::Facing::Down);
+    BIND_NUMBER(FACING_UP, bf::Facing::Up);
+    BIND_NUMBER(FACING_LEFT, bf::Facing::Left);
+    BIND_NUMBER(FACING_RIGHT, bf::Facing::Right);
+
+    BIND_NUMBER(STATE_WALK, bf::PlayerState::Walk);
+    BIND_NUMBER(STATE_SWING, bf::PlayerState::Swing);
+    BIND_NUMBER(STATE_CHARGE, bf::PlayerState::Charge);
+    BIND_NUMBER(STATE_DODGE, bf::PlayerState::Dodge);
+    BIND_NUMBER(STATE_HURT, bf::PlayerState::Hurt);
+    BIND_NUMBER(STATE_HITCH, bf::PlayerState::Hitch);
+    BIND_NUMBER(STATE_FLY, bf::PlayerState::Fly);
+    BIND_NUMBER(STATE_DEAD, bf::PlayerState::Dead);
+
+    BIND_NUMBER(ENEMY_TURNIP, bf::EnemyKind::Turnip);
+    BIND_NUMBER(ENEMY_CASK, bf::EnemyKind::Cask);
+    BIND_NUMBER(ENEMY_ONION, bf::EnemyKind::Onion);
+
+    BIND_NUMBER(ENEMY_EMERGE, bf::EnemyState::Emerge);
+    BIND_NUMBER(ENEMY_CHASE, bf::EnemyState::Chase);
+    BIND_NUMBER(ENEMY_WINDUP, bf::EnemyState::Windup);
+    BIND_NUMBER(ENEMY_ACT, bf::EnemyState::Act);
+    BIND_NUMBER(ENEMY_RECOVER, bf::EnemyState::Recover);
+    BIND_NUMBER(ENEMY_STAGGER, bf::EnemyState::Stagger);
+    BIND_NUMBER(ENEMY_STUNNED, bf::EnemyState::Stunned);
+    BIND_NUMBER(ENEMY_HOOKED, bf::EnemyState::Hooked);
+
+    BIND_NUMBER(EVENT_SWING, bf::EventType::Swing);
+    BIND_NUMBER(EVENT_HIT, bf::EventType::Hit);
+    BIND_NUMBER(EVENT_KILL, bf::EventType::Kill);
+    BIND_NUMBER(EVENT_PLAYER_HURT, bf::EventType::PlayerHurt);
+    BIND_NUMBER(EVENT_PLAYER_DEAD, bf::EventType::PlayerDead);
+    BIND_NUMBER(EVENT_DODGE, bf::EventType::Dodge);
+    BIND_NUMBER(EVENT_CHARGE_READY, bf::EventType::ChargeReady);
+    BIND_NUMBER(EVENT_SHOOT, bf::EventType::Shoot);
+    BIND_NUMBER(EVENT_REFLECT, bf::EventType::Reflect);
+    BIND_NUMBER(EVENT_SLAM, bf::EventType::Slam);
+    BIND_NUMBER(EVENT_THROW, bf::EventType::Throw);
+    BIND_NUMBER(EVENT_HOOK, bf::EventType::Hook);
+    BIND_NUMBER(EVENT_STAGGER, bf::EventType::Stagger);
+    BIND_NUMBER(EVENT_WAVE_START, bf::EventType::WaveStart);
+    BIND_NUMBER(EVENT_WAVE_CLEAR, bf::EventType::WaveClear);
 }
 
 } // namespace godot

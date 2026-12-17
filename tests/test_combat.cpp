@@ -1,0 +1,383 @@
+#include <algorithm>
+#include <cstdlib>
+#include <fstream>
+#include <sstream>
+#include <string>
+
+#include "bot.h"
+#include "check.h"
+#include "replay.h"
+#include "world.h"
+
+using namespace bf;
+
+namespace {
+
+// 20 x 8 tiles of floor; the player starts in the middle and looks down.
+std::string hall(char in_the_hall = ':') {
+    std::string text(22, 'H');
+    text += '\n';
+    for (int y = 0; y < 8; ++y) {
+        std::string row = 'H' + std::string(20, ':') + 'H';
+        if (y == 4) {
+            row[10] = '@';
+            row[15] = in_the_hall;
+        }
+        text += row + '\n';
+    }
+    return text + std::string(22, 'H') + '\n';
+}
+
+World empty_hall(char in_the_hall = ':') {
+    World w;
+    CHECK(w.load_map(hall(in_the_hall)).empty());
+    return w;
+}
+
+void steps(World &w, int count, Input input = {}) {
+    for (int i = 0; i < count; ++i) w.step(input);
+}
+
+// An enemy to the right of the player that has come up and is ready.
+int place(World &w, EnemyKind kind, int distance) {
+    const int id = w.spawn(kind, w.player().x + px(distance), w.player().y);
+    return id;
+}
+
+const Enemy *find(const World &w, int id) {
+    for (const Enemy &e : w.enemies()) {
+        if (e.id == id) return &e;
+    }
+    return nullptr;
+}
+
+bool saw(const World &w, EventType type) {
+    return std::any_of(w.events().begin(), w.events().end(), [type](const Event &e) { return e.type == type; });
+}
+
+// Steps until something happens; false if it does not within `limit` steps.
+bool until(World &w, EventType type, int limit, Input input = {}) {
+    for (int i = 0; i < limit; ++i) {
+        w.step(input);
+        if (saw(w, type)) return true;
+    }
+    return false;
+}
+
+constexpr Input kRight{kAxisMax, 0, 0, 0, 0};
+constexpr Input press(int buttons, int aim_x = kAxisMax) { return {0, 0, aim_x, 0, buttons}; }
+
+std::string training_map() {
+    std::ifstream file(BF_MAP_DIR "/training.txt");
+    std::stringstream text;
+    text << file.rdbuf();
+    return text.str();
+}
+
+struct BotRun {
+    Replay replay;
+    World world;
+};
+
+BotRun play_bot(std::uint64_t seed, int reaction, int limit) {
+    BotRun run;
+    run.replay.seed = seed;
+    run.replay.map = training_map();
+    CHECK(run.world.load_map(run.replay.map, seed).empty());
+    for (int i = 0; i < limit && run.world.player().state != PlayerState::Dead; ++i) {
+        const Input in = bf_test::bot_input(run.world, i, reaction);
+        run.replay.inputs.push_back(in);
+        run.world.step(in);
+    }
+    run.replay.expect = run.world.checksum();
+    return run;
+}
+
+} // namespace
+
+TEST(vectors_keep_length_and_direction) {
+    static_assert(int_sqrt(0) == 0 && int_sqrt(99) == 9 && int_sqrt(100) == 10);
+    static_assert(with_length({3, 4}, 10) == Vec{6, 8});
+    static_assert(with_length({}, 10) == Vec{});
+    static_assert(cosine({5, 0}, {7, 0}) == kUnit);
+    static_assert(cosine({5, 0}, {0, -7}) == 0);
+    static_assert(cosine({5, 0}, {-7, 0}) == -kUnit);
+}
+
+TEST(swing_hits_in_front_only_and_once) {
+    World w = empty_hall();
+    const int front = place(w, EnemyKind::Cask, 30);
+    const int behind = place(w, EnemyKind::Cask, -30);
+    steps(w, kEmergeSteps + 1);
+    w.step(press(kAttack));
+    steps(w, 14);
+    CHECK_EQ(find(w, front)->health, spec(EnemyKind::Cask).health - kSwings[0].damage);
+    CHECK_EQ(find(w, behind)->health, spec(EnemyKind::Cask).health);
+}
+
+TEST(emerging_enemies_cannot_be_hit) {
+    World w = empty_hall();
+    const int id = place(w, EnemyKind::Turnip, 20);
+    w.step(press(kAttack));
+    steps(w, 12);
+    CHECK_EQ(find(w, id)->health, spec(EnemyKind::Turnip).health);
+}
+
+TEST(presses_in_a_row_make_the_combo) {
+    World w = empty_hall();
+    std::string swings;
+    for (int i = 0; i < 70; ++i) {
+        w.step(press(i % 2 == 0 ? kAttack : 0));
+        for (const Event &e : w.events()) {
+            if (e.type == EventType::Swing) swings += static_cast<char>('0' + e.value);
+        }
+    }
+    CHECK(swings.substr(0, 4) == "0120");
+}
+
+TEST(a_late_press_starts_the_combo_again) {
+    World w = empty_hall();
+    w.step(press(kAttack));
+    steps(w, 60);
+    w.step(press(kAttack));
+    CHECK_EQ(w.player().swing, 0);
+    CHECK(w.player().state == PlayerState::Swing);
+}
+
+TEST(holding_charges_the_heavy_swing) {
+    World w = empty_hall();
+    const int front = place(w, EnemyKind::Cask, 36);
+    const int behind = place(w, EnemyKind::Cask, -36);
+    steps(w, kEmergeSteps);
+    CHECK(until(w, EventType::ChargeReady, 80, press(kAttack)));
+    const int before = find(w, front)->health;
+    CHECK(until(w, EventType::Swing, 3));
+    CHECK_EQ(w.player().swing, kHeavy);
+    CHECK(until(w, EventType::Hit, 10));
+    CHECK_EQ(find(w, front)->health, before - kSwings[kHeavy].damage);
+    CHECK_EQ(find(w, behind)->health, spec(EnemyKind::Cask).health - kSwings[kHeavy].damage);
+}
+
+TEST(releasing_early_does_not_swing_heavy) {
+    World w = empty_hall();
+    steps(w, 24, press(kAttack));
+    CHECK(w.player().state == PlayerState::Charge);
+    steps(w, 2);
+    CHECK(w.player().state == PlayerState::Walk);
+}
+
+TEST(aim_help_turns_to_the_enemy) {
+    World w = empty_hall();
+    const int id = w.spawn(EnemyKind::Cask, w.player().x + px(24), w.player().y + px(18));
+    steps(w, kEmergeSteps + 1);
+    w.step(press(kAttack));
+    CHECK(w.player().dir.y > 0);
+    CHECK(until(w, EventType::Hit, 12));
+    CHECK(find(w, id)->health < spec(EnemyKind::Cask).health);
+}
+
+TEST(hit_stop_freezes_the_world_but_not_the_buttons) {
+    World w = empty_hall();
+    place(w, EnemyKind::Cask, 30);
+    steps(w, kEmergeSteps + 1);
+    w.step(press(kAttack));
+    CHECK(until(w, EventType::Hit, 12));
+    const std::uint64_t frozen = w.checksum();
+    w.step(press(kAttack)); // pressed while nothing moves
+    CHECK(w.checksum() == frozen);
+    CHECK(until(w, EventType::Swing, 12));
+    CHECK_EQ(w.player().swing, 1);
+}
+
+TEST(roll_passes_through_an_attack) {
+    // A turnip that leaps at Ben hurts him, unless he rolls at that moment.
+    for (const bool rolls : {false, true}) {
+        World w = empty_hall();
+        const int id = place(w, EnemyKind::Turnip, 36);
+        for (int i = 0; i < 200 && find(w, id)->state != EnemyState::Act; ++i) w.step({});
+        CHECK(find(w, id)->state == EnemyState::Act);
+        w.step(rolls ? Input{kAxisMax, 0, 0, 0, kDodge} : Input{});
+        steps(w, 25);
+        CHECK_EQ(w.player().health, rolls ? kPlayerHealth : kPlayerHealth - spec(EnemyKind::Turnip).damage);
+    }
+}
+
+TEST(roll_has_a_pause) {
+    World w = empty_hall();
+    int rolls = 0;
+    for (int i = 0; i < 2 * (kDodgeSteps + kDodgePause); ++i) {
+        w.step({i < 28 ? -kAxisMax : kAxisMax, 0, 0, 0, i % 2 == 0 ? kDodge : 0});
+        rolls += saw(w, EventType::Dodge);
+    }
+    CHECK_EQ(rolls, 2);
+}
+
+TEST(ben_is_safe_for_a_moment_after_a_hit) {
+    World w = empty_hall();
+    for (int i = 0; i < 4; ++i) place(w, EnemyKind::Turnip, 30 + i);
+    CHECK(until(w, EventType::PlayerHurt, 300));
+    const int health = w.player().health;
+    for (int i = 0; i < kHurtSafeSteps - 2; ++i) {
+        w.step({});
+        CHECK_EQ(w.player().health, health);
+    }
+}
+
+TEST(cask_stuns_itself_on_the_wall_and_takes_double_damage) {
+    World w = empty_hall();
+    const int id = place(w, EnemyKind::Cask, 60);
+    for (int i = 0; i < 300 && find(w, id)->state != EnemyState::Act; ++i) w.step({});
+    // Out of the way: the hall is 8 tiles high, the cask rolls to the left wall.
+    bool slammed = false;
+    for (int i = 0; i < 90 && !slammed; ++i) {
+        w.step({0, kAxisMax, 0, 0, i == 0 ? kDodge : 0});
+        slammed = saw(w, EventType::Slam);
+    }
+    CHECK(slammed);
+    CHECK(find(w, id)->state == EnemyState::Stunned);
+    CHECK_EQ(w.player().health, kPlayerHealth);
+    // Roll up to it and swing.
+    const int before = find(w, id)->health;
+    for (int i = 0; i < 90 && find(w, id)->health == before; ++i) {
+        const Vec to = with_length(find(w, id)->pos() - w.player().pos(), kAxisMax);
+        const bool close = length(find(w, id)->pos() - w.player().pos()) < px(34);
+        w.step({to.x, to.y, to.x, to.y, i % 2 == 1 ? 0 : close ? kAttack : kDodge});
+    }
+    CHECK_EQ(find(w, id)->health, before - 2 * kSwings[0].damage);
+}
+
+TEST(onion_seeds_can_be_batted_back) {
+    World w = empty_hall();
+    const int id = place(w, EnemyKind::Onion, 100);
+    bool reflected = false;
+    int health = kPlayerHealth;
+    for (int i = 0; i < 500 && !(reflected && saw(w, EventType::Hit)); ++i) {
+        const bool close = std::any_of(w.shots().begin(), w.shots().end(), [&w](const Shot &s) {
+            return !s.reflected && length(s.pos() - w.player().pos()) < px(40);
+        });
+        w.step(press(close && i % 2 == 0 ? kAttack : 0));
+        reflected = reflected || saw(w, EventType::Reflect);
+        health = w.player().health;
+    }
+    CHECK(reflected);
+    CHECK_EQ(health, kPlayerHealth);
+    CHECK(!find(w, id) || find(w, id)->health < spec(EnemyKind::Onion).health);
+}
+
+TEST(hitch_pulls_a_light_enemy) {
+    World w = empty_hall();
+    const int id = place(w, EnemyKind::Onion, 100);
+    steps(w, kEmergeSteps + 1);
+    w.step(press(kHitch));
+    CHECK(until(w, EventType::Hook, 30));
+    steps(w, 30);
+    CHECK(length(find(w, id)->pos() - w.player().pos()) < px(30));
+    CHECK(find(w, id)->state == EnemyState::Stagger);
+    CHECK(w.player().state == PlayerState::Walk);
+    w.step(press(kHitch));
+    CHECK(w.player().state == PlayerState::Walk); // has to wait for the rope
+}
+
+TEST(hitch_flies_to_a_heavy_enemy_and_interrupts_it) {
+    World w = empty_hall();
+    const int id = place(w, EnemyKind::Cask, 100);
+    for (int i = 0; i < 300 && find(w, id)->state != EnemyState::Windup; ++i) w.step({});
+    const int start = w.player().x;
+    w.step(press(kHitch));
+    CHECK(until(w, EventType::Stagger, 60));
+    CHECK(w.player().x > start + px(40));
+    CHECK(find(w, id)->state == EnemyState::Stagger);
+    CHECK_EQ(w.player().health, kPlayerHealth);
+}
+
+TEST(hitch_flies_to_posts_and_fences_but_not_to_walls) {
+    for (const char tile : {'P', 'f'}) {
+        World w = empty_hall(tile);
+        const int start = w.player().x;
+        w.step(press(kHitch));
+        CHECK(until(w, EventType::Hook, 30));
+        steps(w, 40);
+        CHECK(w.player().state == PlayerState::Walk);
+        CHECK_EQ(w.player().x, px(15 * kTileSize) - kBodyHalfWidth);
+        CHECK(w.player().x > start);
+    }
+    World w = empty_hall();
+    for (int i = 0; i < 90; ++i) w.step(kRight);
+    const int x = w.player().x;
+    w.step(press(kHitch));
+    steps(w, 40);
+    CHECK_EQ(w.player().x, x);
+    CHECK(w.player().state == PlayerState::Walk);
+}
+
+TEST(only_a_few_attack_at_the_same_time) {
+    World w;
+    CHECK(w.load_map(training_map()).empty());
+    w.stop_waves();
+    w.spawn_crowd(40);
+    CHECK_EQ(w.enemies().size(), 40u);
+    std::ptrdiff_t most = 0;
+    for (int i = 0; i < 600; ++i) {
+        w.step({});
+        most = std::max(most, std::count_if(w.enemies().begin(), w.enemies().end(), [](const Enemy &e) {
+            return e.state == EnemyState::Windup || e.state == EnemyState::Act;
+        }));
+    }
+    CHECK_EQ(most, kMaxAttackers);
+}
+
+TEST(nobody_ends_up_inside_a_wall) {
+    for (const std::uint64_t seed : {1u, 2u, 3u}) {
+        const BotRun run = play_bot(seed, 20, 60 * 60);
+        World w;
+        w.load_map(run.replay.map, seed);
+        bool fine = true;
+        for (const Input &in : run.replay.inputs) {
+            w.step(in);
+            const auto stuck = [&w](Vec at) { return w.map().solid(at.x / px(kTileSize), (at.y - 1) / px(kTileSize)); };
+            fine = fine && !stuck(w.player().pos());
+            for (const Enemy &e : w.enemies()) fine = fine && !stuck(e.pos());
+        }
+        CHECK(fine);
+    }
+}
+
+TEST(replay_ends_in_the_same_world) {
+    const BotRun run = play_bot(42, 20, 60 * 60);
+    CHECK(run.world.wave() >= 2);
+    Replay read;
+    const std::string problem = parse_replay(format_replay(run.replay), read);
+    CHECK(problem.empty());
+    CHECK(read.inputs == run.replay.inputs);
+    CHECK(run_replay(read).checksum() == read.expect);
+    read.seed = 43;
+    CHECK(run_replay(read).checksum() != read.expect);
+}
+
+TEST(bad_replays_are_rejected) {
+    Replay r;
+    CHECK(!parse_replay("", r).empty());
+    CHECK(!parse_replay("row #@#\n1 2 3\n", r).empty());
+    CHECK(!parse_replay("row #@#\n999999999999 0 0 0 0 0\n", r).empty());
+    CHECK(!parse_replay("row #@#\nexpect\n", r).empty());
+    CHECK(parse_replay("seed 5\nrow #@#\n3 0 0 0 0 1\nexpect 1\n", r).empty());
+    CHECK_EQ(r.inputs.size(), 3u);
+}
+
+// Not exact numbers, but the order must be right: whoever rolls gets further than whoever does
+// not, and standing around is deadly.
+TEST(the_training_room_rewards_rolling) {
+    int rolling = 0;
+    int stubborn = 0;
+    for (std::uint64_t seed = 1; seed <= 8; ++seed) {
+        rolling += play_bot(seed, 12, 60 * 60 * 5).world.wave();
+        stubborn += play_bot(seed, 1000, 60 * 60 * 5).world.wave();
+    }
+    std::printf("  bot: wave %d.%d rolling, %d.%d never rolling\n", rolling / 8, rolling % 8 * 10 / 8, stubborn / 8, stubborn % 8 * 10 / 8);
+    CHECK(rolling > stubborn);
+    CHECK(stubborn >= 8 * 2);
+
+    World idle;
+    idle.load_map(training_map());
+    CHECK(until(idle, EventType::PlayerDead, 60 * 60));
+}

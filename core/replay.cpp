@@ -1,0 +1,69 @@
+#include "replay.h"
+
+#include <sstream>
+
+namespace bf {
+
+std::string format_replay(const Replay &replay) {
+    std::ostringstream out;
+    out << "seed " << replay.seed << '\n';
+    std::istringstream map(replay.map);
+    for (std::string row; std::getline(map, row);) {
+        if (!row.empty() && row.back() == '\r') row.pop_back();
+        if (!row.empty()) out << "row " << row << '\n';
+    }
+    for (std::size_t i = 0; i < replay.inputs.size();) {
+        std::size_t end = i;
+        while (end < replay.inputs.size() && replay.inputs[end] == replay.inputs[i]) ++end;
+        const Input &in = replay.inputs[i];
+        out << end - i << ' ' << in.x << ' ' << in.y << ' ' << in.aim_x << ' ' << in.aim_y << ' ' << in.buttons << '\n';
+        i = end;
+    }
+    out << "expect " << replay.expect << '\n';
+    return out.str();
+}
+
+std::string parse_replay(std::string_view text, Replay &out) {
+    constexpr std::size_t kMaxSteps = 60 * 60 * 60; // an hour
+    Replay replay;
+    std::istringstream lines{std::string(text)};
+    int number = 0;
+    for (std::string line; std::getline(lines, line);) {
+        ++number;
+        const std::string problem = "line " + std::to_string(number) + ": ";
+        std::istringstream words(line);
+        std::string first;
+        if (!(words >> first)) continue;
+        if (first == "seed") {
+            words >> replay.seed;
+        } else if (first == "row") {
+            std::string row;
+            words >> row;
+            replay.map += row + '\n';
+        } else if (first == "expect") {
+            words >> replay.expect;
+        } else {
+            std::istringstream again(line);
+            std::size_t count = 0;
+            Input in;
+            if (!(again >> count >> in.x >> in.y >> in.aim_x >> in.aim_y >> in.buttons)) return problem + "not understood";
+            if (count > kMaxSteps - replay.inputs.size()) return problem + "too long";
+            replay.inputs.insert(replay.inputs.end(), count, in);
+            continue;
+        }
+        if (!words) return problem + "value missing";
+    }
+    TileMap map;
+    if (const std::string problem = map.load(replay.map); !problem.empty()) return "map: " + problem;
+    out = std::move(replay);
+    return {};
+}
+
+World run_replay(const Replay &replay) {
+    World world;
+    world.load_map(replay.map, replay.seed);
+    for (const Input &input : replay.inputs) world.step(input);
+    return world;
+}
+
+} // namespace bf

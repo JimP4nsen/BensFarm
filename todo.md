@@ -1,10 +1,11 @@
 # Bens Farm: Roadmap and Handover
 
-Last updated: 2026-12-17 (M0 done: project set up, walking on the farm on Windows and the Retroid)
+Last updated: 2026-12-17 (M1 built: fight in the training room; waiting for the owner's playtest)
 
 ## How to use this file
 Read this first in a new session. Tick items off as they are finished and record new decisions here. Build
-instructions and controls are in `README.md`, the story is in `design/story.md`. Sister projects with the same stack:
+instructions and controls are in `README.md`, the story is in `design/story.md`, the newer and more detailed version
+of it with concept art in `design/concept/README.md`, wanted graphics in `design/art-wanted.md`. Sister projects with the same stack:
 `D:\Projekte\Black-Gold-Tycoon` (BGT) and `D:\Projekte\PirateIsland` (real-time, closest to this one).
 
 ## Project
@@ -70,7 +71,8 @@ each boss. After the first win: harder tiers with better loot.
 ## Technical decisions
 - **All rules in C++ (`core/`), integers only, fixed 60 steps per second.** Same input and seed give the same
   result on both platforms, so fights can be tested and replayed. GDScript only shows things and passes input on.
-- Screen 480 x 270, tiles 16 x 16, whole-number scaling (x4 on the Retroid).
+- The rules count in pixels of a 480 x 270 screen with tiles of 16 x 16; the art has twice that resolution and the
+  screen is 960 x 540 (x2 on the Retroid).
 - Maps are text files, so that core and tests read the same source. To be reviewed in M1: draw them in the Godot
   editor instead (as in PirateIsland) once they get bigger.
 - Items, crops, enemies and skills are tables in the core, not code. Texts go through keys from M3 on, in case we
@@ -88,12 +90,22 @@ owner plays and decides; nothing is built on top before that.
 - [x] Farm map, placeholder art generator, controls bound by label, debug line
 - [x] Runs on Windows and on the Retroid (60 fps in two spot checks; pad recognised, label A = attack)
 
-### M1: The fight feels good (next)
-- [ ] Player: combo, heavy attack, dodge roll, hit points, being hit
-- [ ] Three enemies (swarmer, charger, shooter) and a training room; entities, hit boxes and seeded `Rng` in the core
-- [ ] Feel: hit stop, knock-back, flashes, damage numbers, screen shake, vibration, first sounds
-- [ ] Aim with the right stick and the mouse; aim help
-- [ ] Replays of inputs as tests (as in PirateIsland); measure frame times with 40 enemies on the Retroid
+### M1: The fight feels good (built 2026-12-17, gate open)
+- [x] Ben: three swings, held heavy attack, roll (safe for its first 14 of 20 steps, interrupts everything), health
+- [x] Three enemies: turnip (swarms, leaps), cask (rolls, stuns itself on walls, then takes double damage, hurts other
+      enemies on its way), onion (spits seeds that can be batted back). At most 3 attack at the same time
+- [x] **Hitch**, the rope from the concept: pulls light enemies in, flies to casks (and interrupts them), posts, fences
+- [x] Training room with endless waves, reached through the well or the pause menu; some health back after each wave
+- [x] Feel: hit stop, knock-back, flashes, numbers, sparks, shake, vibration, generated sounds
+- [x] Aim with the right stick or the mouse, aim help in a 45 degree cone
+- [x] Pause menu with switches for sound, vibration, shake and the A button
+- [x] 32 core tests; a bot plays the waves (8 seeds: reaches wave 12.5 on average when it rolls, 6.5 when it does not)
+- [x] Replays: every fight is recorded, "save replay" in the menu; a replay must end in the same world. No replay files
+      in the tests yet, because every change of the numbers would break them: add some after the gate
+- [x] Retroid with 43 enemies: 60 fps, about one slower frame (24-28 ms) every four seconds
+- [ ] Owner checks by hand: gamepad in the fight, menu with the pad, vibration, sound (cannot be tested with adb)
+- [x] Art integration: `ben_fight.png` in `player_view.gd` (a table there says where the hands are in each frame, for the
+      scythe and the rope; change it together with the sheet), enemies, cellar, posts, decorations in `training.txt`
 - [ ] **Gate:** ten minutes in the training room are fun without any loot
 
 ### M2: One small round of the whole game
@@ -124,13 +136,15 @@ owner plays and decides; nothing is built on top before that.
 
 ## Open questions for the owner
 1. Is the hero *Ben*, and may the player change name and looks? (assumed: Ben, fixed)
-2. Why did he flee? (candidates in `design/story.md`; needed by M7)
+2. Why did he flee? `design/concept/README.md` answers it (the three tugs at the floodgates). Is that decided?
 3. Does time stop in the dungeon? (assumed: yes)
 4. Language: English only, or German too? (assumed: English first, prepared for both)
 5. Is the final title "Bens Farm"?
 
 ## Known quirks (see also the lists in BGT and PirateIsland)
 - Owner rule: after every test on the device, switch the screen off: `adb shell input keyevent KEYCODE_SLEEP`.
+- `adb` can press keys in the game: `input keyevent 133` is F3 (timing, also in `adb logcat -s godot`), 135 F5, 139 F9.
+- Full-screen Controls made in code need `set_anchors_and_offsets_preset`: `set_anchors_preset` keeps the size 0.
 - Do not pipe the output of `build.ps1 deploy`: the adb server it may start keeps the pipe open, and the command
   seems to hang although it is finished.
 - `.tools` also holds the editor settings shared by all three projects.

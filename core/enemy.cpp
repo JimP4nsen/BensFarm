@@ -1,0 +1,264 @@
+// The enemies, their shots and the waves.
+
+#include <algorithm>
+
+#include "world.h"
+
+namespace bf {
+
+int World::spawn(EnemyKind kind, int x, int y) {
+    Enemy e;
+    e.id = next_id_++;
+    e.kind = kind;
+    e.x = x;
+    e.y = y;
+    e.health = spec(kind).health;
+    e.pause = spec(kind).pause / 2 + static_cast<int>(rng_.uniform(0, 30));
+    enemies_.push_back(e);
+    return e.id;
+}
+
+void World::spawn_crowd(int count) {
+    for (int i = 0; i < count && !gates_.empty(); ++i) {
+        const Vec gate = gates_[static_cast<std::size_t>(i) % gates_.size()];
+        spawn(static_cast<EnemyKind>(i % kEnemyKindCount), gate.x, gate.y);
+    }
+}
+
+Enemy *World::find_enemy(int id) {
+    const auto it = std::find_if(enemies_.begin(), enemies_.end(), [id](const Enemy &e) { return e.id == id; });
+    return it == enemies_.end() ? nullptr : &*it;
+}
+
+void World::set_enemy_state(Enemy &enemy, EnemyState state) {
+    enemy.state = state;
+    enemy.timer = 0;
+}
+
+// The dead stay in the list until here, so loops over the enemies stay valid.
+void World::remove_dead() {
+    std::erase_if(enemies_, [](const Enemy &e) { return e.health <= 0; });
+}
+
+void World::hit_enemy(Enemy &e, int damage, int poise, Vec knock) {
+    const EnemySpec &s = spec(e.kind);
+    if (e.state == EnemyState::Stunned) damage *= 2;
+    e.health -= damage;
+    e.knock = s.heavy ? Vec{knock.x / 4, knock.y / 4} : knock;
+    event(EventType::Hit, e.pos(), damage);
+    if (e.health <= 0) {
+        event(EventType::Kill, e.pos(), static_cast<int>(e.kind));
+        freeze(4);
+        return;
+    }
+    e.poise_lost += poise;
+    if (e.poise_lost < s.poise) return;
+    e.poise_lost = 0;
+    e.pause = std::max(e.pause, s.pause / 2);
+    if (e.state != EnemyState::Stunned) {
+        set_enemy_state(e, EnemyState::Stagger);
+        event(EventType::Stagger, e.pos());
+    }
+}
+
+void World::step_enemies() {
+    remove_dead();
+    for (Enemy &e : enemies_) {
+        if (e.health > 0) step_enemy(e);
+    }
+    remove_dead();
+    separate();
+}
+
+void World::step_enemy(Enemy &e) {
+    const EnemySpec &s = spec(e.kind);
+    ++e.timer;
+    e.pause = std::max(0, e.pause - 1);
+    e.shoved = std::max(0, e.shoved - 1);
+    if (e.timer % 8 == 0) e.poise_lost = std::max(0, e.poise_lost - 1);
+    if (!e.knock.zero()) {
+        move_enemy(e, e.knock);
+        e.knock = {e.knock.x * 13 / 16, e.knock.y * 13 / 16};
+    }
+    const Vec to_player = player_.pos() - e.pos();
+    const int distance = length(to_player);
+
+    switch (e.state) {
+    case EnemyState::Emerge:
+        if (e.timer >= kEmergeSteps) set_enemy_state(e, EnemyState::Chase);
+        break;
+    case EnemyState::Chase:
+        if (player_.state != PlayerState::Dead) chase(e, to_player, distance);
+        break;
+    case EnemyState::Windup:
+        if (e.timer <= s.windup - kAimLockSteps && !to_player.zero()) e.dir = with_length(to_player, kUnit);
+        if (e.timer >= s.windup) {
+            set_enemy_state(e, EnemyState::Act);
+            if (e.kind == EnemyKind::Onion) shoot(e);
+        }
+        break;
+    case EnemyState::Act:
+        act(e, to_player, distance);
+        break;
+    case EnemyState::Recover:
+        if (e.timer >= s.recover) set_enemy_state(e, EnemyState::Chase);
+        break;
+    case EnemyState::Stagger:
+        if (e.timer >= kStaggerSteps) set_enemy_state(e, EnemyState::Chase);
+        break;
+    case EnemyState::Stunned:
+        if (e.timer >= kStunSteps) set_enemy_state(e, EnemyState::Chase);
+        break;
+    case EnemyState::Hooked: // moved by the rope
+        break;
+    }
+}
+
+void World::chase(Enemy &e, Vec to_player, int distance) {
+    const EnemySpec &s = spec(e.kind);
+    if (!to_player.zero()) e.dir = with_length(to_player, kUnit);
+    if (distance <= px(s.attack_range) && e.pause == 0) {
+        const auto attackers = std::count_if(enemies_.begin(), enemies_.end(), [](const Enemy &o) {
+            return o.state == EnemyState::Windup || o.state == EnemyState::Act;
+        });
+        if (attackers < kMaxAttackers) {
+            set_enemy_state(e, EnemyState::Windup);
+            return;
+        }
+    }
+    // Where to wait: turnips crowd in, casks keep charging distance, onions stay far away.
+    int near_by = 30;
+    int far_off = 38;
+    if (e.kind == EnemyKind::Onion) {
+        near_by = kOnionNear;
+        far_off = kOnionFar;
+    } else if (e.kind == EnemyKind::Cask) {
+        near_by = 60;
+        far_off = 110;
+    }
+    const Vec forward = with_length(to_player, s.speed);
+    // Half of them circle to the left, the others to the right.
+    const Vec around = e.id % 2 == 0 ? Vec{-forward.y / 2, forward.x / 2} : Vec{forward.y / 2, -forward.x / 2};
+    const Vec by = distance > px(far_off) ? forward : distance < px(near_by) ? -forward : around;
+    if (!move_enemy(e, by)) move_enemy(e, around); // past a post, or out of a corner
+}
+
+void World::act(Enemy &e, Vec to_player, int distance) {
+    const EnemySpec &s = spec(e.kind);
+    const bool free = move_enemy(e, with_length(e.dir, s.act_speed));
+    if (e.kind != EnemyKind::Onion && distance <= px(s.radius + kPlayerRadius)) {
+        hurt_player(s.damage, to_player.zero() ? e.dir : to_player);
+    }
+    if (e.kind == EnemyKind::Cask) {
+        for (Enemy &other : enemies_) {
+            if (other.id == e.id || other.shoved > 0 || other.health <= 0 || other.state == EnemyState::Emerge) continue;
+            const Vec to = other.pos() - e.pos();
+            if (length(to) > px(s.radius + spec(other.kind).radius)) continue;
+            other.shoved = 30;
+            hit_enemy(other, kCaskShoveDamage, 20, with_length(to.zero() ? e.dir : to, speed(280)));
+        }
+        if (!free) {
+            event(EventType::Slam, e.pos());
+            e.knock = with_length(-e.dir, speed(90));
+            e.pause = s.pause;
+            set_enemy_state(e, EnemyState::Stunned);
+            return;
+        }
+    }
+    if (e.timer >= s.act) {
+        e.pause = s.pause + static_cast<int>(rng_.uniform(0, 40));
+        set_enemy_state(e, EnemyState::Recover);
+    }
+}
+
+// Enemies push each other apart, so a crowd does not become one spot.
+void World::separate() {
+    const auto pushable = [](const Enemy &e) { return e.state != EnemyState::Act && e.state != EnemyState::Hooked; };
+    for (std::size_t i = 0; i < enemies_.size(); ++i) {
+        for (std::size_t j = i + 1; j < enemies_.size(); ++j) {
+            Enemy &a = enemies_[i];
+            Enemy &b = enemies_[j];
+            const Vec between = b.pos() - a.pos();
+            const int room = px(spec(a.kind).radius + spec(b.kind).radius);
+            if (between.x >= room || between.x <= -room || between.y >= room || between.y <= -room) continue;
+            if (length(between) >= room) continue;
+            const Vec push = with_length(between.zero() ? Vec{a.id % 2 == 0 ? 1 : -1, 1} : between, kSub / 2);
+            if (pushable(a)) move_enemy(a, -push);
+            if (pushable(b)) move_enemy(b, push);
+        }
+    }
+}
+
+// --- Shots ---------------------------------------------------------------------
+
+void World::shoot(const Enemy &e) {
+    constexpr int kCos = 247; // 15 degrees between the three
+    constexpr int kSin = 66;
+    const Vec d = with_length(e.dir, kShotSpeed);
+    for (const int side : {-1, 0, 1}) {
+        const Vec v = side == 0 ? d
+                                : Vec{(d.x * kCos - side * d.y * kSin) / kUnit, (d.y * kCos + side * d.x * kSin) / kUnit};
+        shots_.push_back({next_id_++, e.x, e.y, v});
+    }
+    event(EventType::Shoot, e.pos());
+}
+
+void World::step_shots() {
+    std::erase_if(shots_, [this](Shot &s) {
+        s.x += s.velocity.x;
+        s.y += s.velocity.y;
+        if (++s.steps > kShotSteps || map_.solid(s.x / px(kTileSize), s.y / px(kTileSize))) return true;
+        if (!s.reflected) {
+            if (length(player_.pos() - s.pos()) > px(kShotRadius + kPlayerRadius)) return false;
+            const int before = player_.health;
+            hurt_player(spec(EnemyKind::Onion).damage, s.velocity);
+            return player_.health < before; // flies on past a rolling Ben
+        }
+        for (Enemy &e : enemies_) {
+            if (e.health <= 0 || e.state == EnemyState::Emerge) continue;
+            if (length(e.pos() - s.pos()) > px(kShotRadius + spec(e.kind).radius)) continue;
+            hit_enemy(e, kReflectedDamage, 20, with_length(s.velocity, speed(160)));
+            return true;
+        }
+        return false;
+    });
+    remove_dead();
+}
+
+// --- Waves ---------------------------------------------------------------------
+
+void World::step_waves() {
+    if (player_.state == PlayerState::Dead) return;
+    ++wave_timer_;
+    if (!to_spawn_.empty()) {
+        if (wave_timer_ < kSpawnPause || static_cast<int>(enemies_.size()) >= kMaxAlive) return;
+        wave_timer_ = 0;
+        // A random gate, but not one right next to Ben.
+        const auto last = static_cast<std::int64_t>(gates_.size()) - 1;
+        std::size_t gate = static_cast<std::size_t>(rng_.uniform(0, last));
+        for (std::size_t tries = 0; tries < gates_.size(); ++tries) {
+            if (length(gates_[gate] - player_.pos()) >= px(56)) break;
+            gate = (gate + 1) % gates_.size();
+        }
+        spawn(to_spawn_.back(), gates_[gate].x, gates_[gate].y);
+        to_spawn_.pop_back();
+    } else if (enemies_.empty()) {
+        if (!wave_cleared_) {
+            wave_cleared_ = true;
+            wave_timer_ = 0;
+            player_.health = std::min(kPlayerHealth, player_.health + kWaveHeal);
+            event(EventType::WaveClear, player_.pos(), wave_);
+        }
+        if (wave_timer_ < kWavePause) return;
+        ++wave_;
+        wave_cleared_ = false;
+        wave_timer_ = 0;
+        const Wave wave = wave_spec(wave_);
+        to_spawn_.insert(to_spawn_.end(), static_cast<std::size_t>(wave.casks), EnemyKind::Cask);
+        to_spawn_.insert(to_spawn_.end(), static_cast<std::size_t>(wave.onions), EnemyKind::Onion);
+        to_spawn_.insert(to_spawn_.end(), static_cast<std::size_t>(wave.turnips), EnemyKind::Turnip);
+        event(EventType::WaveStart, player_.pos(), wave_);
+    }
+}
+
+} // namespace bf

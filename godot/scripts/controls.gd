@@ -7,7 +7,7 @@ extends Node
 ##
 ##   Left stick     move           A  use tool / attack, confirm   X  talk / pick up / open
 ##   Right stick    aim            B  dodge roll, back             Y  inventory
-##   R1 R2 L1 L2    skills 1-4     D-pad left/right  tool or weapon, up  potion, down  torch
+##   R1 R2 L1 L2    skills 1-4 (R1: rope)    D-pad left/right  tool or weapon, up  potion, down  torch
 ##   Start          pause          Select  map / journal
 ## The keyboard is laid out for WASD and the right hand on the mouse or J K L.
 
@@ -17,6 +17,10 @@ var nintendo_labels := OS.get_name() == "Android"
 
 ## The last raw gamepad button, for checking the mapping by hand (shown in the debug overlay).
 var last_pad_event := "-"
+## What the player used last: decides which button names are shown, and whether the mouse aims.
+var uses_pad := OS.get_name() == "Android"
+var mouse_aims := false
+var last_pad_frame := -100  ## when a pad button was last pressed or released
 
 const MOVE_DEADZONE := 0.2
 const TRIGGER_DEADZONE := 0.3
@@ -42,6 +46,15 @@ func set_nintendo_labels(on: bool) -> void:
 	apply()
 
 
+## What to press for an action, for texts.
+func label(action: String) -> String:
+	const NAMES := {
+		"attack": ["A", "J or left click"], "dodge": ["B", "Space"], "interact": ["X", "E"],
+		"skill_1": ["R1", "1 or right click"], "pause": ["Start", "Esc"],
+	}
+	return NAMES[action][0 if uses_pad else 1]
+
+
 ## The Godot button index of the button printed with `label` ("A", "B", "X" or "Y").
 func face(label: String) -> JoyButton:
 	return (NINTENDO if nintendo_labels else XBOX)[label]
@@ -57,10 +70,12 @@ func apply() -> void:
 	_bind("aim_up", [], [], [[JOY_AXIS_RIGHT_Y, -1.0]], MOVE_DEADZONE)
 	_bind("aim_down", [], [], [[JOY_AXIS_RIGHT_Y, 1.0]], MOVE_DEADZONE)
 	_bind("attack", [KEY_J], [face("A")])
+	_add_mouse("attack", MOUSE_BUTTON_LEFT)
 	_bind("dodge", [KEY_SPACE], [face("B")])
 	_bind("interact", [KEY_E], [face("X")])
 	_bind("inventory", [KEY_TAB], [face("Y")])
 	_bind("skill_1", [KEY_1], [JOY_BUTTON_RIGHT_SHOULDER])
+	_add_mouse("skill_1", MOUSE_BUTTON_RIGHT)
 	_bind("skill_2", [KEY_2], [], [[JOY_AXIS_TRIGGER_RIGHT, 1.0]], TRIGGER_DEADZONE)
 	_bind("skill_3", [KEY_3], [JOY_BUTTON_LEFT_SHOULDER])
 	_bind("skill_4", [KEY_4], [], [[JOY_AXIS_TRIGGER_LEFT, 1.0]], TRIGGER_DEADZONE)
@@ -110,6 +125,20 @@ func _send(action: String, pressed: bool) -> void:
 func _input(event: InputEvent) -> void:
 	if event is InputEventJoypadMotion:
 		_steer_menus(event)
+		if absf(event.axis_value) > STICK_PRESS:
+			uses_pad = true
+			mouse_aims = false
+	elif event is InputEventJoypadButton:
+		uses_pad = true
+		mouse_aims = false
+		last_pad_frame = Engine.get_process_frames()
+	elif event is InputEventMouseButton or (event is InputEventMouseMotion and event.relative.length() > 3.0):
+		uses_pad = false
+		mouse_aims = true
+	elif event is InputEventKey:
+		uses_pad = false
+		if event.is_action("attack") or event.is_action("skill_1"):
+			mouse_aims = false  # plays with the keys alone
 	if event is InputEventJoypadButton and event.pressed:
 		var actions := PackedStringArray()
 		for action in InputMap.get_actions():
@@ -137,6 +166,12 @@ func _bind(action: String, keys: Array, buttons: Array, axes: Array = [], deadzo
 		motion.axis = pair[0]
 		motion.axis_value = pair[1]
 		InputMap.action_add_event(action, motion)
+
+
+func _add_mouse(action: String, button: MouseButton) -> void:
+	var click := InputEventMouseButton.new()
+	click.button_index = button
+	InputMap.action_add_event(action, click)
 
 
 ## Replaces only the gamepad buttons of a built-in action.

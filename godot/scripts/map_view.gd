@@ -11,6 +11,9 @@ const MEADOW := preload("res://art/meadow.png")
 const PONDLIFE := preload("res://art/pondlife.png")
 const DUCK := preload("res://art/duck.png")
 const REEDS := preload("res://art/reeds.png")
+const CELLAR := preload("res://art/cellar.png")
+const CELLAR_WALLS := "Hbhw"  # with a brazier, shelf or roots in front of it
+const CELLAR_COLUMNS := {":": 0, "P": 0, "o": 0, "e": 3}  # the wall: 1 from above, 2 its front
 const DETAIL_SCALE := 0.5
 const TERRAIN_FRAME := 32
 const PROPS := {
@@ -19,6 +22,11 @@ const PROPS := {
 	"C": preload("res://art/cottage.png"),
 	"B": preload("res://art/barn.png"),
 	"W": preload("res://art/well.png"),
+	"P": preload("res://art/post.png"),
+	"b": preload("res://art/brazier.png"),
+	"h": preload("res://art/shelf.png"),
+	"w": preload("res://art/roots.png"),
+	"o": preload("res://art/mushrooms.png"),
 }
 const COLUMNS := {
 	".": 0, "X": 0, "C": 0, "B": 0, "T": 0, "r": 0, "f": 0,
@@ -76,6 +84,11 @@ func _draw() -> void:
 		for x in size.x:
 			var cell := Vector2i(x, y)
 			var tile := _tile(cell)
+			if tile in CELLAR_WALLS or CELLAR_COLUMNS.has(tile):
+				var front := tile in CELLAR_WALLS and y + 1 < size.y and _tile(cell + Vector2i.DOWN) not in CELLAR_WALLS
+				var column: int = CELLAR_COLUMNS.get(tile, 2 if front else 1)
+				_draw_region(CELLAR, Rect2(x * TILE, y * TILE, TILE, TILE), column, _variation(cell), TERRAIN_FRAME)
+				continue
 			var terrain: int = COLUMNS[tile]
 			var area := Rect2(x * TILE, y * TILE, TILE, TILE)
 			var variation := _variation(cell)
@@ -148,7 +161,11 @@ func _draw_region(texture: Texture2D, area: Rect2, column: int, row: int, size :
 
 
 func _tile(cell: Vector2i) -> String:
-	return _sim.get_tile(cell.x, cell.y)
+	var tile := _sim.get_tile(cell.x, cell.y)
+	# The start has no ground of its own: in a cellar it looks like the tile beside it.
+	if tile == "@" and _sim.get_tile(cell.x - 1, cell.y) == ":":
+		return ":"
+	return tile
 
 
 func _variation(cell: Vector2i) -> int:

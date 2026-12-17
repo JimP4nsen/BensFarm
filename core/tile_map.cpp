@@ -5,8 +5,8 @@
 namespace bf {
 
 namespace {
-constexpr std::string_view kSolid = "~Trf#RDXCBWu";
-constexpr std::string_view kWalkable = ".,s@clpmL";
+constexpr std::string_view kSolid = "~Trf#RDXCBWuHPbhw";
+constexpr std::string_view kWalkable = ".,s@clpmL:eo";
 } // namespace
 
 std::string TileMap::load(std::string_view text) {
@@ -52,6 +52,10 @@ char TileMap::at(int x, int y) const {
 
 bool TileMap::solid(int x, int y) const {
     return kSolid.find(at(x, y)) != std::string_view::npos;
+}
+
+bool TileMap::hookable(int x, int y) const {
+    return at(x, y) == 'P' || at(x, y) == 'f';
 }
 
 } // namespace bf

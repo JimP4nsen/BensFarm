@@ -10,6 +10,10 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 
 # Game core: rules and simulation. No Godot dependency.
 add_library(bf_core STATIC
+    core/enemy.cpp
+    core/player.cpp
+    core/replay.cpp
+    core/rng.cpp
     core/tile_map.cpp
     core/world.cpp
 )
@@ -42,6 +46,7 @@ if(NOT CMAKE_CROSSCOMPILING)
     enable_testing()
     add_executable(core_tests
         tests/test_main.cpp
+        tests/test_combat.cpp
         tests/test_world.cpp
     )
     target_link_libraries(core_tests PRIVATE bf_core)

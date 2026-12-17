@@ -1,0 +1,310 @@
+// Ben: walking, the scythe, the roll and the rope.
+
+#include <algorithm>
+#include <cstdlib>
+
+#include "world.h"
+
+namespace bf {
+
+namespace {
+
+constexpr int kAimDeadzone = kAxisMax / 4;
+
+Facing facing_of(Vec dir, Facing before) {
+    if (std::abs(dir.x) > std::abs(dir.y)) return dir.x > 0 ? Facing::Right : Facing::Left;
+    if (std::abs(dir.y) > std::abs(dir.x)) return dir.y > 0 ? Facing::Down : Facing::Up;
+    return before; // an exact diagonal keeps the facing
+}
+
+// The stick, never longer than kAxisMax: diagonals are not faster.
+Vec limited(int x, int y) {
+    const Vec v{std::clamp(x, -kAxisMax, kAxisMax), std::clamp(y, -kAxisMax, kAxisMax)};
+    return length(v) > kAxisMax ? with_length(v, kAxisMax) : v;
+}
+
+const Swing &swing_spec(int index) { return kSwings[static_cast<std::size_t>(index)]; }
+
+} // namespace
+
+void World::set_player_state(PlayerState state) {
+    player_.state = state;
+    player_.timer = 0;
+}
+
+void World::step_player(const Input &input) {
+    Player &p = player_;
+    const Vec move = limited(input.x, input.y);
+    p.safe = std::max(0, p.safe - 1);
+    p.dodge_pause = std::max(0, p.dodge_pause - 1);
+    p.hitch_pause = std::max(0, p.hitch_pause - 1);
+    p.combo_window = std::max(0, p.combo_window - 1);
+    p.moving = false;
+    if (!p.knock.zero()) {
+        move_player(p.knock);
+        p.knock = {p.knock.x * 13 / 16, p.knock.y * 13 / 16};
+    }
+    ++p.timer;
+
+    switch (p.state) {
+    case PlayerState::Walk:
+        if (try_dodge(move) || try_hitch(input, move) || try_swing(input, move)) break;
+        walk(move, kWalkSpeed);
+        break;
+    case PlayerState::Swing:
+        step_swing(input, move);
+        break;
+    case PlayerState::Charge:
+        if (try_dodge(move) || try_hitch(input, move)) break;
+        if (p.timer == kChargeSteps) event(EventType::ChargeReady, p.pos());
+        if (!(input.buttons & kAttack)) {
+            if (p.timer >= kChargeSteps) {
+                start_swing(kHeavy, input, move);
+            } else {
+                set_player_state(PlayerState::Walk);
+            }
+            break;
+        }
+        walk(move, kWalkSpeed * 2 / 5);
+        break;
+    case PlayerState::Dodge: {
+        // Fast at first, then running out.
+        const int left = kDodgeSteps - p.timer;
+        move_player(with_length(p.dir, kDodgeSpeed * std::min(left + 4, 12) / 12));
+        if (p.timer >= kDodgeSteps) {
+            p.dodge_pause = kDodgePause;
+            set_player_state(PlayerState::Walk);
+        }
+        break;
+    }
+    case PlayerState::Hurt:
+        if (p.timer >= kHurtSteps) set_player_state(PlayerState::Walk);
+        break;
+    case PlayerState::Hitch:
+        step_hook();
+        break;
+    case PlayerState::Fly:
+        step_fly();
+        break;
+    case PlayerState::Dead:
+        break;
+    }
+}
+
+void World::walk(Vec move, int speed) {
+    if (move.zero()) return;
+    player_.moving = true;
+    player_.facing = facing_of(move, player_.facing);
+    player_.dir = with_length(move, kUnit);
+    move_player({move.x * speed / kAxisMax, move.y * speed / kAxisMax});
+}
+
+// --- Aiming --------------------------------------------------------------------
+
+Vec World::aim(const Input &input, Vec move) const {
+    const Vec stick{input.aim_x, input.aim_y};
+    if (length(stick) >= kAimDeadzone) return with_length(stick, kUnit);
+    if (!move.zero()) return with_length(move, kUnit);
+    return player_.dir;
+}
+
+Vec World::aim_help(Vec dir, int range, int cos_limit) const {
+    int closest = px(range);
+    Vec best = dir;
+    for (const Enemy &e : enemies_) {
+        if (e.health <= 0 || e.state == EnemyState::Emerge) continue;
+        const Vec to = e.pos() - player_.pos();
+        const int distance = length(to) - px(spec(e.kind).radius);
+        if (distance <= closest && !to.zero() && cosine(dir, to) >= cos_limit) {
+            closest = distance;
+            best = with_length(to, kUnit);
+        }
+    }
+    return best;
+}
+
+// --- Roll ----------------------------------------------------------------------
+
+bool World::try_dodge(Vec move) {
+    if (dodge_buffer_ == 0 || player_.dodge_pause > 0) return false;
+    dodge_buffer_ = 0;
+    attack_buffer_ = 0;
+    if (!move.zero()) player_.dir = with_length(move, kUnit);
+    player_.facing = facing_of(player_.dir, player_.facing);
+    set_player_state(PlayerState::Dodge);
+    event(EventType::Dodge, player_.pos());
+    return true;
+}
+
+// --- Scythe --------------------------------------------------------------------
+
+bool World::try_swing(const Input &input, Vec move) {
+    if (attack_buffer_ == 0) return false;
+    const bool goes_on = player_.combo_window > 0 && player_.swing < kHeavy - 1;
+    start_swing(goes_on ? player_.swing + 1 : 0, input, move);
+    return true;
+}
+
+void World::start_swing(int index, const Input &input, Vec move) {
+    attack_buffer_ = 0;
+    ++swings_;
+    player_.swing = index;
+    player_.dir = aim_help(aim(input, move), swing_spec(index).reach + kAimHelpExtra, kAimHelpCos);
+    player_.facing = facing_of(player_.dir, player_.facing);
+    set_player_state(PlayerState::Swing);
+    event(EventType::Swing, player_.pos(), index);
+}
+
+void World::step_swing(const Input &input, Vec move) {
+    Player &p = player_;
+    if (try_dodge(move)) return; // at any time: the roll always saves
+    const Swing &swing = swing_spec(p.swing);
+    const int active_end = swing.windup + swing.active;
+    if (p.timer <= active_end) move_player(with_length(p.dir, swing.lunge));
+    if (p.timer > swing.windup && p.timer <= active_end) apply_swing(swing);
+    if (p.timer >= swing.chain) {
+        if (try_hitch(input, move)) return;
+        if (attack_buffer_ > 0 && p.swing < kHeavy - 1) {
+            start_swing(p.swing + 1, input, move);
+            return;
+        }
+    }
+    if (p.timer >= active_end + swing.recover) {
+        if (p.swing != kHeavy && (input.buttons & kAttack) && attack_buffer_ == 0) {
+            set_player_state(PlayerState::Charge);
+        } else {
+            p.combo_window = p.swing < kHeavy - 1 ? kComboWindow : 0;
+            set_player_state(PlayerState::Walk);
+        }
+    }
+}
+
+void World::apply_swing(const Swing &swing) {
+    const auto hits = [&](Vec at, int radius) {
+        const Vec to = at - player_.pos();
+        const int distance = length(to) - px(radius);
+        // What touches Ben is hit everywhere in front of him, however narrow the arc.
+        const int limit = distance <= px(4) ? std::min(swing.cos_arc, 0) : swing.cos_arc;
+        return distance <= px(swing.reach) && cosine(player_.dir, to) >= limit;
+    };
+    for (Enemy &e : enemies_) {
+        if (e.last_swing == swings_ || e.state == EnemyState::Emerge || !hits(e.pos(), spec(e.kind).radius)) continue;
+        e.last_swing = swings_;
+        const Vec away = e.pos() - player_.pos();
+        hit_enemy(e, swing.damage, swing.poise, with_length(away.zero() ? player_.dir : away, swing.knock));
+        freeze(swing.stop);
+    }
+    for (Shot &s : shots_) {
+        if (s.reflected || !hits(s.pos(), kShotRadius)) continue;
+        s.reflected = true;
+        s.steps = 0;
+        s.velocity = with_length(aim_help(player_.dir, 200, kAimHelpCos), kReflectedSpeed);
+        event(EventType::Reflect, s.pos());
+        freeze(2);
+    }
+}
+
+// --- Rope ----------------------------------------------------------------------
+
+bool World::try_hitch(const Input &input, Vec move) {
+    if (hitch_buffer_ == 0 || player_.hitch_pause > 0) return false;
+    hitch_buffer_ = 0;
+    player_.dir = aim_help(aim(input, move), kHitchRange, kHitchCos);
+    player_.facing = facing_of(player_.dir, player_.facing);
+    player_.hook = player_.pos();
+    player_.hooked = 0;
+    set_player_state(PlayerState::Hitch);
+    event(EventType::Throw, player_.pos());
+    return true;
+}
+
+void World::end_hitch() {
+    if (Enemy *e = find_enemy(player_.hooked); e && e->state == EnemyState::Hooked) {
+        set_enemy_state(*e, EnemyState::Stagger);
+        e->timer = kStaggerSteps - kHitchStagger; // longer than usual: time for a swing
+    }
+    player_.hooked = 0;
+    player_.hitch_pause = kHitchPause;
+    set_player_state(PlayerState::Walk);
+}
+
+void World::step_hook() {
+    Player &p = player_;
+    if (p.hooked != 0) { // pulling a light enemy
+        Enemy *e = find_enemy(p.hooked);
+        if (!e || e->state != EnemyState::Hooked) {
+            end_hitch();
+            return;
+        }
+        const Vec to = p.pos() - e->pos();
+        const bool free = move_enemy(*e, with_length(to, std::min(kHitchPull, length(to))));
+        p.hook = e->pos();
+        if (!free || length(p.pos() - e->pos()) <= px(kHitchArrive)) end_hitch();
+        return;
+    }
+
+    p.hook = p.hook + with_length(p.dir, kHitchSpeed);
+    for (Enemy &e : enemies_) {
+        if (e.state == EnemyState::Emerge || length(e.pos() - p.hook) > px(spec(e.kind).radius + 5)) continue;
+        p.hooked = e.id;
+        p.hook = e.pos();
+        event(EventType::Hook, p.hook);
+        freeze(3);
+        if (spec(e.kind).heavy) {
+            set_player_state(PlayerState::Fly);
+        } else {
+            set_enemy_state(e, EnemyState::Hooked);
+        }
+        return;
+    }
+    const int column = p.hook.x / px(kTileSize);
+    const int row = p.hook.y / px(kTileSize);
+    if (map_.hookable(column, row)) {
+        event(EventType::Hook, p.hook);
+        set_player_state(PlayerState::Fly);
+    } else if (map_.solid(column, row) || length(p.hook - p.pos()) >= px(kHitchRange)) {
+        end_hitch();
+    }
+}
+
+void World::step_fly() {
+    Player &p = player_;
+    Enemy *e = find_enemy(p.hooked);
+    if (p.hooked != 0 && !e) {
+        end_hitch();
+        return;
+    }
+    if (e) p.hook = e->pos();
+    const Vec to = p.hook - p.pos();
+    const bool free = move_player(with_length(to, std::min(kHitchPull, length(to))));
+    const bool arrived = length(p.hook - p.pos()) <= px(e ? kHitchArrive : 4);
+    if (arrived && e) hit_enemy(*e, kHitchDamage, kHitchPoise, {});
+    if (arrived || !free) {
+        p.safe = std::max(p.safe, 10);
+        end_hitch();
+    }
+}
+
+// --- Being hit -----------------------------------------------------------------
+
+void World::hurt_player(int damage, Vec push) {
+    Player &p = player_;
+    const bool rolls = p.state == PlayerState::Dodge && p.timer <= kDodgeSafeSteps;
+    if (p.safe > 0 || rolls || p.state == PlayerState::Fly || p.state == PlayerState::Dead) return;
+    if (p.state == PlayerState::Hitch) end_hitch();
+    p.health = std::max(0, p.health - damage);
+    p.knock = with_length(push, speed(260));
+    p.safe = kHurtSafeSteps;
+    p.combo_window = 0;
+    attack_buffer_ = 0;
+    event(EventType::PlayerHurt, p.pos(), damage);
+    freeze(6);
+    if (p.health == 0) {
+        set_player_state(PlayerState::Dead);
+        event(EventType::PlayerDead, p.pos());
+    } else {
+        set_player_state(PlayerState::Hurt);
+    }
+}
+
+} // namespace bf
