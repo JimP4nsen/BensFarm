@@ -1,0 +1,12 @@
+.tools/
+.release/
+build/
+godot/.godot/
+godot/bin/*.dll
+godot/bin/*.so
+godot/bin/*.lib
+godot/bin/*.exp
+godot/bin/*.pdb
+godot/bin/~*
+*.keystore
+__pycache__/

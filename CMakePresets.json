@@ -1,0 +1,50 @@
+{
+    "version": 6,
+    "configurePresets": [
+        {
+            "name": "windows-debug",
+            "displayName": "Windows debug",
+            "generator": "Visual Studio 17 2022",
+            "architecture": "x64",
+            "binaryDir": "${sourceDir}/build/windows-debug",
+            "cacheVariables": { "GODOTCPP_TARGET": "template_debug", "CMAKE_CONFIGURATION_TYPES": "Debug" }
+        },
+        {
+            "name": "windows-release",
+            "displayName": "Windows release",
+            "inherits": "windows-debug",
+            "binaryDir": "${sourceDir}/build/windows-release",
+            "cacheVariables": { "GODOTCPP_TARGET": "template_release", "CMAKE_CONFIGURATION_TYPES": "Release" }
+        },
+        {
+            "name": "android-arm64-debug",
+            "displayName": "Android arm64 debug",
+            "generator": "Ninja",
+            "binaryDir": "${sourceDir}/build/android-arm64-debug",
+            "toolchainFile": "C:/Android/sdk/ndk/27.2.12479018/build/cmake/android.toolchain.cmake",
+            "cacheVariables": {
+                "CMAKE_MAKE_PROGRAM": "${sourceDir}/.tools/ninja/ninja.exe",
+                "CMAKE_BUILD_TYPE": "Debug",
+                "ANDROID_ABI": "arm64-v8a",
+                "ANDROID_PLATFORM": "android-24",
+                "GODOTCPP_TARGET": "template_debug"
+            }
+        },
+        {
+            "name": "android-arm64-release",
+            "displayName": "Android arm64 release",
+            "inherits": "android-arm64-debug",
+            "binaryDir": "${sourceDir}/build/android-arm64-release",
+            "cacheVariables": { "CMAKE_BUILD_TYPE": "Release", "GODOTCPP_TARGET": "template_release" }
+        }
+    ],
+    "buildPresets": [
+        { "name": "windows-debug", "configurePreset": "windows-debug", "configuration": "Debug" },
+        { "name": "windows-release", "configurePreset": "windows-release", "configuration": "Release" },
+        { "name": "android-arm64-debug", "configurePreset": "android-arm64-debug" },
+        { "name": "android-arm64-release", "configurePreset": "android-arm64-release" }
+    ],
+    "testPresets": [
+        { "name": "windows-debug", "configurePreset": "windows-debug", "configuration": "Debug", "output": { "outputOnFailure": true } }
+    ]
+}

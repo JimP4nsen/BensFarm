@@ -1,0 +1,14 @@
+{
+    "version": "0.2.0",
+    "configurations": [
+        {
+            "name": "Debug game (C++)",
+            "type": "cppvsdbg",
+            "request": "launch",
+            "program": "${workspaceFolder}/.tools/godot/Godot_v4.7.2-stable_win64.exe",
+            "args": ["--path", "${workspaceFolder}/godot"],
+            "cwd": "${workspaceFolder}",
+            "preLaunchTask": "Build (Windows)"
+        }
+    ]
+}

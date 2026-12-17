@@ -1,0 +1,8 @@
+{
+    "cmake.cmakePath": "${workspaceFolder}/.tools/cmake/bin/cmake.exe",
+    "cmake.useCMakePresets": "always",
+    "cmake.configureOnOpen": false,
+    "C_Cpp.default.configurationProvider": "ms-vscode.cmake-tools",
+    "files.exclude": { "**/*.uid": true },
+    "search.exclude": { ".tools": true, "build": true, "godot-cpp": true }
+}
