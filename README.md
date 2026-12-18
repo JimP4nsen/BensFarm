@@ -13,7 +13,7 @@ with CMake, for Windows and Android (Retroid Pocket 6). The plan is in `todo.md`
   `story/` (what people say and what there is to do; the format is explained in `core/story.h`),
   `art/` (game-ready PNGs), `tests/smoke_test.gd`
 - `tools/art/make_art.py` - terrain, fence, the hedge by the pond, lily pads, and launcher art
-- `tools/art/make_fight_art.py` - fallback combat sprites, and the sword and spear placeholders
+- `tools/art/make_fight_art.py` - fallback combat sprite previews
 - `tools/art/make_farm_art.py` - original M2 sprites for farming, trade, the cellar, and the winch
 - `tools/art/make_town_art.py` - first version of the town's people, houses and street furniture
 - `tools/art/make_home_art.py` - first version of the inside of the house, and the watering can
@@ -121,7 +121,8 @@ Pass sprite names without `.png` to select individual outputs, for example
 | `can.png` | 40 × 30 watering can, spout to the right, held at 13, 5 |
 | `inn.png`, `smithy.png`, `shop.png` | Like cottage and barn: 280 × 186 and 204 × 167 |
 | `board.png`, `signpost.png`, `lamp.png` | Street furniture, anchored at bottom center |
-| `scythe.png`, `hammer.png`, `seed.png` | Ben's two weapons (80 × 48, held at 8, 24) and the onion's seed projectile |
+| `scythe.png`, `hammer.png`, `sword.png`, `spear.png` | Ben's weapons (80 × 48, held at 8, 24) |
+| `seed.png` | The onion's seed projectile |
 | `icon*.png` | app icon 192 x 192, Android layers 432 x 432 |
 
 `tools/art/make_interior_art.py` can recreate the original furniture previews for comparison.

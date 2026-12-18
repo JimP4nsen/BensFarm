@@ -500,7 +500,7 @@ Start with Ben's skill tree and second weapon. Use the same enemies and seed to 
       **Where from:** Marta forges both at the anvil once she has lent the hammer, 10 ore and 40 coins each (cheaper for
       her friends; `kForge`, `Farm::forge`, flags `sword` and `spear`, so the save stays at version 4). Her upgrades
       count for all of them. The bag (Y) lists every weapon he has; the training room's rack goes round all four for free.
-      Art: `sword.png` and `spear.png` are Pillow placeholders (`make_fight_art.py`), wanted in `design/art-wanted.md`.
+      Art: replacement `sword.png` and `spear.png` follow the weapon brief in `design/art-wanted.md`.
       Bot in training (8 seeds), rolling: scythe 12.8 waves, hammer 11.3, sword 13.6, spear 13.7; never rolling: 7.5,
       7.3, 10.7, 7.8. The sword's parry stands in for the roll: a bot that swings non-stop lands it often. With the
       rope and a skill all four lie between 12.0 and 14.9. Rootmother: 10 of 10 with each weapon (sword 39 s, spear 41 s,
