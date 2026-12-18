@@ -5,8 +5,8 @@
 namespace bf {
 
 namespace {
-constexpr std::string_view kSolid = "~Trf#RDXCBWuHPbhwdkSAnixgYyNtIMG1234_jZaVKQ&*";
-constexpr std::string_view kWalkable = ".,s@clpmL:eoUqvzOE56789F";
+constexpr std::string_view kSolid = "~Trf#RDXCBWuHPbhwdkSAnixgYyNtIMG1234_jZaVKQ&*J+}!;[]";
+constexpr std::string_view kWalkable = ".,s@clpmL:eoUqvzOE56789F%";
 } // namespace
 
 std::string TileMap::load(std::string_view text) {

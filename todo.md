@@ -399,6 +399,13 @@ Only for the look; the core knows nothing of it. Settings (in the pause menu): "
 - [ ] Owner checks on the Retroid: is the cellar too dark to read the enemies, are the sun's shadows too faint?
 - [ ] Not built: shadows end at the edge of the floor (in the house the bed's shadow reaches into the black outside).
 
+## Interior furnishing
+- Ben's house uses a fixed, closer camera that fits the room and doorway. The taller back wall holds the
+  bookcase against the plaster. The room has a side cabinet, stool, rug, plants, a picture and a pan rack.
+- Cellar shelves run parallel to the back wall or use a mirrored profile on the side walls. Chains, grates
+  and worn floor details dress the cellar rooms. The new cellar scenery uses the existing wall and floor footprints.
+- Furniture has soft shadows at its base. The house table candle also lights nearby furniture.
+
 ## Decisions in M5
 - The Rootmother's four marks track two permanent cuts, the burning knot and the harvest. Her basket only thuds
   until Ben breaks the knot. Hitch does the pulling for either weapon.

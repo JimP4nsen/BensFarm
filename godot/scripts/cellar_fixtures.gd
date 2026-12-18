@@ -42,17 +42,7 @@ func draw(canvas: CanvasItem, atlas: Texture2D, size: Vector2i) -> void:
 	var wall_foot := _door.y
 	var top := wall_foot - 2.5 * TILE
 	for x in range(1, size.x - 1):
-		var variation := (x * 3 + x / 5) & 3
-		var source := Vector2(2 * ATLAS_TILE, variation * ATLAS_TILE)
-		canvas.draw_texture_rect_region(atlas, Rect2(x * TILE, top, TILE, 5),
-			Rect2(source, Vector2(ATLAS_TILE, 10)), Color(0.90, 0.87, 0.94))
-		# Use the brick courses from the atlas, below the cap and above the base of each tile.
-		for course in 3:
-			var row := (variation + course * 3) & 3
-			var shade := 1.0 - course * 0.06
-			canvas.draw_texture_rect_region(atlas, Rect2(x * TILE, top + 5 + course * 11.5, TILE, 11.5),
-				Rect2(2 * ATLAS_TILE, row * ATLAS_TILE + 5, ATLAS_TILE, 23),
-				Color(shade, shade, shade))
+		draw_wall_segment(canvas, atlas, x, wall_foot)
 	var inside_width := (size.x - 2) * TILE
 	canvas.draw_texture_rect(_wall_shadow, Rect2(TILE, wall_foot - 0.5, inside_width, 8),
 		false, Color("17131e", 0.59))
@@ -74,6 +64,20 @@ func draw(canvas: CanvasItem, atlas: Texture2D, size: Vector2i) -> void:
 	_draw_door(canvas, atlas)
 	for feet in _posts:
 		_draw_post(canvas, atlas, feet)
+
+
+## Build a tall front face from the atlas's cap and brick courses.
+static func draw_wall_segment(canvas: CanvasItem, atlas: Texture2D, x: int, wall_foot: float) -> void:
+	var top := wall_foot - 2.5 * TILE
+	var variation := (x * 3 + x / 5) & 3
+	var source := Vector2(2 * ATLAS_TILE, variation * ATLAS_TILE)
+	canvas.draw_texture_rect_region(atlas, Rect2(x * TILE, top, TILE, 5),
+		Rect2(source, Vector2(ATLAS_TILE, 10)), Color(0.90, 0.87, 0.94))
+	for course in 3:
+		var row := (variation + course * 3) & 3
+		var shade := 1.0 - course * 0.06
+		canvas.draw_texture_rect_region(atlas, Rect2(x * TILE, top + 5 + course * 11.5, TILE, 11.5),
+			Rect2(2 * ATLAS_TILE, row * ATLAS_TILE + 5, ATLAS_TILE, 23), Color(shade, shade, shade))
 
 
 func _draw_shelf(canvas: CanvasItem, feet: Vector2) -> void:

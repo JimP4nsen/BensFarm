@@ -91,6 +91,7 @@ Pass sprite names without `.png` to select individual outputs, for example
 | `straw.png`, `drain.png`, `cracks.png`, `chalk_ring.png` | Flat on the floor, centred on their tile: letters `q`, `v`, `z`, `O` |
 | `cellar.png`, `post.png` | 32 × 32 cellar tiles in a 4 × 4 atlas, and a 32 × 60 hitching post |
 | `brazier.png`, `shelf.png`, `mushrooms.png`, `roots.png` | Cellar decorations, letters `b`, `h`, `w` (in a wall) and `o` (on the floor) in the map. `*` is a brazier standing on the floor |
+| `cellar_furniture.png` | Wall chains (`[`), grates (`]`), and the side view of the shelf (`h`) |
 | `rootmother.png` | Five front-facing 176 × 136 frames. She stands on the tiles `&` |
 | `root.png`, `root_tip.png`, `root_burning.png`, `stump.png` | Repeating bark, claw tip, two frames of fire, and cut roots. `boss_view.gd` bends and animates them |
 | `crops.png` | 32 × 36 frames; rows carrot, cabbage, pepper; columns seeds, sprout, half grown, ripe |
@@ -104,8 +105,13 @@ Pass sprite names without `.png` to select individual outputs, for example
 | `portrait_*.png` | 128 × 128 faces for the conversations, no transparency. `talk_box.gd` lists them by the speaker's name |
 | `house.png` | 32 × 32 tiles of the house in a 4 × 4 atlas: floor, wall from above, wall front, door mat |
 | `bed.png`, `stove.png`, `table.png`, `books.png`, `window.png` | Furniture, letters `V`, `K`, `Q`, `a`, `Z`; solid floor beside it is `_` |
+| `house_furniture.png` | Picture (`J`), pan rack (`+`), side cabinet (`}`), plant (`!`), stool (`;`), and rug (`%`) |
 | `can.png` | 40 × 30 watering can, spout to the right, held at 13, 5 |
 | `inn.png`, `smithy.png`, `shop.png` | Like cottage and barn: 280 × 186 and 204 × 167 |
 | `board.png`, `signpost.png`, `lamp.png` | Street furniture, anchored at bottom center |
 | `scythe.png`, `hammer.png`, `seed.png` | Ben's two weapons (80 × 48, held at 8, 24) and the onion's seed projectile |
 | `icon*.png` | app icon 192 x 192, Android layers 432 x 432 |
+
+`tools/art/make_interior_art.py` draws the two furniture atlases and the front view of the cellar shelf.
+Place a cabinet or a side-facing shelf on a wall cell beside the floor. The renderer mirrors the profile
+to face into the room. The rug is centred on its floor cell and can be walked over.

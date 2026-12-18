@@ -4,6 +4,8 @@ extends Node2D
 ## All rules live in the C++ core (WorldSim); nothing here decides anything.
 
 const WORLD_SCALE := 2  # two art pixels for every simulation pixel
+const HOUSE_CAMERA_ZOOM := 1.5
+const HOUSE_CAMERA_OFFSET := Vector2(0, -6)  # raise the camera to leave space for the HUD
 const FARM := "farm"
 const TOWN := "town"
 const HOME := "house"
@@ -432,6 +434,7 @@ func _build(map_name: String, problem: String) -> void:
 	_camera.limit_top = 0
 	_camera.limit_right = size.x
 	_camera.limit_bottom = size.y
+	_camera.zoom = Vector2.ONE * (HOUSE_CAMERA_ZOOM if map_name == HOME else 1.0)
 	_shake = 0.0
 	_mute_held()
 	_show()
@@ -521,7 +524,8 @@ func _show() -> void:
 	_show_light()
 	_ground_fx.wet = lerpf(0.6, 0.25, clampf((farm.get_minute() - 6 * 60) / (12.0 * 60), 0.0, 1.0))
 	_shake = maxf(0.0, _shake * 0.86 - 0.05)
-	_camera.position = _player.position * WORLD_SCALE
+	var camera_target := _map.house_frame.get_center() + HOUSE_CAMERA_OFFSET if area == HOME else _player.position
+	_camera.position = camera_target * WORLD_SCALE
 	_camera.offset = Vector2(randf_range(-1, 1), randf_range(-1, 1)) * _shake if settings.shake else Vector2.ZERO
 
 

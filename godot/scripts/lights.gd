@@ -28,6 +28,7 @@ static var SOURCES := {
 	"b": [_source(Vector2(0, -21), 52.0, 0.75, FIRE, FIRE, 1.0, 1.0, true)],
 	"*": [_source(Vector2(0, -21), 52.0, 0.75, FIRE, FIRE, 1.0, 1.0, true)],
 	"K": [_source(Vector2(0, -15), 44.0, 0.6, FIRE, FIRE, 0.25, 1.0, true)],
+	"Q": [_source(Vector2(17, -28), 40.0, 0.56, LAMP, LAMP, 0.25, 1.0, true)],
 	"Z": [_source(Vector2(0, 12), 48.0, 0.3, DAYLIGHT, MOON, 0.6, 1.0, false)],
 	"t": [_source(Vector2(0, -39), 56.0, 0.7, LAMP, LAMP, 0.0, 1.0, true)],
 	"C": [_source(Vector2(-26, -53), 22.0, 0.55, LAMP, LAMP, 0.0, 1.0, false),

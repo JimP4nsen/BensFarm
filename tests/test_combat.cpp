@@ -259,6 +259,35 @@ TEST(cask_stuns_itself_on_the_wall_and_takes_double_damage) {
     CHECK_EQ(find(w, id)->health, before - 2 * spec(Weapon::Scythe).swings[0].damage);
 }
 
+TEST(onion_seed_impact_only_fires_when_ben_takes_damage) {
+    World w = empty_hall();
+    place(w, EnemyKind::Onion, 100);
+    int step = 0;
+    for (; step < 300 && !saw(w, EventType::ShotImpact); ++step) w.step({});
+    const auto impact = std::find_if(w.events().begin(), w.events().end(), [](const Event &e) {
+        return e.type == EventType::ShotImpact;
+    });
+    CHECK(impact != w.events().end());
+    if (impact == w.events().end()) return;
+    CHECK(saw(w, EventType::PlayerHurt));
+    CHECK_EQ(impact->value, 0);
+    CHECK(length(Vec{impact->x, impact->y} - w.player().pos()) <= px(kShotRadius + kPlayerRadius));
+    CHECK(std::none_of(w.shots().begin(), w.shots().end(), [&](const Shot &s) {
+        return s.x == impact->x && s.y == impact->y;
+    }));
+
+    World rolling = empty_hall();
+    place(rolling, EnemyKind::Onion, 100);
+    steps(rolling, step - 1);
+    rolling.step({kAxisMax, 0, 0, 0, kDodge});
+    CHECK(saw(rolling, EventType::Dodge));
+    CHECK(std::any_of(rolling.shots().begin(), rolling.shots().end(), [&](const Shot &s) {
+        return length(s.pos() - rolling.player().pos()) <= px(kShotRadius + kPlayerRadius);
+    }));
+    CHECK(!saw(rolling, EventType::ShotImpact));
+    CHECK_EQ(rolling.player().health, kPlayerHealth);
+}
+
 TEST(onion_seeds_can_be_batted_back) {
     World w = empty_hall();
     const int id = place(w, EnemyKind::Onion, 100);
@@ -275,6 +304,9 @@ TEST(onion_seeds_can_be_batted_back) {
     CHECK(reflected);
     CHECK_EQ(health, kPlayerHealth);
     CHECK(!find(w, id) || find(w, id)->health < spec(EnemyKind::Onion).health);
+    CHECK(std::any_of(w.events().begin(), w.events().end(), [](const Event &e) {
+        return e.type == EventType::ShotImpact && e.value == 1;
+    }));
 }
 
 TEST(hitch_pulls_a_light_enemy) {

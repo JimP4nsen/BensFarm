@@ -304,12 +304,15 @@ void World::step_shots() {
             if (length(player_.pos() - s.pos()) > px(kShotRadius + kPlayerRadius)) return false;
             const int before = player_.health;
             hurt_player(spec(EnemyKind::Onion).damage, s.velocity, EnemyKind::Onion);
-            return player_.health < before; // flies on past a rolling Ben
+            if (player_.health == before) return false; // flies on past a rolling Ben
+            event(EventType::ShotImpact, s.pos());
+            return true;
         }
         for (Enemy &e : enemies_) {
             if (e.health <= 0 || e.state == EnemyState::Emerge) continue;
             if (length(e.pos() - s.pos()) > px(kShotRadius + spec(e.kind).radius)) continue;
             hit_enemy(e, kReflectedDamage, 20, with_length(s.velocity, speed(160)));
+            event(EventType::ShotImpact, s.pos(), 1);
             return true;
         }
         return false;

@@ -194,6 +194,7 @@ enum class EventType : std::uint8_t {
     Tangle,     // two roots crossed; value 1 if fire reached the knot
     BasketBreak,
     Uproot,
+    ShotImpact, // at the seed, value 1 if it was reflected
 };
 
 struct Event {

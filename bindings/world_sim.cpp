@@ -431,6 +431,7 @@ void WorldSim::_bind_methods() {
     BIND_NUMBER(EVENT_TANGLE, bf::EventType::Tangle);
     BIND_NUMBER(EVENT_BASKET_BREAK, bf::EventType::BasketBreak);
     BIND_NUMBER(EVENT_UPROOT, bf::EventType::Uproot);
+    BIND_NUMBER(EVENT_SHOT_IMPACT, bf::EventType::ShotImpact);
 
     BIND_NUMBER(SKILL_NONE, bf::Skill::None);
     BIND_NUMBER(SKILL_BLADE, bf::Skill::Blade);
