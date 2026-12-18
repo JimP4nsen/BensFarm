@@ -6,6 +6,7 @@ extends Node2D
 const WORLD_SCALE := 2  # two art pixels for every simulation pixel
 const HOUSE_CAMERA_ZOOM := 1.5
 const HOUSE_CAMERA_OFFSET := Vector2(0, -6)  # raise the camera to leave space for the HUD
+const OUTDOOR_BEN_SCALE := 0.85
 const FARM := "farm"
 const TOWN := "town"
 const HOME := "house"
@@ -469,9 +470,12 @@ func _build(map_name: String, problem: String) -> void:
 	_map.show_well(farm.has_well())
 	_show_story()
 	_player = PlayerView.new(map_name != FARM)
+	if is_outside():
+		_player.scale *= OUTDOOR_BEN_SCALE
 	_map.things.add_child(_player)
 	_ground_fx = GroundFx.new()
 	_ground_fx.sim = sim
+	_ground_fx.player_scale = _player.scale.x
 	_map.add_child(_ground_fx)
 	_map.move_child(_ground_fx, 0)  # over the ground, under everybody
 	_ground_fx.trails = _footprints()
@@ -495,7 +499,7 @@ func _build(map_name: String, problem: String) -> void:
 	_shadows = Shadows.new()
 	_shadows.things = _map.things
 	_shadows.lights = _lights
-	_shadows.ben = _player
+	_shadows.floor_clip = _map.house_floor
 	_map.add_child(_shadows)
 	_map.move_child(_shadows, _map.things.get_index())  # over the ground, under everybody
 	_fight_fx = FightFx.new()
@@ -926,7 +930,7 @@ func _offer_cellar() -> Array:
 		return []
 	if sim.near_tile(DOOR, REACH):
 		return ["go deeper", next_room]
-	if sim.near_tile(WAY_UP, REACH):
+	if _map.exit_rope_ready() and sim.near_tile(WAY_UP, REACH):
 		return ["climb up with the loot", climb_up]
 	return []
 

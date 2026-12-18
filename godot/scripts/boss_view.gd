@@ -11,7 +11,6 @@ const STUMP := preload("res://art/stump.png")
 const SNAGS := preload("res://art/snags.png")
 const SNAG_FRAME := Vector2(48, 32)
 const SAP := Color("efe3b0")
-const WARN := Color("ff5a2a")
 const FLAMES := [Color("d8461c"), Color("ffb547"), Color("fff0a8")]
 const BARK_DARK := Color("2e201b")
 const BARK_LIGHT := Color("b17842")
@@ -268,16 +267,14 @@ func _burn(points: PackedVector2Array, fire: int, coals: Vector2) -> void:
 				Rect2(Vector2(frame * FIRE_FRAME.x, 0), FIRE_FRAME))
 
 
-## Where a lash will come down. While the root still follows Ben, faint; once it no longer does, bright.
+## Where a lash will come down. Once the aim is fixed, the edge turns gold.
 func _warn_line(at: Vector2, dir: Vector2, length: float, progress: float, locked: bool) -> void:
 	var half := dir.orthogonal() * sim.get_lash_width()
 	var end := at + dir * length
-	var alpha := 0.1 + 0.2 * progress
+	var colour := Color(GroundFx.LOCKED, 0.36) if locked else Color(GroundFx.WARN, 0.15 + 0.22 * progress)
+	GroundFx.draw_lane(self, at, end, half, colour)
 	if locked:
-		alpha = 0.35 if _steps % 6 < 3 else 0.22
-	draw_colored_polygon([at + half, end + half, end - half, at - half], Color(WARN, alpha))
-	if locked:
-		draw_polyline([at + half, end + half, end - half, at - half], Color(WARN, 0.8), 1.0)
+		draw_polyline([at + half, end + half, end - half, at - half], Color(GroundFx.LOCKED, 0.62), 0.75)
 
 
 ## The arc a sweep will go over.
@@ -286,8 +283,8 @@ func _warn_arc(at: Vector2, dir: Vector2, length: float, arc: float, progress: f
 	var points := PackedVector2Array([at])
 	for k in PARTS + 1:
 		points.append(at + dir.rotated(arc * k / PARTS) * length)
-	draw_colored_polygon(points, Color(WARN, 0.08 + 0.2 * progress))
-	draw_polyline(points.slice(1), Color(WARN, 0.3 + 0.4 * progress), 1.0)
+	draw_colored_polygon(points, Color(GroundFx.WARN, 0.08 + 0.16 * progress))
+	draw_polyline(points.slice(1), Color(GroundFx.WARN, 0.3 + 0.28 * progress), 1.0)
 
 
 func _health(at: Vector2, health: float) -> void:

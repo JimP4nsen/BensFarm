@@ -28,6 +28,8 @@ const HOUSE_FURNITURE := preload("res://art/house_furniture.png")
 const CELLAR_FURNITURE := preload("res://art/cellar_furniture.png")
 const SUPPLY_SHELF := preload("res://art/supply_shelf.png")
 const WALL_ROOTS := preload("res://art/roots.png")
+const EXIT_ROPE := preload("res://art/rope.png")
+const ROPE_DROP_STEPS := 30
 const HOUSE_FURNITURE_REGIONS := {
 	"J": Rect2(0, 0, 40, 56), "+": Rect2(40, 0, 48, 56), "}": Rect2(88, 0, 36, 76),
 	"!": Rect2(124, 0, 32, 48), ";": Rect2(156, 0, 36, 38),
@@ -37,10 +39,21 @@ const CELLAR_FURNITURE_REGIONS := {"[": Rect2(0, 0, 40, 68), "]": Rect2(40, 0, 4
 const SIDE_SHELF := Rect2(86, 0, 40, 76)
 const SUPPLY_SHELF_FRONT := Rect2(0, 0, 96, 80)
 const SUPPLY_SHELF_SIDE := Rect2(96, 0, 40, 76)
-const FURNITURE_SHADOWS := {
+## Multipliers relative to the normal art scale, all anchored at the feet or base.
+const TOWN_ADULT_SCALE := 0.9
+const CAT_SCALE := 0.8
+const PROP_SCALES := {"V": 1.2, "a": 1.12, ";": 0.85, "W": 0.85, "A": 0.9}
+const CONTACT_SHADOWS := {
 	"a": Vector2(34, 8), "V": Vector2(37, 10), "K": Vector2(34, 10), "Q": Vector2(56, 13),
 	"!": Vector2(19, 8), ";": Vector2(19, 8), "h": Vector2(46, 10), "x": Vector2(34, 10),
+	"b": Vector2(25, 10), "*": Vector2(25, 10), "i": Vector2(44, 9), "Y": Vector2(25, 9),
+	"k": Vector2(30, 9), "W": Vector2(61, 14), "S": Vector2(68, 16), "A": Vector2(30, 9),
+	"o": Vector2(15, 7),
+	"N": Vector2(31, 8), "y": Vector2(15, 7), "t": Vector2(16, 8),
+	"1": Vector2(27, 9), "2": Vector2(27, 9), "3": Vector2(27, 9), "4": Vector2(24, 9),
 }
+## The cart's wheel sits behind and left of its support leg. Mushroom stems end just above the frame edge.
+const CONTACT_OFFSETS := {"S": Vector2(-3, -2), "o": Vector2(-1, -1)}
 const WINDOW := preload("res://art/window.png")
 const DETAIL_SCALE := 0.5
 const TERRAIN_FRAME := 32
@@ -60,7 +73,6 @@ const PROPS := {
 	"*": preload("res://art/brazier.png"),  # the same, standing on the floor
 	"h": preload("res://art/shelf.png"),
 	"o": preload("res://art/mushrooms.png"),
-	"U": preload("res://art/rope.png"),
 	"S": preload("res://art/stall.png"),
 	"A": preload("res://art/anvil.png"),
 	"n": preload("res://art/banner.png"),
@@ -122,21 +134,22 @@ const LUNCH_COLUMN := 4  # of garden.png
 const GARDEN_FRAME := Vector2(32, 36)
 const SHADOWS := {
 	"T": Vector2(18, 5), "{": Vector2(16, 4), "r": Vector2(12, 4), "C": Vector2(64, 7),
-	"B": Vector2(47, 6), "W": Vector2(27, 8), "S": Vector2(27, 5), "A": Vector2(12, 4),
-	"Y": Vector2(10, 4), "I": Vector2(64, 7), "M": Vector2(47, 6), "G": Vector2(64, 7), "N": Vector2(15, 4),
-	"y": Vector2(9, 3), "t": Vector2(7, 3), "1": Vector2(12, 4), "2": Vector2(12, 4), "3": Vector2(12, 4),
-	"4": Vector2(11, 4), "*": Vector2(10, 4), "^": Vector2(11, 4), "=": Vector2(11, 4),
+	"B": Vector2(47, 6), "I": Vector2(64, 7), "M": Vector2(47, 6), "G": Vector2(64, 7),
+	"^": Vector2(11, 4), "=": Vector2(11, 4),
 }
 const SIDES := [Vector2i.UP, Vector2i.RIGHT, Vector2i.DOWN, Vector2i.LEFT]
 
 var things := Node2D.new()
 var props := {}  ## cell -> Sprite2D of what stands there, for Lights
 var house_frame := Rect2()  ## The visible room, in simulation coordinates.
+var house_floor := Rect2()  ## The floor and its side trim, for cast shadow clipping.
 
 var _sim: WorldSim
 var _cellar_fixtures: CellarFixtures
 var _opening: Array[Sprite2D] = []
 var _way: Array[WayLight] = []  # light from behind the door, once it is open
+var _exit_rope: Sprite2D
+var _rope_drop_step := -1
 var _well: Sprite2D
 var _lunch: Sprite2D
 var _lunch_home := Vector2()
@@ -167,6 +180,8 @@ func build(sim: WorldSim, integrate_cellar_fixtures: bool) -> void:
 			if _indoors and tile not in HOUSE_WALLS:
 				var area := Rect2(Vector2(cell * TILE), Vector2.ONE * TILE)
 				floor_bounds = floor_bounds.merge(area) if floor_bounds.has_area() else area
+				if tile != "E":
+					house_floor = house_floor.merge(area) if house_floor.has_area() else area
 			var feet := Vector2(x * TILE + TILE / 2.0, (y + 1) * TILE)
 			if tile == "V":
 				feet.x -= TILE / 2.0  # two tiles wide
@@ -183,15 +198,10 @@ func build(sim: WorldSim, integrate_cellar_fixtures: bool) -> void:
 					if supply_shelf:
 						texture = SUPPLY_SHELF
 						region = SUPPLY_SHELF_SIDE
-					# The profile faces right on the left wall. Mirror it across to face into the room.
-					var edge := feet + Vector2(inward * (TILE / 2.0 - 5.0), 0)
-					if _indoors:
-						edge.x += inward * (TILE - 3.0)  # the cabinet stands on the adjacent solid floor
-					var sprite := _add_prop(texture, edge, region)
+					# Put the back of the profile at the inner edge of the wall tile.
+					var inset: float = TILE if _indoors else TILE / 2.0 + region.size.x * DETAIL_SCALE / 2.0
+					var sprite := _add_prop(texture, feet + Vector2(inward * inset, 0), region)
 					sprite.flip_h = inward < 0
-					sprite.set_meta("furniture", true)
-					if not _indoors:
-						sprite.set_meta("flat", true)
 					sprite.set_meta("contact_size", Vector2(18, 12))
 					props[cell] = sprite
 					continue
@@ -199,7 +209,7 @@ func build(sim: WorldSim, integrate_cellar_fixtures: bool) -> void:
 					continue
 			if _indoors and HOUSE_FURNITURE_REGIONS.has(tile):
 				var sprite := _add_prop(HOUSE_FURNITURE, feet, HOUSE_FURNITURE_REGIONS[tile])
-				sprite.set_meta("furniture", true)
+				sprite.scale *= float(PROP_SCALES.get(tile, 1.0))
 				if tile == "!":
 					sprite.flip_h = x % 2 == 0
 				if tile in HOUSE_WALLS:
@@ -211,8 +221,12 @@ func build(sim: WorldSim, integrate_cellar_fixtures: bool) -> void:
 				props[cell] = sprite
 			elif tile == "T" or tile == "{":
 				props[cell] = _add_woodland(tile, cell, feet)
+			elif tile == "U":
+				_exit_rope = _add_prop(EXIT_ROPE, feet)
+				_exit_rope.hide()
 			elif PROPS.has(tile):
 				var sprite := _add_prop(SUPPLY_SHELF, feet, SUPPLY_SHELF_FRONT) if supply_shelf else _add_prop(PROPS[tile], feet)
+				sprite.scale *= float(PROP_SCALES.get(tile, 1.0))
 				props[cell] = sprite
 				if tile in CELLAR_WALLS or (tile in HOUSE_WALLS and tile != "a"):
 					sprite.set_meta("flat", true)  # it hangs in the wall: no shadow on the floor
@@ -230,6 +244,8 @@ func build(sim: WorldSim, integrate_cellar_fixtures: bool) -> void:
 			elif OPENING.has(tile):
 				var frame: Vector2 = OPENING[tile].get_size() / Vector2(2, 1)
 				var sprite := _add_prop(OPENING[tile], feet, Rect2(Vector2.ZERO, frame))
+				if tile == "k":
+					props[cell] = sprite
 				_opening.append(sprite)
 				sprite.set_meta("tile", tile)
 				sprite.set_meta("flat", true)  # in the wall
@@ -254,19 +270,27 @@ func build(sim: WorldSim, integrate_cellar_fixtures: bool) -> void:
 				_lunch.add_child(_spoon)
 			elif PEOPLE.has(tile):
 				var frame: Vector2 = PEOPLE[tile].get_size() / Vector2(2, 1)
-				_people[tile] = _add_prop(PEOPLE[tile], feet - BACK, Rect2(Vector2.ZERO, frame))
-				_marks[tile] = _add_mark(feet - BACK - Vector2(0, frame.y * DETAIL_SCALE))
+				var sprite := _add_prop(PEOPLE[tile], feet - BACK, Rect2(Vector2.ZERO, frame))
+				sprite.scale *= TOWN_ADULT_SCALE
+				props[cell] = sprite
+				_people[tile] = sprite
+				_marks[tile] = _add_mark(sprite.position - Vector2(0, frame.y * sprite.scale.y))
 			elif WALKERS.has(tile):
 				var frame: Vector2 = WALKERS[tile].get_size() / Vector2(4, 1 if tile == CAT else 4)
-				_walkers[tile] = _add_prop(WALKERS[tile], feet, Rect2(Vector2.ZERO, frame))
-				_marks[tile] = _add_mark(feet - Vector2(0, frame.y * DETAIL_SCALE))
+				var sprite := _add_prop(WALKERS[tile], feet, Rect2(Vector2.ZERO, frame))
+				sprite.scale *= CAT_SCALE if tile == CAT else TOWN_ADULT_SCALE
+				_walkers[tile] = sprite
+				_marks[tile] = _add_mark(feet - Vector2(0, frame.y * sprite.scale.y))
 	if _indoors:
 		house_frame = floor_bounds.grow_individual(4, TILE + HOUSE_WALL_RISE, 4, 0)
+		house_floor = house_floor.grow_individual(3, 0, 3, 0)
 	queue_redraw()
 
 
-## Opens the door and the chest of a cellar room. Light falls out of an open door, and sparks drift out with it.
+## Opens the way on and starts lowering the rope back up after a cellar fight.
 func open_up() -> void:
+	if _exit_rope and _sim.get_room() > 0 and _rope_drop_step < 0:
+		_rope_drop_step = 0
 	for sprite in _opening:
 		sprite.region_rect.position.x = sprite.region_rect.size.x
 		if sprite.get_meta("tile") != "d":
@@ -281,6 +305,23 @@ func open_up() -> void:
 			if not in_doorway:
 				move_child(way, things.get_index())
 			_way.append(way)
+
+
+func exit_rope_ready() -> bool:
+	return _rope_drop_step == ROPE_DROP_STEPS
+
+
+func _advance_exit_rope() -> void:
+	if _rope_drop_step < 0 or exit_rope_ready():
+		return
+	_rope_drop_step += 1
+	var size := EXIT_ROPE.get_size()
+	var remaining := 1.0 - _rope_drop_step / float(ROPE_DROP_STEPS)
+	var hidden := floorf(size.y * remaining * remaining)
+	# Reveal from the dangling tip, keeping the attachment and the sprite's depth fixed.
+	_exit_rope.region_enabled = true
+	_exit_rope.region_rect = Rect2(0, hidden, size.x, size.y - hidden)
+	_exit_rope.show()
 
 
 ## Where the door and the chest stand, for the dust when they open.
@@ -350,7 +391,7 @@ func _feet(cell: Vector2i) -> Vector2:
 	return Vector2(cell.x * TILE + TILE / 2.0, (cell.y + 1) * TILE)
 
 
-## Once per physics step. They breathe, and look at Ben when he is close.
+## Updates the people and cellar exits once per physics step.
 func show_people(ben: Vector2) -> void:
 	_steps += 1
 	var bob := absf(sin(_steps * 0.08)) * 3.0
@@ -365,6 +406,7 @@ func show_people(ben: Vector2) -> void:
 		_marks[tile].position.y = _marks[tile].get_meta("y") - bob
 	for way in _way:
 		way.advance()
+	_advance_exit_rope()
 
 
 func _show_walkers(ben: Vector2, bob: float) -> void:
@@ -393,7 +435,7 @@ func _show_walkers(ben: Vector2, bob: float) -> void:
 					facing = WorldSim.FACING_UP if to_ben.y < 0.0 else WorldSim.FACING_DOWN
 			sprite.region_rect.position.y = facing * sprite.region_rect.size.y
 		sprite.region_rect.position.x = frame * sprite.region_rect.size.x
-		_marks[tile].position = sprite.position - Vector2(0, sprite.region_rect.size.y * DETAIL_SCALE + 3 + bob)
+		_marks[tile].position = sprite.position - Vector2(0, sprite.region_rect.size.y * sprite.scale.y + 3 + bob)
 
 
 ## Over the head of somebody who has something new to say.
@@ -543,18 +585,22 @@ func _draw() -> void:
 		_cellar_fixtures.draw(self, CELLAR, size)
 	for y in size.y:
 		for x in size.x:
-			var tile := _tile(Vector2i(x, y))
+			var cell := Vector2i(x, y)
+			var tile := _tile(cell)
 			if FLOOR_DETAILS.has(tile):  # larger than their tile, so only once all the ground is there
 				draw_set_transform(Vector2.ZERO)
 				_draw_detail(FLOOR_DETAILS[tile], Vector2(x + 0.5, y + 0.5) * TILE)
+			elif tile == "P":
+				draw_set_transform(Vector2.ZERO)
+				CellarFixtures.draw_post_base(self, CELLAR, props[cell].position)
 			if SHADOWS.has(tile):
 				var center := Vector2(x * TILE + 10, (y + 1) * TILE - 3)
 				if tile == "T" or tile == "{":
-					center = props[Vector2i(x, y)].position - Vector2(0, 3)
+					center = props[cell].position - Vector2(0, 3)
 				draw_set_transform(center, 0.0, SHADOWS[tile])
 				draw_circle(Vector2.ZERO, 1.0, Color(0.13, 0.18, 0.14, 0.35))
 	draw_set_transform(Vector2.ZERO)
-	_draw_furniture_shadows()
+	_draw_contact_shadows()
 
 
 func _is_cellar_face(cell: Vector2i, height: int) -> bool:
@@ -615,7 +661,7 @@ func _draw_house(size: Vector2i) -> void:
 		var rug_center := (Vector2(rug_cell) + Vector2(0.5, 0.5)) * TILE
 		var rug_size := RUG.size * DETAIL_SCALE
 		draw_texture_rect_region(HOUSE_FURNITURE, Rect2(rug_center - rug_size / 2.0, rug_size), RUG)
-	_draw_furniture_shadows()
+	_draw_contact_shadows()
 
 
 func _draw_house_wall(cell: Vector2i) -> void:
@@ -630,13 +676,16 @@ func _draw_house_wall(cell: Vector2i) -> void:
 		Rect2(source + Vector2(0, 4), Vector2(TERRAIN_FRAME, 28)))
 
 
-func _draw_furniture_shadows() -> void:
+func _draw_contact_shadows() -> void:
 	for cell: Vector2i in props:
 		var sprite: Sprite2D = props[cell]
-		var size: Vector2 = sprite.get_meta("contact_size", FURNITURE_SHADOWS.get(_tile(cell), Vector2.ZERO))
+		var tile := _tile(cell)
+		var size: Vector2 = sprite.get_meta("contact_size", CONTACT_SHADOWS.get(tile, Vector2.ZERO))
 		if size == Vector2.ZERO:
 			continue
-		var center := sprite.position + Vector2(1.0, -1.0)
+		size *= sprite.scale / DETAIL_SCALE
+		var offset: Vector2 = CONTACT_OFFSETS.get(tile, Vector2(1, 0))
+		var center := sprite.position + offset
 		draw_texture_rect(Lights.texture(), Rect2(center - size / 2.0, size), false, Color("1b1118", 0.76))
 
 

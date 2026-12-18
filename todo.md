@@ -649,26 +649,33 @@ Only for the look; the core knows nothing of it. Settings (in the pause menu): "
   from its feet. By day the sun (long to the left in the morning, short at noon, to the right in the evening), at
   night and in the cellar the lights near it. Two `CanvasGroup`s, so overlapping shadows do not get darker twice.
   Props in a wall have the meta `flat` and throw none. Pictures: `godot/tools/light_shots.gd`.
-- Ben's glow (and the shadows it throws) only where it is dark: never by day, and it fades out where the props'
-  lights and burning roots already light his spot (`GLOW_FADE_FROM`/`GLOW_FADE_TO` in `lights.gd`).
-- `FightFx` and the speech bubbles are unshaded: cuts, numbers and warnings stay as bright as by day.
+- Cellar mushrooms have a small shadow under their stems. The market cart's contact shadow spans the wheel and
+  support leg. Cast shadows stay inside the house floor, and the cask's cast shadow uses its ground position as it rolls.
+- Ben's glow fades out where the props' lights and burning roots already light his spot
+  (`GLOW_FADE_FROM`/`GLOW_FADE_TO` in `lights.gd`). Fixed lamps, windows and the sun set the direction of scenery shadows.
+- `FightFx` and the speech bubbles are unshaded. Attack warnings pick up the room lighting, with softer lane edges
+  and a gold edge or line when the aim locks.
 - Onion seeds have a pulsing glow and short orange trail. Batting them back turns them cyan. A flash and sparks
   mark the point where a seed is deflected or hits its target. The projectile glow uses an additive layer in `FightFx`.
 - [ ] Owner checks on the Retroid: is the cellar too dark to read the enemies, are the sun's shadows too faint?
-- [ ] Not built: shadows end at the edge of the floor (in the house the bed's shadow reaches into the black outside).
 
 ## Interior furnishing
 - Ben's house uses a fixed, closer camera that fits the room and doorway. The taller back wall holds the
   bookcase against the plaster. The room has a side cabinet, stool, rug, plants, a picture and a pan rack.
-- Cellar shelves run parallel to the back wall or use a mirrored profile on the side walls. Chains, grates
+- Cellar shelves run parallel to the back wall or stand against the inner edge of the side walls. Chains, grates
   and worn floor details dress the cellar rooms. The new cellar scenery uses the existing wall and floor footprints.
 - Tree tiles choose between apple, birch and spruce by position. Cellar shelves on the right hold crates and
   casks. Wall roots draw on the brickwork at the depth of their map tile and end where that wall steps away.
-- Furniture has soft shadows at its base. The house table candle also lights nearby furniture.
+- Furniture and floor-standing fixtures have soft contact shadows. Hitching posts in every room sit in stone sockets.
+  The house table candle also lights nearby furniture.
+- Ben's sprite is 15% smaller on the farm and in town. The house bed is 20% larger, anchored at its foot.
+- Town adults and the cat are scaled to fit outdoor Ben. The well, anvil, bookcase and stool are adjusted against
+  the characters in their own areas.
 - The door to the next room is always in the middle of the back wall: the cellar rooms have an odd width
   (31, 35) so that one tile is the exact middle. Four tiles to each side of it the wall stays bare, and the floor
   in front of it stays empty. Once the room is clear, dust and a flash burst from the door; then warm light pulses
   in the arch and falls across the floor, and sparks drift out (`MapView.WayLight`, shown even with lights off).
+- The exit rope lowers into a cellar room when its last enemy is beaten. The climb prompt appears when it reaches the floor.
 
 ## Decisions in M5
 - Shuffled rooms change the layout, not the order of what waits (2026-12-18): the waves of a floor introduce each

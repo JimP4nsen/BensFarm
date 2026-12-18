@@ -2,8 +2,8 @@ class_name GroundFx
 extends Node2D
 ## What lies on the ground under everybody: footprints, shadows, and the warnings before an attack.
 
-const WARN := Color(1.0, 0.32, 0.16)
-const LOCKED := Color(1.0, 0.93, 0.7)  ## the last moment: the aim is fixed, now roll (or strike first with the sword)
+const WARN := Color("bd6950")
+const LOCKED := Color("edbd80")  ## the aim is fixed, now roll (or strike first with the sword)
 const SHADOW := Color(0.04, 0.07, 0.09, 0.4)
 const CASK_LANE := 170.0
 const LEAP := 44.0
@@ -11,6 +11,7 @@ const PRINT := Color(0.16, 0.2, 0.26)  # wet
 const PRINT_STEP := 7.0
 
 var sim: WorldSim
+var player_scale := 1.0
 var trails: Array = []  ## of [from, to], in pixels: small wet footprints, two feet, three toes each
 var wet := 0.5          ## how dark they are; they dry over the day
 
@@ -20,10 +21,11 @@ func _draw() -> void:
 		return
 	for trail: Array in trails:
 		_trail(trail[0], trail[1])
-	_shadow(sim.get_player_position(), 8.0)
+	_shadow(sim.get_player_position(), 8.0 * player_scale)
 	var walkers := sim.get_walkers()
 	for i in range(0, walkers.size(), MapView.WALKER_STRIDE):
-		_shadow(Vector2(walkers[i + 1], walkers[i + 2]), 7.0 if char(walkers[i]) == MapView.CAT else 11.0)
+		var radius := 7.0 * MapView.CAT_SCALE if char(walkers[i]) == MapView.CAT else 11.0 * MapView.TOWN_ADULT_SCALE
+		_shadow(Vector2(walkers[i + 1], walkers[i + 2]), radius)
 	var enemies := sim.get_enemies()
 	for i in range(0, enemies.size(), WorldSim.ENEMY_STRIDE):
 		var kind := int(enemies[i + 1])
@@ -70,26 +72,36 @@ func _shadow(at: Vector2, radius: float) -> void:
 	draw_set_transform(Vector2.ZERO)
 
 
-## The marked area fills up; when it is full, the attack comes. In the last steps, when the aim is fixed,
-## its edge flickers bright.
+## The marked area fills up until the attack comes. When the aim is fixed, the edge turns gold.
 func _warn(kind: int, at: Vector2, angle: float, radius: float, progress: float, locked: bool) -> void:
 	var faint := Color(WARN, 0.16)
-	var strong := Color(WARN, 0.4)
-	var edge := Color(LOCKED, 0.55 + 0.35 * sin(Time.get_ticks_msec() * 0.04)) if locked else Color(WARN, 0.0)
+	var strong := Color(WARN, 0.46)
+	var edge := Color(LOCKED, 0.62)
 	if kind == WorldSim.ENEMY_ONION:
 		for side in [-1, 0, 1]:
-			draw_set_transform(at, angle + side * deg_to_rad(15.0))
-			draw_line(Vector2(10, 0), Vector2(10 + 60 * progress, 0), edge if locked else strong, 2.0)
+			var dir := Vector2.from_angle(angle + side * deg_to_rad(15.0))
+			draw_lane(self, at + dir * 10, at + dir * (10 + 60 * progress), dir.orthogonal() * 2.0,
+					edge if locked else strong)
 	elif kind == WorldSim.ENEMY_PUFFBALL:
 		var reach := float(sim.get_burst_reach())
 		draw_circle(at, reach, faint)
-		draw_circle(at, reach * progress, strong)
+		draw_circle(at, reach * progress, Color(WARN, 0.25))
 		draw_arc(at, reach, 0.0, TAU, 40, edge if locked else strong, 1.5 if locked else 1.0)
 	else:
 		var reach := CASK_LANE if kind == WorldSim.ENEMY_CASK else LEAP
-		draw_set_transform(at, angle)
-		draw_rect(Rect2(0, -radius, reach, radius * 2.0), faint)
-		draw_rect(Rect2(0, -radius, reach * progress, radius * 2.0), strong)
+		var dir := Vector2.from_angle(angle)
+		var half := dir.orthogonal() * radius
+		var end := at + dir * reach
+		draw_lane(self, at, end, half, faint)
+		draw_lane(self, at, at.lerp(end, progress), half, strong)
 		if locked:
-			draw_rect(Rect2(0, -radius, reach, radius * 2.0), edge, false, 1.0)
-	draw_set_transform(Vector2.ZERO)
+			draw_polyline([at + half, end + half, end - half, at - half], edge, 0.75)
+
+
+## Across the lane, fade from the centre to the floor at both sides.
+static func draw_lane(canvas: CanvasItem, at: Vector2, end: Vector2, half: Vector2, colour: Color) -> void:
+	if at.is_equal_approx(end):
+		return
+	var clear := Color(colour, 0.0)
+	for side in [-half, half]:
+		canvas.draw_polygon([at, end, end + side, at + side], [colour, colour, clear, clear])

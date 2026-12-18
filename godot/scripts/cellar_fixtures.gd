@@ -9,7 +9,6 @@ const STONE_EDGE := Color("625668")
 var _door := Vector2.ZERO
 var _shelves: Array[Vector2] = []
 var _braziers: Array[Vector2] = []
-var _posts: Array[Vector2] = []
 var _falloff := _make_falloff()
 var _wall_shadow := GradientTexture2D.new()
 
@@ -34,8 +33,7 @@ func place(tile: String, sprite: Sprite2D) -> void:
 			sprite.modulate = Color(0.88, 0.85, 0.88)
 		"b":
 			_braziers.append(feet)
-		"P":
-			_posts.append(feet)
+			sprite.set_meta("contact_size", Vector2.ZERO)  # the wall mount has its own shadow
 
 
 func draw(canvas: CanvasItem, atlas: Texture2D, size: Vector2i) -> void:
@@ -60,8 +58,6 @@ func draw(canvas: CanvasItem, atlas: Texture2D, size: Vector2i) -> void:
 	for feet in _braziers:
 		_draw_brazier(canvas, atlas, feet)
 	_draw_door(canvas, atlas)
-	for feet in _posts:
-		_draw_post(canvas, atlas, feet)
 
 
 ## Build a tall front face from the atlas's cap and brick courses.
@@ -129,8 +125,9 @@ func _draw_door(canvas: CanvasItem, atlas: Texture2D) -> void:
 	canvas.draw_set_transform(Vector2.ZERO)
 
 
-func _draw_post(canvas: CanvasItem, atlas: Texture2D, feet: Vector2) -> void:
-	_shadow(canvas, feet + Vector2(2, 0), Vector2(26, 10), 0.85)
+static func draw_post_base(canvas: CanvasItem, atlas: Texture2D, feet: Vector2) -> void:
+	canvas.draw_texture_rect(Lights.texture(), Rect2(feet + Vector2(-13, -5), Vector2(28, 12)),
+		false, Color("16121d", 0.85))
 	canvas.draw_set_transform(feet)
 	canvas.draw_colored_polygon(PackedVector2Array([
 		Vector2(-8, 0), Vector2(-6, -3), Vector2(1, -3.5), Vector2(7, -2.5),
@@ -152,7 +149,7 @@ func _shadow(canvas: CanvasItem, center: Vector2, size: Vector2, opacity: float)
 
 
 ## Cut the sill and socket surfaces from the room's own paving, at its original pixel scale.
-func _draw_stone(canvas: CanvasItem, atlas: Texture2D, edge: PackedVector2Array,
+static func _draw_stone(canvas: CanvasItem, atlas: Texture2D, edge: PackedVector2Array,
 		origin: Vector2, source: Vector2, tint: Color) -> void:
 	var uv := PackedVector2Array()
 	for point in edge:

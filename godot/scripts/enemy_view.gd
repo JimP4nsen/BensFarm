@@ -17,6 +17,7 @@ const SHEETS := [preload("res://art/turnip.png"), preload("res://art/cask.png"),
 const WHEEL_RADIUS := 23.0  # of the rolling cask, in pixels of its sheet
 
 var health := 1.0
+var ground_position := Vector2.ZERO  ## Feet stay on the ground while the sprite lifts or rotates.
 
 var _kind: int
 var _flash := 0
@@ -45,7 +46,8 @@ func show_state(at: Vector2, state: int, direction: Vector2, health_now: float, 
 	health = health_now
 	_flash = maxi(0, _flash - 1)
 
-	position = at.round()
+	ground_position = at.round()
+	position = ground_position
 	offset = Vector2(-_size.x / 2.0, -_size.y)
 	rotation = 0.0
 	scale = Vector2.ONE * DETAIL_SCALE

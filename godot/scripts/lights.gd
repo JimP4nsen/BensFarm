@@ -245,15 +245,15 @@ func _show_fires(sim: WorldSim, tick: int) -> void:
 
 
 ## Where the shadow of something standing at `ground` points, per pixel of its height, from the lights near it.
-## Its own lights throw no shadow of it.
+## Scenery uses fixed sources. Combatants also react to moving lights, except their own.
 func shadow(ground: Vector2, owner: Node) -> Vector2:
 	var away := Vector2.ZERO
 	for source in _sources:
 		away += _away(source, ground, owner)
-	if not owner.has_meta("furniture"):  # Ben's glow never makes furniture cast a shadow
+	if owner is PlayerView or owner is EnemyView:
 		away += _away(_glow, ground, owner)
-	for fire in _fires:
-		away += _away(fire, ground, owner)
+		for fire in _fires:
+			away += _away(fire, ground, owner)
 	return away
 
 

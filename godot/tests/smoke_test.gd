@@ -680,7 +680,6 @@ func clear_room() -> bool:
 			break
 	for action in ["move_left", "move_right", "move_up", "move_down", "attack", "potion"]:
 		Input.action_release(action)
-	fast(60)  # the last swing ends
 	return sim.is_room_clear()
 
 
@@ -692,6 +691,7 @@ func check_cellar() -> void:
 	talk_through([])
 	check(main.area == "cellar_1" and sim.get_room() == 1, "the well leads into the cellar")
 	check(sim.get_food(WorldSim.FOOD_CARROT) == 3, "with three carrots")
+	check(not main._map._exit_rope.visible, "the exit rope stays hidden during the fight")
 	sim.stand_below("d")
 	fast(1)
 	# "Money and things" gave him pepper oil too: the flask comes along as a third slot.
@@ -716,9 +716,15 @@ func check_cellar() -> void:
 	press("interact")
 	check(sim.get_room() == 2 and main.area == "cellar_2", "and leads to the second room")
 	check(sim.get_player_health() == health, "wounds stay")
+	var rope: Sprite2D = main._map._exit_rope
+	check(not rope.visible, "the next room starts with its rope hidden too")
 	check(clear_room(), "the second room can be cleared")
+	check(rope.visible and rope.region_rect.size.y < rope.texture.get_height(), "the rope starts lowering after the fight")
 	sim.stand_below("U")
+	fast(1)
+	check(not main.hud.prompt.contains("climb up"), "the climb prompt waits for the rope to reach the floor")
 	fast(200)
+	check(rope.region_rect.size == rope.texture.get_size(), "the rope has fully descended")
 	var loot := sim.get_loot(WorldSim.LOOT_ORE)
 	check(loot > 0, "there is ore")
 	check(main.hud.prompt.contains("climb up"), "the rope leads up")

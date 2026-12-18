@@ -129,9 +129,10 @@ func _draw_water() -> void:
 	if _pouring == 0 or frame == 0:
 		return
 	var spout := _from_feet(POUR_SPOUTS[_pour_facing][frame - 1])
+	var target := transform.affine_inverse() * _pour_at
 	for i in 5:
 		var fall := fposmod(_steps * 0.09 + i / 5.0, 1.0)
-		var landing := _pour_at - position + Vector2(i % 3 - 1, 0)
+		var landing := target + Vector2(i % 3 - 1, 0)
 		var at := spout.lerp(landing, fall) + Vector2(0, -16.0 * fall * (1.0 - fall))
 		_water.draw_rect(Rect2(at.round(), Vector2(0.5, 1.0)), Color(0.63, 0.82, 0.86, 0.8))
 

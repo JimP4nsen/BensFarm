@@ -7,12 +7,12 @@ extends Node2D
 
 const SUN_ALPHA := 0.38
 const LAMP_ALPHA := 0.45
-const VIEW := Vector2(330, 220)  # around Ben, in pixels of the simulation: the screen and the tallest picture
+const VIEW := Vector2(330, 220)  # half the screen plus room for off-screen casters, in simulation pixels
 const SHORTEST := 0.02  # per pixel of height; shorter shadows are left out
 
 var things: Node2D  ## MapView.things: the pictures that throw shadows
 var lights: Lights
-var ben: Node2D
+var floor_clip := Rect2()  ## House floor bounds in map coordinates, empty outdoors and in cellars.
 
 var _sun := CanvasGroup.new()
 var _lamps := CanvasGroup.new()
@@ -21,10 +21,20 @@ var _lamp_canvas := Node2D.new()
 
 
 func _ready() -> void:
+	var layer: CanvasItem = self
+	if floor_clip.has_area():
+		var clip := Control.new()
+		clip.position = floor_clip.position
+		clip.size = floor_clip.size
+		clip.clip_contents = true
+		clip.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		add_child(clip)
+		layer = clip
 	for pair in [[_sun, _sun_canvas, SUN_ALPHA], [_lamps, _lamp_canvas, LAMP_ALPHA]]:
 		var group: CanvasGroup = pair[0]
 		group.self_modulate = Color(0, 0, 0, pair[2])
-		add_child(group)
+		group.position = -floor_clip.position
+		layer.add_child(group)
 		group.add_child(pair[1])
 	_sun_canvas.draw.connect(_draw_shadows.bind(_sun_canvas, true))
 	_lamp_canvas.draw.connect(_draw_shadows.bind(_lamp_canvas, false))
@@ -39,11 +49,13 @@ func advance() -> void:
 
 
 func _draw_shadows(canvas: Node2D, by_sun: bool) -> void:
-	var centre := ben.position
+	var centre := get_global_transform_with_canvas().affine_inverse() * get_viewport_rect().get_center()
 	for thing in things.get_children():
 		if not thing is Node2D or not thing.visible or thing.has_meta("flat"):
 			continue
 		var ground: Vector2 = thing.position
+		if thing is EnemyView:
+			ground = thing.ground_position
 		if absf(ground.x - centre.x) > VIEW.x or absf(ground.y - centre.y) > VIEW.y:
 			continue
 		var away := lights.sun if by_sun else lights.shadow(ground, thing)
