@@ -104,6 +104,22 @@ each root and animates the flames above it.
 What must stay readable whatever the art: a root that lies on the floor can be cut (the game outlines it pale), a
 burning one is gone for good when cut, and the red band on the floor shows where the next lash comes down.
 
+## 9. The Miller (M7a, delivered)
+`godot/scripts/mill_view.gd` layers these sprites over the cellar floor atlas. Generate the sheets with
+`python tools/art/make_mill_art.py --output-dir godot/art`.
+
+| File | Size | Content |
+|---|---|---|
+| `miller.png` | 7 frames of 112 x 120, feet at bottom centre | Rest, heave, brace, swat, hurt, breathing and swat windup. A blue tint and drips mark the open sluice |
+| `millstone.png` | 52 x 52 | Grooved stone with a square iron hub. The game rotates it as it rolls |
+| `mill_frame.png` | 48 x 84 | Braced, iron-bound timber on tile `\|`. The bottom edge is the ground anchor |
+| `mill_beam.png` | 3 cells of 32 x 32 | Tiling timber, end cap and brass rope eye for the race crossings (`"`) |
+| `race.png` | 8 columns x 4 rows of 32 x 32 | Animation phases in the direction of the current. Rows are open water, top bank, bottom bank and both banks |
+| `mill_furrow.png` | 32 x 32 | Water texture that scrolls along the stone's route and fades as the furrow drains |
+
+What must stay readable: the lane on the floor shows where the stone will roll, it turns solid once his aim is fixed,
+and a pulsing ring marks a frame that will jam it. Only then, while he strains at the chain, can he be hurt.
+
 ## Not yet
 Icons for skills. The list will follow here. The four special attacks are drawn in code for now: the whirlwind spins Ben's
 frames round with the scythe, the hammer's earthquake is a zigzag crack on the floor, the vault lifts the charge pose. A

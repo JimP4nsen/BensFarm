@@ -151,6 +151,13 @@ int World::state_steps(const Enemy &e) const {
         default: return 0;
         }
     }
+    if (e.kind == EnemyKind::Miller || e.kind == EnemyKind::Stone) {
+        const Enemy *m = e.kind == EnemyKind::Miller ? &e : owner_of(e);
+        const bool flood = m && flooded(*m);
+        if (e.state == EnemyState::Pinned) return flood ? kFloodStrainSteps : kStrainSteps;
+        if (e.kind == EnemyKind::Stone && e.state == EnemyState::Windup) return flood ? kFloodWindup : kHeaveWindup;
+        if (e.kind == EnemyKind::Stone && e.state == EnemyState::Recover) return kStoneRest;
+    }
     if (e.kind == EnemyKind::Rootmother) {
         switch (e.state) {
         case EnemyState::Buried: return kBuriedSteps;
@@ -192,7 +199,8 @@ Vec World::body_point(const Enemy &e, Vec from) const {
 bool World::vulnerable(const Enemy &e) const {
     if (e.state == EnemyState::Emerge || e.health <= 0) return false;
     if (e.kind == EnemyKind::Rootmother) return e.state == EnemyState::Uprooted;
-    if (e.kind == EnemyKind::Snag) return false;
+    if (e.kind == EnemyKind::Snag || e.kind == EnemyKind::Stone) return false;
+    if (e.kind == EnemyKind::Miller) return e.state == EnemyState::Pinned;
     if (e.state == EnemyState::Tangled) return !e.knot.zero() && e.fire > 0;
     if (e.kind == EnemyKind::Root) {
         const Enemy *owner = owner_of(e);

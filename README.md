@@ -4,7 +4,7 @@ A pixel-art game that crosses a cosy farm with hack-and-slash dungeons. Godot 4.
 with CMake, for Windows and Android (Retroid Pocket 6). The plan is in `todo.md`, the story in `design/story.md`.
 
 ## Layout
-- `core/` - rules and simulation, no Godot dependency: `world` (the step), `player`, `enemy`, `boss` (the Rootmother), `replay`, `tile_map`;
+- `core/` - rules and simulation, no Godot dependency: `world` (the step), `player`, `enemy`, `boss` (the Rootmother), `mill` (the Drowned Mill: the race, furrows, the Miller and his stone), `replay`, `tile_map`;
   all numbers of the fight are in `combat.h`, also the floors of the cellar and their rooms (`kFloors`); `farm` (day, field, money, friendship, save; its numbers are in `farm.h`), `winch`,
   `story` (the language of the `.story` files, conversations)
 - `bindings/` - GDExtension wrapper classes (`WorldSim`, `FarmSim`, `WinchSim`)
@@ -17,9 +17,10 @@ with CMake, for Windows and Android (Retroid Pocket 6). The plan is in `todo.md`
 - `tools/art/make_farm_art.py` - original M2 sprites for farming, trade, the cellar, and the winch
 - `tools/art/make_town_art.py` - first version of the town's people, houses and street furniture
 - `tools/art/make_home_art.py` - first version of the inside of the house, and the watering can
-- `godot/tools/` - scripts that save pictures of the fight, of the Rootmother's room (`boss_shots.gd`, also with pepper oil), of the town, of light and shadows through the day (`light_shots.gd`), of the fence by the pond as it becomes a hedge with a gate (`hedge_shots.gd`), and of every layout of the cellar's wave rooms (`room_shots.gd`)
+- `godot/tools/` - scripts that save pictures of the fight, of the Rootmother's room (`boss_shots.gd`, also with pepper oil), of the town, of light and shadows through the day (`light_shots.gd`), of the fence by the pond as it becomes a hedge with a gate (`hedge_shots.gd`), of every layout of the cellar's wave rooms (`room_shots.gd`), and of the Miller's arena (`mill_shots.gd -- <folder> [seconds] [between] [weapon]`, needs a window)
 - `tools/art/make_training_art.py` - fallback sprites for the later waves and training room
 - `tools/art/make_boss_art.py` - fallback Rootmother sprite
+- `tools/art/make_mill_art.py` - the Drowned Mill's boss, stone, timber and water sprites
 - `tools/audio/make_sounds.py` - the sound effects (`python tools/audio/make_sounds.py heave` makes only that one).
   `scripts/sfx.gd` plays them, `scripts/music.gd` plays the music; `Music.play(song, room, fade)` fades between
   places, `Music.set_level` makes one quiet for a while
@@ -47,8 +48,8 @@ If Windows blocks the script: `powershell -ExecutionPolicy Bypass -File build.ps
 Gamepad buttons go by their printed label. On Android the Nintendo layout of the Retroid is assumed (A on the right).
 The button names on the screen follow what was used last. The training room is in the pause menu.
 The game is saved every morning, in `user://farm.save` (on Windows `%APPDATA%\Godot\app_userdata\Bens Farm`).
-Debug builds: F3 timing, F5 training room, F6 the Rootmother, F9 40 enemies (also in the pause menu, with "save replay",
-"money and things" and, in a fight, "fill the special's bar"; the Rootmother is in the pause menu of the training room).
+Debug builds: F3 timing, F5 training room, F6 the Rootmother, F7 the Miller, F9 40 enemies (also in the pause menu, with "save replay",
+"money and things" and, in a fight, "fill the special's bar"; the Rootmother and the Miller are in the pause menu of the training room).
 
 | | Gamepad | Keyboard | In menus |
 |---|---|---|---|
@@ -103,6 +104,7 @@ Pass sprite names without `.png` to select individual outputs, for example
 | `cellar_furniture.png` | Wall chains (`[`), grates (`]`), and the side view of the shelf (`h`) |
 | `supply_shelf.png` | Alternate cellar shelf stocked with crates and casks. The first 96 × 80 frame faces front, and the 40 × 76 frame beside it faces sideways |
 | `rootmother.png` | Five front-facing 176 × 136 frames. She stands on the tiles `&` |
+| (drawn in code) | The Drowned Mill (`maps/miller.txt`, `scripts/mill_view.gd`): `<` and `>` are the mill race flowing left or right, `"` a beam over it to swing across with the rope, `\|` a frame the stone jams on (solid), `$` the Miller's niche |
 | `snags.png` | Four 48 × 32 frames for cellar snags, in order: single (`^`), charred single, braided (`=`), charred braided |
 | `root.png`, `root_tip.png`, `root_burning.png`, `stump.png` | Repeating bark, claw tip, two frames of fire, and cut roots. `boss_view.gd` bends and animates them |
 | `crops.png` | 32 × 36 frames; rows carrot, cabbage, pepper; columns seeds, sprout, half grown, ripe |

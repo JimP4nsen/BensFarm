@@ -5,8 +5,8 @@
 namespace bf {
 
 namespace {
-constexpr std::string_view kSolid = "~T{rf-)#RDXCBWuHPbhwdkSAnixgYyNtIMG1234_jZaVKQ&*J+}!;[]^=";
-constexpr std::string_view kWalkable = ".,s@/clpmL:eoUqvzOE56789F%";
+constexpr std::string_view kSolid = "~T{rf-)#RDXCBWuHPbhwdkSAnixgYyNtIMG1234_jZaVKQ&*J+}!;[]^=|$";
+constexpr std::string_view kWalkable = ".,s@/clpmL:eoUqvzOE56789F%<>\"";
 } // namespace
 
 std::string TileMap::load(std::string_view text) {
@@ -59,7 +59,26 @@ bool TileMap::soil(int x, int y) const {
 }
 
 bool TileMap::hookable(int x, int y) const {
-    return at(x, y) == 'P' || at(x, y) == 'f' || at(x, y) == ')';
+    return std::string_view("Pf)|\"").find(at(x, y)) != std::string_view::npos;
+}
+
+int TileMap::flow(int x, int y) const {
+    const char c = at(x, y);
+    if (c == '<') return -1;
+    if (c == '>') return 1;
+    if (c != '"') return 0;
+    // Under a beam the water runs as it does beside it.
+    for (int d = 1; d < width_; ++d) {
+        for (const int side : {x - d, x + d}) {
+            if (at(side, y) == '<') return -1;
+            if (at(side, y) == '>') return 1;
+        }
+    }
+    return 0;
+}
+
+bool TileMap::water(int x, int y) const {
+    return std::string_view("<>\"").find(at(x, y)) != std::string_view::npos;
 }
 
 } // namespace bf

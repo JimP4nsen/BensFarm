@@ -13,6 +13,7 @@ add_library(bf_core STATIC
     core/boss.cpp
     core/enemy.cpp
     core/farm.cpp
+    core/mill.cpp
     core/music/loop_generator.cpp
     core/music/sketches.cpp
     core/music/song_player.cpp
@@ -60,6 +61,7 @@ if(NOT CMAKE_CROSSCOMPILING)
         tests/test_story.cpp
         tests/test_combat.cpp
         tests/test_boss.cpp
+        tests/test_mill.cpp
         tests/test_farm.cpp
         tests/test_world.cpp
     )

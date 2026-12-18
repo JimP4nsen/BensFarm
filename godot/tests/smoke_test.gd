@@ -84,6 +84,7 @@ func _run() -> void:
 
 	await check_training(sim)
 	check_boss(sim)
+	check_mill(sim)
 	await check_menu(sim)
 	check_labels()
 	check_field()
@@ -317,6 +318,39 @@ func check_boss(sim: WorldSim) -> void:
 	check(main.hud.prompt.contains("try again"), "and she can be tried again")
 	check(main.hud.note.size() >= 2 and main.hud.note[-1].contains("brazier"), "with a hint how to keep her roots off")
 	check(sim.check_replay(sim.get_replay()) == "", "a replay of her fight ends the same")
+	main.enter("training", 1)
+
+
+func check_mill(sim: WorldSim) -> void:
+	main.enter(main.MILLER, 1)
+	check(main.area == main.MILLER and sim.get_miller().y > 0, "the Miller waits in his arena")
+	check(main._mill != null and main._enemies.is_empty(), "the Miller and his stone are drawn by MillView")
+	var heard := {}
+	var wet := false
+	Input.action_press("move_up")  # into the race, where it carries him, and up to the Miller
+	for i in 60 * 40:
+		if sim.get_player_position().x < sim.get_map_size().x * MapView.TILE / 2.0 + 20.0:
+			Input.action_press("move_right")  # under him, past the middle frame
+		else:
+			Input.action_release("move_right")
+		fast(1)
+		wet = wet or sim.is_player_wet()
+		var events := sim.get_events()
+		for k in range(0, events.size(), WorldSim.EVENT_STRIDE):
+			heard[events[k]] = true
+		if sim.get_player_state() == WorldSim.STATE_DEAD:
+			break
+	Input.action_release("move_up")
+	Input.action_release("move_right")
+	check(wet and heard.has(WorldSim.EVENT_SPLASH), "the race wets him")
+	check(heard.has(WorldSim.EVENT_HEAVE) and heard.has(WorldSim.EVENT_ROLL), "he heaves his stone and it rolls")
+	check(not heard.has(WorldSim.EVENT_JAM), "a stone that no frame stops does not jam")
+	check(sim.get_furrows().size() > 0 or heard.has(WorldSim.EVENT_HAUL), "it leaves a furrow, and he hauls it back")
+	check(sim.get_player_state() == WorldSim.STATE_DEAD, "standing beside him is deadly")
+	fast(main.DEAD_STEPS + 30)
+	check(main.hud.prompt.contains("try again"), "and he can be tried again")
+	check(main.hud.note.size() >= 2 and main.hud.note[-1].contains("frame"), "with a hint how to open him up")
+	check(sim.check_replay(sim.get_replay()) == "", "a replay of his fight ends the same")
 	main.enter("training", 1)
 
 

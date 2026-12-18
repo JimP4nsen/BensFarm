@@ -50,7 +50,7 @@ void World::step_player(const Input &input) {
     switch (p.state) {
     case PlayerState::Walk:
         if (try_dodge(move) || try_hitch(input, move) || try_active(input, move) || try_swing(input, move)) break;
-        walk(move, kWalkSpeed);
+        walk(move, p.wet ? kWadeSpeed : kWalkSpeed);
         break;
     case PlayerState::Swing:
         step_swing(input, move);
@@ -265,6 +265,7 @@ bool World::try_hitch(const Input &input, Vec move) {
     player_.facing = facing_of(player_.dir, player_.facing);
     player_.hook = player_.pos();
     player_.hooked = 0;
+    player_.land = {};
     set_player_state(PlayerState::Hitch);
     event(EventType::Throw, player_.pos());
     return true;
@@ -276,6 +277,7 @@ void World::end_hitch(bool landed) {
         e->timer = kStaggerSteps - kHitchStagger; // longer than usual: time for a swing
     }
     player_.hitch_pause = kHitchPause;
+    player_.land = {};
     set_player_state(PlayerState::Walk);
     if (landed) land();
     player_.hooked = 0;
@@ -626,6 +628,21 @@ void World::step_hook() {
     const int row = p.hook.y / px(kTileSize);
     if (map_.hookable(column, row)) {
         event(EventType::Hook, p.hook);
+        if (map_.water(column, row)) { // a beam: he swings under it and comes down as far beyond it
+            const Vec beam{column * px(kTileSize) + px(kTileSize) / 2, row * px(kTileSize) + px(kTileSize) / 2};
+            const Vec across = beam - p.pos();
+            const int far = length(across);
+            p.hook = beam;
+            p.land = beam;
+            for (int d = 4; px(d) <= far; d += 4) { // up to a wall
+                const Vec at = beam + with_length(across, px(d));
+                if (map_.solid(at.x / px(kTileSize), (at.y - 1) / px(kTileSize)) ||
+                    map_.solid(at.x / px(kTileSize), (at.y - kBodyHeight) / px(kTileSize))) {
+                    break;
+                }
+                p.land = at;
+            }
+        }
         set_player_state(PlayerState::Fly);
     } else if (map_.solid(column, row) || length(p.hook - p.pos()) >= px(kHitchRange)) {
         end_hitch();
@@ -640,9 +657,10 @@ void World::step_fly() {
         return;
     }
     if (e) p.hook = e->pos();
-    const Vec to = p.hook - p.pos();
+    const Vec target = p.land.zero() ? p.hook : p.land;
+    const Vec to = target - p.pos();
     const bool free = move_player(with_length(to, std::min(kHitchPull, length(to))));
-    const bool arrived = length(p.hook - p.pos()) <= px(e ? kHitchArrive : 4);
+    const bool arrived = length(target - p.pos()) <= px(e ? kHitchArrive : 4);
     if (arrived && e) hit_enemy(*e, strength(kHitchDamage), kHitchPoise, {});
     if (arrived || !free) {
         p.safe = std::max(p.safe, 10);

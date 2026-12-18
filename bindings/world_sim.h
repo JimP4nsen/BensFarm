@@ -102,6 +102,14 @@ public:
     int get_enemy_radius(int kind) const;
     int get_burst_reach() const { return bf::kBurstReach; }
     Vector2i get_boss() const;   // the Rootmother's progress marks left and at first; 0, 0: no Rootmother
+    // The Miller: health left and at first; 0, 0: no Miller. Whether his sluice is open (the second half).
+    Vector2i get_miller() const;
+    bool is_flooded() const;
+    // x1, y1, x2, y2 (the water runs from 1 to 2), share of its time left; per furrow.
+    PackedFloat32Array get_furrows() const;
+    Vector2 get_current(const Vector2 &at) const; // pixels per second the water carries what stands there
+    bool is_player_wet() const { return world_.player().wet; }
+    Vector2 get_landing() const; // swinging under a beam: where he comes down; zero otherwise
     float get_sweep_arc() const; // radians a root turns when it sweeps back
     int get_lash_width() const { return bf::kPlayerRadius + bf::kLashWidth; } // from the line of a lash: what hurts
 

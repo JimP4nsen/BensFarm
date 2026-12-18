@@ -289,4 +289,112 @@ inline bf::Input root_input(const bf::World &w, int step) {
     return in;
 }
 
+// --- Against the Miller ------------------------------------------------------------------
+// Waits behind a frame of the mill, so that the stone jams on it; keeps out of the line of a stone that will not jam,
+// and of one that rolls or is hauled back; while he strains at the chain it goes up beside the furrow and strikes him.
+// `bait` false: it never stands behind a frame, it only keeps out of the way and strikes when it can.
+
+namespace detail {
+
+inline std::vector<bf::Vec> frames(const bf::World &w) {
+    std::vector<bf::Vec> out;
+    for (int y = 0; y < w.map().height(); ++y) {
+        for (int x = 0; x < w.map().width(); ++x) {
+            if (w.map().at(x, y) == '|') out.push_back({bf::px(x * bf::kTileSize + 8), bf::px(y * bf::kTileSize + 8)});
+        }
+    }
+    return out;
+}
+
+// Straight there, round a frame or a post in the way.
+inline bf::Input go(const bf::World &w, bf::Vec to, int buttons = 0) {
+    using namespace bf;
+    const Vec from = w.player().pos();
+    if (length(to - from) < px(3)) return {0, 0, 0, 0, buttons};
+    const Vec dir = with_length(to - from, kUnit);
+    const Vec probe = from + with_length(dir, px(12)) - Vec{0, px(3)};
+    if (w.map().solid(probe.x / px(kTileSize), probe.y / px(kTileSize))) {
+        // Along it, on the side away from its middle, and a little on.
+        const Vec middle{probe.x / px(kTileSize) * px(kTileSize) + px(8), probe.y / px(kTileSize) * px(kTileSize) + px(8)};
+        Vec along{-dir.y, dir.x};
+        if (dot(along, from - middle) < 0) along = -along;
+        const Vec d = with_length(along + Vec{dir.x / 4, dir.y / 4}, kAxisMax);
+        return {d.x, d.y, 0, 0, buttons};
+    }
+    // Water that runs against him: across it, never up it.
+    const Vec current = w.current_at(from);
+    if (!current.zero() && dot(current, dir) < 0) {
+        Vec across{-current.y, current.x};
+        if (dot(across, dir) < 0) across = -across;
+        const Vec d = with_length(across, kAxisMax);
+        return {d.x, d.y, 0, 0, buttons};
+    }
+    return towards(from, to, buttons);
+}
+
+} // namespace detail
+
+inline bf::Input mill_input(const bf::World &w, int step, bool bait = true) {
+    using namespace bf;
+    using namespace detail;
+    const Player &p = w.player();
+    const Enemy *m = w.miller();
+    if (!m || p.state == PlayerState::Dead) return {};
+    const Enemy *s = nullptr;
+    for (const Enemy &e : w.enemies()) s = e.kind == EnemyKind::Stone ? &e : s;
+    if (!s) return {};
+    const auto press = [step](int button) { return step % 2 == 0 ? button : 0; };
+    const Vec rest = m->pos() + Vec{0, px(kStoneAhead)};
+    // Out of the stone's way.
+    const bool locked = s->state == EnemyState::Windup && s->timer > w.state_steps(*s) - kHeaveAim;
+    Vec a = rest;
+    Vec b = rest + with_length(s->dir, s->reach);
+    if (s->state == EnemyState::Act) a = s->pos();
+    if (s->state == EnemyState::Sweep) b = s->pos();
+    const bool danger = (locked && s->turn == 0) || s->state == EnemyState::Act || s->state == EnemyState::Sweep ||
+                        (s->state == EnemyState::Recover && s->timer > w.state_steps(*s) - 20);
+    const Vec on = closest_on_line(a, b, p.pos());
+    if (danger && length(p.pos() - on) < px(spec(EnemyKind::Stone).radius + 16)) {
+        Vec off{-s->dir.y, s->dir.x}; // straight off its line, to the side he is on
+        if (dot(off, p.pos() - on) < 0) off = -off;
+        const Vec d = with_length(off, kAxisMax);
+        const bool close = length(p.pos() - s->pos()) < px(40) && s->state != EnemyState::Windup;
+        return {d.x, d.y, 0, 0, close ? press(kDodge) : 0};
+    }
+    // His swat: away from him as soon as he no longer strains.
+    if (m->state != EnemyState::Pinned && length(p.pos() - m->pos()) < px(spec(EnemyKind::Miller).attack_range + 30)) {
+        const Vec d = with_length(p.pos() - m->pos() + Vec{0, px(20)}, kAxisMax);
+        return {d.x, d.y, 0, 0, 0};
+    }
+    if (m->state == EnemyState::Pinned) { // he strains: up beside the furrow, and strike
+        // The side the race runs to, so that it does not carry him into the furrow; with no race, his own.
+        int side = p.x < m->x ? -1 : 1;
+        for (int y = m->y; y < w.map().height() * px(kTileSize); y += px(kTileSize)) {
+            const int flow = w.map().flow(m->x / px(kTileSize), y / px(kTileSize));
+            if (flow != 0) {
+                side = flow;
+                break;
+            }
+        }
+        const Vec spot = m->pos() + Vec{side * px(28), px(20)};
+        if (length(spot - p.pos()) > px(6)) return go(w, spot);
+        Input in = towards(p.pos(), m->pos(), press(kAttack));
+        in.x = in.y = 0;
+        return in;
+    }
+    // Behind the frame closest to him, as seen from the stone; without baiting, on open floor below the race.
+    if (!bait) return go(w, m->pos() + Vec{px(170), px(72)});
+    Vec best = p.pos() + Vec{0, px(40)};
+    int closest = 1 << 30;
+    for (const Vec frame : frames(w)) {
+        const Vec spot = frame + with_length(frame - rest, px(36));
+        if (length(spot - p.pos()) < closest) {
+            closest = length(spot - p.pos());
+            best = spot;
+        }
+    }
+    // Far from him while the stone is out, so his swat does not reach.
+    return go(w, best);
+}
+
 } // namespace bf_test

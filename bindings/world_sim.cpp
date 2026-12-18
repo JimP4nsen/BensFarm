@@ -278,15 +278,18 @@ PackedFloat32Array WorldSim::get_enemies() const {
         *at++ = share(e.health, e.max_health);
         *at++ = share(e.timer, world_.state_steps(e));
         *at++ = pixels(e.length);
-        *at++ = static_cast<float>(e.fire);
+        *at++ = static_cast<float>(e.kind == bf::EnemyKind::Stone ? e.turn : e.fire); // a stone: 1 if a frame will jam it
         // The last steps of a windup, when it no longer turns after Ben: a root's lash, or any other attack (then
         // the sword's blow breaks it off, and a roll is due).
-        const int aim = bf::spec(e.kind).anchored ? bf::kLashAim : bf::kAimLockSteps;
+        const int aim = e.kind == bf::EnemyKind::Stone ? bf::kHeaveAim : bf::spec(e.kind).anchored ? bf::kLashAim : bf::kAimLockSteps;
         const bool locked = e.state == bf::EnemyState::Windup && world_.state_steps(e) - e.timer < aim;
         *at++ = static_cast<float>(e.state == bf::EnemyState::Windup ? (locked ? 1 : 0) : e.turn);
         const bool aiming_root = e.kind == bf::EnemyKind::Root && e.state == bf::EnemyState::Windup;
-        const bf::Vec fire = aiming_root ? world_.lash_brazier(e) : e.fire_origin;
+        // A grindstone: the Miller's feet, where its chain is held, and where it will stop (or has stopped).
+        const bf::Enemy *owner = e.kind == bf::EnemyKind::Stone ? world_.owner_of(e) : nullptr;
+        const bf::Vec fire = owner ? owner->pos() : aiming_root ? world_.lash_brazier(e) : e.fire_origin;
         const bf::Vec point = e.kind == bf::EnemyKind::Rootmother ? world_.body_point(e, {}) :
+                              owner ? owner->pos() + bf::Vec{0, bf::px(bf::kStoneAhead)} + bf::with_length(e.dir, e.reach) :
                               aiming_root ? world_.root_crossing(e) : e.knot;
         *at++ = pixels(fire.x);
         *at++ = pixels(fire.y);
@@ -352,6 +355,33 @@ Vector2i WorldSim::get_boss() const {
     const bf::Enemy *mother = world_.rootmother();
     return mother ? Vector2i(mother->health, mother->max_health) : Vector2i();
 }
+
+Vector2i WorldSim::get_miller() const {
+    const bf::Enemy *m = world_.miller();
+    return m ? Vector2i(m->health, m->max_health) : Vector2i();
+}
+
+bool WorldSim::is_flooded() const {
+    const bf::Enemy *m = world_.miller();
+    return m && world_.flooded(*m);
+}
+
+PackedFloat32Array WorldSim::get_furrows() const {
+    PackedFloat32Array out;
+    for (const bf::Furrow &f : world_.furrows()) {
+        const Vector2 from = pixels(f.from);
+        const Vector2 to = pixels(f.to);
+        for (const float value : {from.x, from.y, to.x, to.y, share(f.steps, f.life)}) out.push_back(value);
+    }
+    return out;
+}
+
+Vector2 WorldSim::get_current(const Vector2 &at) const {
+    const bf::Vec c = world_.current_at({static_cast<int>(at.x * bf::kSub), static_cast<int>(at.y * bf::kSub)});
+    return pixels(c) * static_cast<float>(bf::kStepsPerSecond);
+}
+
+Vector2 WorldSim::get_landing() const { return pixels(world_.player().land); }
 
 float WorldSim::get_sweep_arc() const {
     return static_cast<float>(bf::kSweepSteps) * std::atan2(static_cast<float>(bf::kSweepSin), static_cast<float>(bf::kSweepCos));
@@ -451,6 +481,12 @@ void WorldSim::_bind_methods() {
     BIND(get_enemy_radius, "kind");
     BIND(get_burst_reach);
     BIND(get_boss);
+    BIND(get_miller);
+    BIND(is_flooded);
+    BIND(get_furrows);
+    BIND(get_current, "at");
+    BIND(is_player_wet);
+    BIND(get_landing);
     BIND(get_sweep_arc);
     BIND(get_lash_width);
     BIND(get_wave);
@@ -520,6 +556,8 @@ void WorldSim::_bind_methods() {
     BIND_NUMBER(ENEMY_ROOT, bf::EnemyKind::Root);
     BIND_NUMBER(ENEMY_ROOTMOTHER, bf::EnemyKind::Rootmother);
     BIND_NUMBER(ENEMY_SNAG, bf::EnemyKind::Snag);
+    BIND_NUMBER(ENEMY_MILLER, bf::EnemyKind::Miller);
+    BIND_NUMBER(ENEMY_STONE, bf::EnemyKind::Stone);
     BIND_NUMBER(WAVE_KINDS, bf::kWaveKinds);
 
     BIND_NUMBER(ENEMY_EMERGE, bf::EnemyState::Emerge);
@@ -589,6 +627,11 @@ void WorldSim::_bind_methods() {
     BIND_NUMBER(EVENT_QUAKE, bf::EventType::Quake);
     BIND_NUMBER(EVENT_VAULT, bf::EventType::Vault);
     BIND_NUMBER(EVENT_CRIT, bf::EventType::Crit);
+    BIND_NUMBER(EVENT_HEAVE, bf::EventType::Heave);
+    BIND_NUMBER(EVENT_ROLL, bf::EventType::Roll);
+    BIND_NUMBER(EVENT_JAM, bf::EventType::Jam);
+    BIND_NUMBER(EVENT_HAUL, bf::EventType::Haul);
+    BIND_NUMBER(EVENT_SPLASH, bf::EventType::Splash);
 
     BIND_NUMBER(SKILL_NONE, bf::Skill::None);
     BIND_NUMBER(SKILL_BLADE, bf::Skill::Blade);

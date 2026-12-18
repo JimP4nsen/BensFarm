@@ -57,8 +57,12 @@ void World::hit_enemy(Enemy &e, int damage, int poise, Vec knock) {
         hit_rootmother(e, damage);
         return;
     }
-    if (e.kind == EnemyKind::Snag) { // a stump: only its roots can be cut
+    if (e.kind == EnemyKind::Snag || e.kind == EnemyKind::Stone) { // a stump, a grindstone: nothing to hurt
         if (damage > 0) event(EventType::Block, e.pos(), 1);
+        return;
+    }
+    if (e.kind == EnemyKind::Miller) {
+        hit_miller(e, damage);
         return;
     }
     const EnemySpec &s = spec(e.kind);
@@ -132,6 +136,10 @@ void World::step_enemy(Enemy &e) {
             step_root(e);
         } else if (e.kind == EnemyKind::Snag) {
             step_owner(e);
+        } else if (e.kind == EnemyKind::Miller) {
+            step_miller(e);
+        } else if (e.kind == EnemyKind::Stone) {
+            step_stone(e);
         } else {
             step_rootmother(e);
         }

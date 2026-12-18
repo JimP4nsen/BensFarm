@@ -12,6 +12,8 @@ const TOWN := "town"
 const HOME := "house"
 const TRAINING := "training"
 const BOSS := "rootmother"  # her room: the last floor of the cellar, and from the training room in debug builds
+const MILLER := "miller"  # his arena in the Drowned Mill; so far only from the training room in debug builds
+const ARENAS := [BOSS, MILLER]  # the bosses' rooms, which can be fought from the training room
 const FIRST_ROOM := "cellar_1"  # its fixtures are drawn into the wall
 ## Places to use with the interact button, by their letter on the map.
 const HOUSE := "C"
@@ -48,9 +50,13 @@ const CLUES := [
 	"A root. When the red line stops following him, step out of it",
 	"The Rootmother's shove. Keep away from her basket",
 	"A snag. Only its roots can be cut",
+	"The Miller's swat. Keep away from him unless he strains at the chain",
+	"The grindstone. Step out of its band before it rolls, or stand behind a frame of the mill",
 ]
-const KIND := ["turnip", "cask", "onion", "puffball", "spud", "root in the floor", "the Rootmother", "snag"]
-const KINDS := ["turnips", "casks", "onions", "puffballs", "spuds", "roots in the floor", "Rootmothers", "snags"]
+const KIND := ["turnip", "cask", "onion", "puffball", "spud", "root in the floor", "the Rootmother", "snag", "the Miller",
+	"grindstone"]
+const KINDS := ["turnips", "casks", "onions", "puffballs", "spuds", "roots in the floor", "Rootmothers", "snags", "Millers",
+	"grindstones"]
 const CROWD := 40
 ## The music on the way down the well and up again: the farm's fades out, a silence, the cellar's fades in (Music).
 const CLIMB_FADE := 1.2
@@ -77,7 +83,7 @@ const ROOTS := Color("7a5a2e")
 const WARD := Color("9fd4ff")
 ## What flies off an enemy, by WorldSim.ENEMY_* kind.
 const PIECES := [Color("c98abb"), Color("a06a3c"), Color("e8a45c"), Color("cdb7a0"), Color("b98a52"), Color("7a5434"),
-	Color("bd8650"), Color("5e4128")]
+	Color("bd8650"), Color("5e4128"), Color("e6dfcb"), Color("a39d90")]
 const EMBERS := Color("ffb547")
 const BARK := Color("7a5434")
 
@@ -117,6 +123,8 @@ var _enemies := {}  # id -> EnemyView
 var _ground_fx: GroundFx
 var _fight_fx: FightFx
 var _boss: BossView  # where roots grow: her room, and rooms with snags
+var _mill: MillView  # where the Miller is
+var _jams := 0  # stones jammed in this fight: the first one is explained
 var _lights: Lights
 var _shadows: Shadows
 var _cold_cuts := 0  # roots cut without fire in this fight: the first ones are explained
@@ -256,12 +264,12 @@ func enter(map_name: String, game_seed := -1) -> void:
 	var text := _map_text(map_name)
 	if map_name == FARM:
 		text = farm.shape_map(text)  # the hedge and its gate
-	if map_name not in [TRAINING, BOSS]:
+	if map_name != TRAINING and map_name not in ARENAS:
 		_training_weapon = farm.get_held_weapon()
 		_own_skills()
 		_practice = 0
 	var problem := sim.load_map(text, game_seed)
-	if map_name in [TRAINING, BOSS]:
+	if map_name == TRAINING or map_name in ARENAS:
 		# Her fight from training takes a full flask along if Ben has pepper oil; it costs him none.
 		problem = sim.load_training(text, game_seed, farm.get_weapon(), _training_weapon, _training_skill,
 				_practice if map_name == TRAINING else 0,
@@ -476,7 +484,9 @@ func _build(map_name: String, problem: String) -> void:
 		_map.queue_free()
 	_enemies.clear()
 	_map = MapView.new()
-	_map.build(sim, map_name == FIRST_ROOM)
+	# A shuffled room keeps the visuals of the floor it was assigned to.
+	var cellar_depth := sim.get_floor_count() - 1 if map_name == BOSS else sim.get_depth()
+	_map.build(sim, map_name == FIRST_ROOM, cellar_depth)
 	_map.scale = Vector2.ONE * WORLD_SCALE
 	add_child(_map)
 	_map.show_well(farm.has_well())
@@ -505,6 +515,14 @@ func _build(map_name: String, problem: String) -> void:
 		_boss.locked.connect(func(_at: Vector2) -> void: sfx.play("lock", 0.0))
 		_map.add_child(_boss)
 		_map.move_child(_boss, 1)  # over the ground and its marks, under everybody
+	_mill = null
+	_jams = 0
+	if sim.get_miller().y > 0:
+		_mill = MillView.new()
+		_mill.sim = sim
+		_map.add_child(_mill)
+		_map.move_child(_mill, 1)  # over the ground, under everybody
+		_mill.build(_map.things)
 	_lights = Lights.new()
 	_lights.build(sim, _map.props)
 	_map.add_child(_lights)
@@ -535,6 +553,8 @@ func _build(map_name: String, problem: String) -> void:
 		hud.say("Get ready")
 	elif map_name == BOSS:
 		hud.say("The Rootmother")
+	elif map_name == MILLER:
+		hud.say("The Miller")
 
 
 ## Roots in this map: hers, or a snag's. BossView draws them.
@@ -546,9 +566,9 @@ func _has_roots() -> bool:
 	return false
 
 
-## Her room, fought from the training room: no run, nothing to lose.
+## A boss's room, fought from the training room: no run, nothing to lose.
 func _training_boss() -> bool:
-	return area == BOSS and sim.get_room() == 0
+	return area in ARENAS and sim.get_room() == 0
 
 
 # --- The loop ---------------------------------------------------------------------
@@ -589,6 +609,8 @@ func _physics_process(_delta: float) -> void:
 	_fight_fx.advance()
 	if _boss:
 		_boss.advance()
+	if _mill:
+		_mill.advance()
 	_curtain.color.a = maxf(0.0, _curtain.color.a - 0.05)
 	_show()
 	_show_slots(controls)
@@ -626,8 +648,8 @@ func _show() -> void:
 	var enemies := sim.get_enemies()
 	for i in range(0, enemies.size(), WorldSim.ENEMY_STRIDE):
 		var id := int(enemies[i])
-		if int(enemies[i + 1]) in [WorldSim.ENEMY_ROOT, WorldSim.ENEMY_SNAG]:  # drawn by BossView
-			continue
+		if int(enemies[i + 1]) in [WorldSim.ENEMY_ROOT, WorldSim.ENEMY_SNAG, WorldSim.ENEMY_MILLER, WorldSim.ENEMY_STONE]:
+			continue  # drawn by BossView and MillView
 		seen[id] = true
 		if not _enemies.has(id):
 			_enemies[id] = EnemyView.new(int(enemies[i + 1]))
@@ -761,6 +783,8 @@ func _offer(controls: Node) -> void:
 			return
 		if area == BOSS:
 			hud.note = _boss_lines()
+		elif area == MILLER:
+			hud.note = _miller_lines()
 		hud.prompt = "%s: try again     %s: %s" % [controls.label("attack"), controls.label("dodge"),
 				"home to bed" if _sleep_after_training else "back to the farm"]
 		if _pressed("attack"):
@@ -816,6 +840,8 @@ func _defeat_lines(kind: int) -> Array:
 	var lines := ["He keeps %s" % (", ".join(kept) if kept else "nothing") + ("; lost %s" % ", ".join(lost) if lost else "")]
 	if sim.get_boss().y > 0:
 		lines.append_array(_boss_lines())
+	elif sim.get_miller().y > 0:
+		lines.append_array(_miller_lines())
 	elif kind >= 0:
 		lines.append(CLUES[kind])
 		if kind == WorldSim.ENEMY_ROOT:
@@ -933,10 +959,23 @@ func _boss_lines() -> Array:
 	return lines
 
 
+## After a defeat by the Miller: how far he is, and how to open him up.
+func _miller_lines() -> Array:
+	var miller := sim.get_miller()
+	var lines := ["The Miller has %d%% of his strength left" % ceili(100.0 * miller.x / maxf(1.0, miller.y))]
+	if sim.get_last_hurt_by() >= 0:
+		lines.append(CLUES[sim.get_last_hurt_by()])
+	if miller.x == miller.y:
+		lines.append("Stand behind a frame of the mill: the stone jams on it, and he has to strain at the chain")
+	else:
+		lines.append("The race carries you along; a beam over it swings you across with the rope")
+	return lines
+
+
 func _offer_cellar() -> Array:
 	hud.note = _stake_lines() if sim.get_room() > 0 and sim.is_room_clear() else []
 	if _training_boss() and sim.is_room_clear():
-		return ["fight her again", enter.bind(BOSS)]
+		return ["fight %s again" % ("her" if area == BOSS else "him"), enter.bind(area)]
 	if area == TRAINING and sim.near_tile(RACK, REACH):
 		return ["train with the %s" % Trade.WEAPONS[(_training_weapon + 1) % WorldSim.WEAPON_COUNT].to_lower(),
 				_swap_training_weapon]
@@ -1013,7 +1052,7 @@ func _song_here() -> String:
 		return "town"
 	if area == TRAINING:
 		return "training"
-	if area == BOSS:
+	if area in ARENAS:
 		return "boss"
 	return "cellar"
 
@@ -1035,7 +1074,7 @@ func _direct_music() -> void:
 	else:
 		var awake := sim.get_enemies().size() / WorldSim.ENEMY_STRIDE
 		target = 0.5 + 0.08 * minf(awake, 4.0) + (0.1 if moving else 0.0)
-		if sim.get_boss().y > 0:
+		if sim.get_boss().y > 0 or sim.get_miller().y > 0:
 			target = maxf(target, 0.8)
 	# Per step: falls 0.15 a second, so it does not flicker when he stops for a moment. It rises 0.4 a second in a fight,
 	# but only 0.05 in peace: a walk builds the music over a few bars (0.25, 0.375, 0.5, 0.625).
@@ -1126,6 +1165,13 @@ func _react() -> void:
 				if big:
 					_lights.flash(at + FightFx.HEIGHT, SPARK, 0.6, 8)
 				_jolt(5.0 if big else 2.0, 45 if big else 20, 0.7 if big else 0.3)
+			WorldSim.EVENT_KILL when value == WorldSim.ENEMY_MILLER:
+				sfx.play("rage", 0.0)
+				sfx.play("slam", 0.0)
+				_fight_fx.burst(at + Vector2(0, -30), PIECES[value], 70, 200.0, 5.0)
+				_fight_fx.burst(at + Vector2(0, -10), MillView.FOAM, 40, 170.0, 3.0)
+				_lights.flash(at + Vector2(0, -30), MillView.OPEN, 1.0, 40)
+				_jolt(12.0, 500, 1.0)
 			WorldSim.EVENT_KILL when value == WorldSim.ENEMY_ROOTMOTHER:
 				if _boss:
 					_boss.reveal_basket(at)
@@ -1317,10 +1363,40 @@ func _react() -> void:
 					hud.say("The root grows back")
 			WorldSim.EVENT_SWEEP_START:
 				sfx.play("rustle")
+			WorldSim.EVENT_FIERCE when _mill:
+				sfx.play("rage", 0.0)
+				sfx.play("crash", 0.0)
+				_fight_fx.burst(at, MillView.FOAM, 40, 160.0, 4.0)
+				_jolt(10.0, 400, 1.0)
+				hud.say("The sluice bursts open: the furrows stay flooded")
 			WorldSim.EVENT_FIERCE:
 				sfx.play("rage", 0.0)
 				_jolt(10.0, 400, 1.0)
 				hud.say("The Rootmother braids her last two roots")
+			WorldSim.EVENT_HEAVE:
+				sfx.play("heave", 0.0)
+				sfx.play("creak")
+				_fight_fx.burst(at, DUST, 8, 50.0, 3.0)
+			WorldSim.EVENT_ROLL:
+				sfx.play("crank")
+				_fight_fx.dust(at, 8, 70.0)
+				_jolt(3.0, 60, 0.5)
+			WorldSim.EVENT_JAM:
+				sfx.play("clonk", 0.0)
+				sfx.play("crash")
+				_fight_fx.burst(at, SPARK, 14, 140.0)
+				_fight_fx.burst(at, DUST, 16, 100.0, 4.0)
+				_fight_fx.ring(at, MillView.OPEN, 30.0, 14, 2.5)
+				_lights.flash(at, SPARK, 0.8, 14)
+				_jolt(7.0, 100, 0.9)
+				_jams += 1
+				if _jams == 1:
+					hud.say("Jammed! He strains at the chain: now")
+			WorldSim.EVENT_HAUL:
+				sfx.play("crank")
+			WorldSim.EVENT_SPLASH:
+				sfx.play("water", 0.12, -6.0)
+				_fight_fx.burst(at, MillView.FOAM, 8 if value == 0 else 4, 60.0, 2.0)
 			WorldSim.EVENT_TANGLE:
 				sfx.play("creak", 0.0)
 				_fight_fx.burst(at, EMBERS if value == 1 else BARK, 20, 90.0, 3.0)
@@ -1352,6 +1428,8 @@ func _react() -> void:
 				hud.say("The way on is open" if way_on else "The chest springs open")
 				if area == BOSS:
 					hud.say("The Rootmother falls")
+				elif area == MILLER:
+					hud.say("The Miller falls")
 				elif sim.get_room() > 0 and not farm.has_flag("skill_point"):
 					hud.say("A skill point! " + ("The way on is open" if way_on else "And the chest"))
 			WorldSim.EVENT_PICKUP:
@@ -1399,8 +1477,9 @@ func open_menu() -> void:
 		items.append(["Home to bed" if _sleep_after_training else "Back to the farm", leave_training, true])
 		if OS.is_debug_build() and not _sleep_after_training:
 			items.append(["Debug: fight the Rootmother", enter.bind(BOSS), true])
+			items.append(["Debug: fight the Miller", enter.bind(MILLER), true])
 	elif _training_boss():
-		items.append(["Fight her again", enter.bind(BOSS), true])
+		items.append(["Fight %s again" % ("her" if area == BOSS else "him"), enter.bind(area), true])
 		items.append(["Back to the training", enter.bind(TRAINING), true])
 		items.append(["Back to the farm", leave_training, true])
 	elif is_peaceful():
@@ -1421,7 +1500,7 @@ func open_menu() -> void:
 			items.append(["Debug: fill the special's bar", sim.fill_power, true])
 		items.append(["Debug: show timing", func() -> void: _overlay.visible = not _overlay.visible, true])
 	items.append(["Quit", func() -> void: get_tree().quit(), true])
-	menu.open(items, "" if area in [TRAINING, BOSS] else "Saved every morning")
+	menu.open(items, "" if area == TRAINING or area in ARENAS else "Saved every morning")
 
 
 ## The switches, in a list of their own so that the pause menu fits on the screen.
@@ -1491,6 +1570,8 @@ func _unhandled_input(event: InputEvent) -> void:
 				crowd()
 			KEY_F6 when sim.get_room() == 0 and not _sleep_after_training:
 				enter(BOSS)
+			KEY_F7 when sim.get_room() == 0 and not _sleep_after_training:
+				enter(MILLER)
 
 
 func _notification(what: int) -> void:

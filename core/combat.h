@@ -282,8 +282,8 @@ inline constexpr int kHitchPoise = 45; // enough to stop a cask that is rolling
 inline constexpr int kHitchArrive = 20;
 
 // --- Enemies ---------------------------------------------------------------------
-enum class EnemyKind : std::uint8_t { Turnip = 0, Cask, Onion, Puffball, Spud, Root, Rootmother, Snag };
-inline constexpr int kEnemyKindCount = 8;
+enum class EnemyKind : std::uint8_t { Turnip = 0, Cask, Onion, Puffball, Spud, Root, Rootmother, Snag, Miller, Stone };
+inline constexpr int kEnemyKindCount = 10;
 inline constexpr int kWaveKinds = 5; // the first kinds come in waves; the others are roots and what they grow from
 
 struct EnemySpec {
@@ -318,6 +318,11 @@ inline constexpr std::array<EnemySpec, kEnemyKindCount> kEnemies{{
     // A snag: a stump in the cellar floor that roots grow out of, one on '^', or one on each '=' of a room,
     // braided together. Its health is its roots; it dies with the last one that burns.
     {1, 1000, 9, 8, 8, 0, true, 0, 0, 0, 0, 0, 0, 0, true},
+    // The Miller: stands by his wheel and sends his grindstone down the room. Too close, and he swats Ben away.
+    // health: what Ben's blows must take while the stone is jammed and he strains at its chain.
+    {200, 1000, 18, 8, 8, 0, true, 50, 30, 1, 40, 0, 16, 0, true},
+    // His grindstone, on its chain: it cannot be hurt. damage: when it rolls over Ben.
+    {1, 1000, 12, 8, 8, 0, true, 0, 0, 0, 0, 0, 26, 0, true},
 }};
 constexpr const EnemySpec &spec(EnemyKind kind) { return kEnemies[static_cast<std::size_t>(kind)]; }
 
@@ -372,6 +377,36 @@ inline constexpr int kUprootSteps = 26;
 inline constexpr int kUprootedSteps = 300;
 inline constexpr int kUprootedHealth = 60;
 
+// --- The Drowned Mill: water, and the Miller ------------------------------------------
+// The mill race ('<', '>') runs across a room; Ben wades through it at half his pace, and it carries him (and what
+// it knocked in) along. Faster than he wades: he can cross it, not walk up it. Beams over it ('"') take the rope:
+// he swings under one and lands as far beyond it as he started before it.
+inline constexpr int kRaceSpeed = speed(48);
+inline constexpr int kWadeSpeed = kWalkSpeed / 2;
+// The Miller stands on his tiles ('$') with the grindstone at his feet, on a chain. He heaves it, aiming at Ben
+// until the last kHeaveAim steps, and sends it rolling in a straight line: over Ben, until a wall stops it. It
+// leaves a furrow that floods and runs the way it rolled. At a wall it rests, then he hauls it back up the furrow,
+// which hurts as much. But a frame of the mill ('|') in its way jams it: he strains at the chain, and only then can
+// he be hurt. At half his health the sluice opens: the stone is heaved sooner and rolls faster, and its furrows stay.
+inline constexpr int kStoneAhead = 20;      // below his feet, where it rests
+inline constexpr int kHeaveWindup = 72;
+inline constexpr int kFloodWindup = 54;     // once the sluice is open
+inline constexpr int kHeaveAim = 20;        // the last steps of the heave no longer follow Ben
+inline constexpr int kStoneSpeed = px(5);   // per step, rolling
+inline constexpr int kFloodStoneSpeed = px(6);
+inline constexpr int kStoneReach = 280;     // the longest roll
+inline constexpr int kStoneKnock = speed(300); // aside, off its line
+inline constexpr int kStoneRest = 50;       // against a wall, before it is hauled back
+inline constexpr int kStrainSteps = 300;    // jammed on a frame: he is open
+inline constexpr int kFloodStrainSteps = 240;
+inline constexpr int kHaulSpeed = px(3);    // per step, back up the furrow
+inline constexpr int kMillPause = 80;       // between a haul and the next heave, and a little at random
+inline constexpr int kFurrowWidth = 10;     // from its line
+inline constexpr int kFurrowSpeed = speed(54);
+inline constexpr int kFurrowSteps = 300;    // until it has drained
+inline constexpr int kFloodFurrowSteps = 900;
+inline constexpr int kMaxFurrows = 3;
+
 // --- Waves of the training room ----------------------------------------------------
 inline constexpr int kWavePause = 100;
 inline constexpr int kSpawnPause = 18;
@@ -401,7 +436,9 @@ constexpr Wave practice_wave(EnemyKind kind, int wave) {
     case EnemyKind::Spud: w.spuds = count; break;
     case EnemyKind::Root:
     case EnemyKind::Rootmother:
-    case EnemyKind::Snag: w.turnips = count; break; // they do not come in waves
+    case EnemyKind::Snag:
+    case EnemyKind::Miller:
+    case EnemyKind::Stone: w.turnips = count; break; // they do not come in waves
     }
     return w;
 }
@@ -491,9 +528,11 @@ inline constexpr std::array<Drop, kEnemyKindCount> kDrops{{
     {Loot::Compost, 0, 0},
     {Loot::Ore, 0, 0},
     {Loot::Ore, 10000, 4}, // a snag, when its last root burns
+    {Loot::Ore, 0, 0},
+    {Loot::Ore, 0, 0},
 }};
 // Experience for each kind that falls (a root: when it burns away), whatever the floor.
-inline constexpr std::array<int, kEnemyKindCount> kXp{2, 6, 3, 4, 4, 3, 60, 12};
+inline constexpr std::array<int, kEnemyKindCount> kXp{2, 6, 3, 4, 4, 3, 60, 12, 80, 0};
 
 inline constexpr std::array<int, kLootCount> kChest{4, 2}; // in the last room
 inline constexpr int kDepthOre = 2; // more in the chest for each level

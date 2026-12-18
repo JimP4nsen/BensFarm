@@ -28,6 +28,9 @@ inline constexpr int kTileSize = 16; // pixels
 //   ^ a snag: a stump with a root that lashes (solid)   = a snag braided with the others on '=' of the map (solid)
 //   - a broken stretch of fence (solid); the farm's grows into ) a living hedge (solid, hookable) with
 //   / a little gate in its middle (see shape_farm in farm.h)
+//   < > the mill race: water that runs left or right, walkable (Ben wades, slowly, and it carries him along)
+//   " a beam over the race (the water under it runs as beside it): the rope swings Ben across
+//   | a frame of the mill (solid, hookable): the Miller's stone jams on it   $ the Miller (all his tiles, solid)
 class TileMap {
 public:
     // Replaces the map. Returns an empty string, or what is wrong with the text
@@ -39,7 +42,9 @@ public:
     char at(int x, int y) const;        // '#' outside the map
     bool solid(int x, int y) const;     // outside the map is solid
     bool soil(int x, int y) const;      // something can be planted here
-    bool hookable(int x, int y) const;  // the rope holds on to it: posts, fences and the hedge
+    bool hookable(int x, int y) const;  // the rope holds on to it: posts, fences, the hedge, frames and beams
+    bool water(int x, int y) const;     // the mill race, beams over it included
+    int flow(int x, int y) const;       // which way its water runs: -1 left, 1 right, 0 none
     int spawn_x() const { return spawn_x_; } // tile
     int spawn_y() const { return spawn_y_; }
 

@@ -72,6 +72,19 @@ std::string World::load_map(std::string_view text, std::uint64_t seed, const Set
         }
     }
     if (right >= 0) spawn_rootmother({(left + right + 1) * kTile / 2, (bottom + 1) * kTile});
+    // The Miller the same way on his.
+    left = map_.width();
+    right = -1;
+    bottom = -1;
+    for (int y = 0; y < map_.height(); ++y) {
+        for (int x = 0; x < map_.width(); ++x) {
+            if (map_.at(x, y) != '$') continue;
+            left = std::min(left, x);
+            right = std::max(right, x);
+            bottom = std::max(bottom, y);
+        }
+    }
+    if (right >= 0) spawn_miller({(left + right + 1) * kTile / 2, (bottom + 1) * kTile});
     spawn_snags();
     return {};
 }
@@ -138,7 +151,9 @@ void World::step(Input input) {
     }
     eat(pressed);
     step_player(input);
+    step_water();
     step_enemies();
+    step_furrows();
     step_shots();
     step_pickups();
     step_clouds();
@@ -358,6 +373,13 @@ std::uint64_t World::checksum() const {
     add_int(setup_.mastery);
     for (const Cloud &c : clouds_) add_int(c.steps);
     for (const Sprout &s : sprouts_) add_int(s.steps + s.bite * 1000);
+    for (const Furrow &f : furrows_) {
+        add_int(f.to.x);
+        add_int(f.to.y);
+        add_int(f.steps);
+    }
+    add_int(player_.land.x);
+    add_int(player_.land.y);
     add_int(wave_);
     for (const int count : setup_.food) add_int(count);
     add_int(setup_.oiled);

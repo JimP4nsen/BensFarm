@@ -100,6 +100,8 @@ struct Player {
     int power = 0;     // the bar of the special attack: damage of the weapon's blows, up to kPowerFull
     Vec leap;          // Vault: how far each step of the leap goes
     int crack = 0;     // Earthquake: how far the crack can run before a wall, in sub-pixels
+    Vec land;          // swinging on the rope under a beam: where he comes down; zero otherwise
+    bool wet = false;  // wades in water
 
     bool operator==(const Player &) const = default;
     Vec pos() const { return {x, y}; }
@@ -151,6 +153,14 @@ struct Cloud {
     int life = kSporeSteps; // all its steps
 
     Vec pos() const { return {x, y}; }
+};
+
+// The furrow a grindstone leaves: it floods, and its water runs from `from` to `to` until it drains.
+struct Furrow {
+    Vec from;
+    Vec to;
+    int steps = 0; // left
+    int life = kFurrowSteps;
 };
 
 // Seedling (Wild): a sprout that bites what comes near.
@@ -262,6 +272,11 @@ enum class EventType : std::uint8_t {
     Special,    // the special attack begins; value: Weapon
     Quake,      // the hammer's special strikes the floor; at the far end of the crack, value: its length in pixels
     Vault,      // the spear's special: he lands behind what he leapt over (value 1; value 0: he takes off)
+    Heave,      // the Miller lifts his stone to send it; at the stone
+    Roll,       // and it rolls; at the stone, value: how far it will roll, in pixels
+    Jam,        // it jammed on a frame: he strains at the chain and can be hurt; at the stone
+    Haul,       // he hauls it back up its furrow; at the stone
+    Splash,     // Ben steps into water (value 0) or out of it (value 1); at him
 };
 
 struct Event {
@@ -292,6 +307,14 @@ public:
     const std::vector<Walker> &walkers() const { return walkers_; }
     const std::vector<Cloud> &clouds() const { return clouds_; }
     const std::vector<Sprout> &sprouts() const { return sprouts_; }
+    const std::vector<Furrow> &furrows() const { return furrows_; }
+    // How the water carries what stands here: the race and the furrows, sub-pixels per step; zero on dry floor.
+    Vec current_at(Vec at) const;
+    // The Miller, or nullptr; and whether his sluice is open (half his health is gone).
+    const Enemy *miller() const;
+    bool flooded(const Enemy &miller) const;
+    // Where a stone sent this way from its place stops, in sub-pixels from there, and whether a frame jams it.
+    int stone_reach(const Enemy &stone, Vec dir, bool *jams) const;
     // A swing of Ben's: of his weapon, or one of the skills' cuts.
     const Swing &swing_spec(int index) const { return swing_of(setup_.held, index); }
     int counter_steps() const; // how long the Counter stance lasts
@@ -357,6 +380,7 @@ private:
     void start_special(const Input &input, Vec move);
     void step_special(Vec move);
     void step_quake();
+    void step_water(); // the water carries Ben and the enemies along, and Ben wades slowly
     void landed(int swing, int damage); // a blow of Ben's landed (swing: its index): mastery and the bar
     void step_clouds();
     void step_sprouts();
@@ -419,6 +443,14 @@ private:
     bool through_brazier(const Enemy &root, Vec *brazier) const;
     Enemy *find_rootmother();
 
+    // mill.cpp
+    void spawn_miller(Vec feet);
+    void step_miller(Enemy &miller);
+    void step_stone(Enemy &stone);
+    void hit_miller(Enemy &miller, int damage);
+    void stone_hits(const Enemy &stone); // hurts Ben if it rolls over him
+    void step_furrows();
+
     // world.cpp
     void step_walkers();
     void choose_way(Walker &walker);
@@ -451,6 +483,7 @@ private:
     std::array<int, kSlots> slot_buffers_{};
     std::vector<Cloud> clouds_;
     std::vector<Sprout> sprouts_;
+    std::vector<Furrow> furrows_;
 
     int crit_chance_ = kCritChance;
     int eat_pause_ = 0;

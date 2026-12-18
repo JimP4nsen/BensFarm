@@ -17,10 +17,17 @@ const MEADOW := preload("res://art/meadow.png")
 const PONDLIFE := preload("res://art/pondlife.png")
 const DUCK := preload("res://art/duck.png")
 const REEDS := preload("res://art/reeds.png")
-const CELLAR := preload("res://art/cellar.png")
+## One atlas per depth. Each contains floor, wall cap, wall face and enemy gate tiles.
+const CELLAR_ATLASES: Array[Texture2D] = [
+	preload("res://art/cellar.png"),
+	preload("res://art/cellar_slate.png"),
+	preload("res://art/cellar_moss.png"),
+	preload("res://art/cellar_sandstone.png"),
+	preload("res://art/cellar_rootbed.png"),
+]
 const CellarFixtures := preload("res://scripts/cellar_fixtures.gd")
 const CELLAR_WALLS := "Hbhwdknixg[]"  # the letters after H: something stands or hangs in front of it
-const CELLAR_COLUMNS := {":": 0, "P": 0, "o": 0, "U": 0, "Y": 0, "q": 0, "v": 0, "z": 0, "O": 0, "e": 3, "&": 0, "*": 0, "^": 0, "=": 0}  # the wall: 1 from above, 2 its front
+const CELLAR_COLUMNS := {":": 0, "P": 0, "o": 0, "U": 0, "Y": 0, "q": 0, "v": 0, "z": 0, "O": 0, "e": 3, "&": 0, "*": 0, "^": 0, "=": 0, "$": 0, "|": 0, "<": 0, ">": 0, "\"": 0}  # the wall: 1 from above, 2 its front
 const HOUSE := preload("res://art/house.png")
 const HOUSE_WALLS := "jZaJ+}"
 const HOUSE_WALL_RISE := 12.0
@@ -145,6 +152,7 @@ var house_frame := Rect2()  ## The visible room, in simulation coordinates.
 var house_floor := Rect2()  ## The floor and its side trim, for cast shadow clipping.
 
 var _sim: WorldSim
+var _cellar_atlas: Texture2D
 var _cellar_fixtures: CellarFixtures
 var _opening: Array[Sprite2D] = []
 var _way: Array[WayLight] = []  # light from behind the door, once it is open
@@ -163,8 +171,9 @@ var _marks := {}   # tile -> Mark, over a person's head
 var _steps := 0
 
 
-func build(sim: WorldSim, integrate_cellar_fixtures: bool) -> void:
+func build(sim: WorldSim, integrate_cellar_fixtures: bool, cellar_depth := 0) -> void:
 	_sim = sim
+	_cellar_atlas = CELLAR_ATLASES[clampi(cellar_depth, 0, CELLAR_ATLASES.size() - 1)]
 	if integrate_cellar_fixtures:
 		_cellar_fixtures = CellarFixtures.new()
 	things.y_sort_enabled = true
@@ -557,7 +566,7 @@ func _draw() -> void:
 			if tile in CELLAR_WALLS or CELLAR_COLUMNS.has(tile):
 				var front := _is_cellar_face(cell, size.y)
 				var column: int = CELLAR_COLUMNS.get(tile, 2 if front else 1)
-				_draw_region(CELLAR, Rect2(x * TILE, y * TILE, TILE, TILE), column, _variation(cell), TERRAIN_FRAME)
+				_draw_region(_cellar_atlas, Rect2(x * TILE, y * TILE, TILE, TILE), column, _variation(cell), TERRAIN_FRAME)
 				if front:
 					cellar_faces.append(cell)
 				elif tile == "w":
@@ -579,10 +588,10 @@ func _draw() -> void:
 			elif terrain == 3:
 				_draw_pondlife(cell, tile, area, variation)
 	for cell in cellar_faces:
-		CellarFixtures.draw_wall_segment(self, CELLAR, cell.x, (cell.y + 1) * TILE)
+		CellarFixtures.draw_wall_segment(self, _cellar_atlas, cell.x, (cell.y + 1) * TILE)
 		_draw_wall_roots(cell, size.y)
 	if _cellar_fixtures:
-		_cellar_fixtures.draw(self, CELLAR, size)
+		_cellar_fixtures.draw(self, _cellar_atlas, size)
 	for y in size.y:
 		for x in size.x:
 			var cell := Vector2i(x, y)
@@ -592,7 +601,7 @@ func _draw() -> void:
 				_draw_detail(FLOOR_DETAILS[tile], Vector2(x + 0.5, y + 0.5) * TILE)
 			elif tile == "P":
 				draw_set_transform(Vector2.ZERO)
-				CellarFixtures.draw_post_base(self, CELLAR, props[cell].position)
+				CellarFixtures.draw_post_base(self, _cellar_atlas, props[cell].position)
 			if SHADOWS.has(tile):
 				var center := Vector2(x * TILE + 10, (y + 1) * TILE - 3)
 				if tile == "T" or tile == "{":
