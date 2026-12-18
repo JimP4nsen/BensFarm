@@ -87,6 +87,8 @@ func show_state(at: Vector2, state: int, direction: Vector2, health_now: float, 
 			frame = HURT if _kind in [WorldSim.ENEMY_PUFFBALL, WorldSim.ENEMY_SPUD] else STAND
 		_:
 			frame = STAND
+	if _flash > 0 and state != WorldSim.ENEMY_ACT:  # squashed by the blow, springing back
+		scale *= Vector2(1.0 + 0.035 * _flash, 1.0 - 0.03 * _flash)
 	_material.set_shader_parameter("colour", Color.WHITE if _flash > 0 else Color("ff5a2a"))
 	_material.set_shader_parameter("amount", 0.9 if _flash > 0 else glow)
 

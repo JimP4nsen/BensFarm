@@ -485,7 +485,7 @@ Start with Ben's skill tree and second weapon. Use the same enemies and seed to 
 - [ ] Add experience, sword, spear, the rest of the three branches, eight skills with variants and four equipped
       slots. Test each addition against an existing room where it should change the player's approach.
       Batches: 1. sword and spear (built), 2. experience and more skill points, 3. a second skill per branch on R2,
-      4. variants and the other slots.
+      4. variants and the other slots, 5. special attacks per weapon (below).
 - [x] **Sword and spear** (built 2026-12-18). Both are rows of `kWeapons` in `combat.h`, each with one thing of its own,
       as the hammer has its fling. **Sword** (`Swing::interrupt`): quick and narrow (2 steps wind-up, 60 degrees to each
       side, 10, 10, 15 damage, heavy a lunge of 30). A blow that lands in the last `kAimLockSteps` of an enemy's windup,
@@ -510,6 +510,25 @@ Start with Ben's skill tree and second weapon. Use the same enemies and seed to 
       shows it now; a flash at the lock would be the next step), is it too forgiving for somebody who mashes the button
       (narrow the window), does the spear's tip change where one stands, against an onion and a swarm? Is 10 ore each
       right, and should the story say that Marta forges them (now only the anvil does)?
+- [ ] **Special attacks per weapon, learned over time** (owner's wish, 2026-12-18), e.g. a whirlwind. Proposal:
+      each weapon has its own mastery, which grows with what Ben does with *that* weapon (hits and kills with it,
+      counted in the save per weapon, e.g. `mastery scythe 140`). At steps of mastery he learns its specials, two per
+      weapon, so a player who sticks with one weapon grows into it, and switching starts that weapon at the bottom.
+      Ideas, each built on what the weapon already does:
+      - Scythe: **Whirlwind**: held after the charge, Ben spins and walks slowly, hitting all round every few steps
+        until he lets go or runs out of breath. Later: **Reaping arc**, a wide cut that pulls light enemies a step in.
+      - Hammer: **Earthquake**: the heavy blow cracks the ground in a line; what stands on it is flung. Later:
+        **Hammer throw**, it flies out and back like the rope, flinging what it meets.
+      - Sword: **Riposte**: after a parry (the `Interrupt`) the next blow within half a second strikes three times.
+        Later: **Dash cut**, a lunge through an enemy to its back (a spud's lid faces the wrong way then).
+      - Spear: **Vault**: hold attack and roll, and he pole-vaults over the enemy in front. Later: **Skewer**, a thrust
+        that carries a light enemy along and pins it to a wall or post.
+      Open for the owner: on which button (the heavy attack's variant with a direction, or a slot of their own on L1;
+      the plan keeps R2, L1, L2 for skills), how they are learned (mastery by use as above, or Marta and a trainer
+      teach them, or both: mastery unlocks, a person teaches), and whether they cost something in the fight (a bar
+      filled by hits, so they come once a fight and do not replace the combo).
+      Test each against the room it should change: the whirlwind against a swarm of turnips on floor 1, the vault
+      against casks, the riposte against spuds, the earthquake in the larder.
 - [ ] Extend upgrades to +10. Try one rune that changes the third swing before adding both slots and four loot
       rarities. Keep or swap should be a quick decision on a handheld. Check damage in whole hits after each change.
 
@@ -578,6 +597,20 @@ Endless piano music from DustyKeys' loop generator, played live on its Grand (no
 - [ ] Retroid: not tested. Check load time and memory of the piano (about 90 MB decoded) and frame times
 - [ ] Credits: the piano is the Salamander Grand Piano by Alexander Holm (CC BY 3.0): name it on a credits screen
 - [ ] Not built: no switch for the music in the pause menu; the farm's day and night songs change only by the clock
+
+## Fight effects (owner: "more visual effects during the fight", 2026-12-18)
+Only for the look; the core knows nothing of it, apart from `WorldSim.get_enemies` saying when an enemy's aim locked.
+- `FightFx.ring`: shock waves on the ground (heavy swings, the hammer, kills, slams, a puffball's burst, charge ready,
+  Ward's brace and guard, the sword's parry, lashes, the basket and the uprooting).
+- `FightFx.slash` and `spray`: where Ben's blow lands, a cut across it (along the thrust for the spear, gold for a
+  big hit) and sparks streaking on, away from him. Kills spray pieces away from Ben and raise dust.
+- The last moment of an attack (`kAimLockSteps`; for roots `kLashAim`): the warning on the floor gets a flickering
+  bright edge and a glint shines over the enemy. Roll now, or strike first with the sword.
+- While he charges, sparks are drawn into his hands and a glow grows there; dust under his feet in a roll, behind a
+  rolling cask, where a turnip or spud leaps off and lands. Hit enemies squash for a few steps.
+- When Ben is hurt the edges of the screen flash red (`Main._hurt_edge`) and fade over half a second.
+- [ ] Owner checks: too much in a crowd (rings from every kill), is the glint readable on the Retroid, should the red
+      edge follow the "shake" switch in the pause menu? Retroid: frame times in the 40-enemy crowd (F9).
 
 ## Light and shadows (built 2026-12-18)
 Only for the look; the core knows nothing of it. Settings (in the pause menu): "Lights and shadows".

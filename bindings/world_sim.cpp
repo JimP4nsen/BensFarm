@@ -221,7 +221,10 @@ PackedFloat32Array WorldSim::get_enemies() const {
         *at++ = share(e.timer, world_.state_steps(e));
         *at++ = pixels(e.length);
         *at++ = static_cast<float>(e.fire);
-        const bool locked = e.state == bf::EnemyState::Windup && world_.state_steps(e) - e.timer < bf::kLashAim;
+        // The last steps of a windup, when it no longer turns after Ben: a root's lash, or any other attack (then
+        // the sword's blow breaks it off, and a roll is due).
+        const int aim = bf::spec(e.kind).anchored ? bf::kLashAim : bf::kAimLockSteps;
+        const bool locked = e.state == bf::EnemyState::Windup && world_.state_steps(e) - e.timer < aim;
         *at++ = static_cast<float>(e.state == bf::EnemyState::Windup ? (locked ? 1 : 0) : e.turn);
         const bool aiming_root = e.kind == bf::EnemyKind::Root && e.state == bf::EnemyState::Windup;
         const bf::Vec fire = aiming_root ? world_.lash_brazier(e) : e.fire_origin;

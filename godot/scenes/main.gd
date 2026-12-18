@@ -123,6 +123,7 @@ var _in_hand := 0  # index into Items.IN_HAND
 var _food := 0     # index into Items.FOOD
 var _daylight := CanvasModulate.new()
 var _curtain := ColorRect.new()  # fades out when an area was entered
+var _hurt_edge := TextureRect.new()  # red at the edges of the screen when Ben is hit, fading
 var _camera := Camera2D.new()
 var _shake := 0.0
 var _drive := 0.0          # how busy the music is: rises quickly while Ben moves, falls slowly when he stops
@@ -152,6 +153,12 @@ func _ready() -> void:
 	_curtain.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_curtain.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	layer.add_child(_curtain)
+	_hurt_edge.texture = _edge_texture()
+	_hurt_edge.stretch_mode = TextureRect.STRETCH_SCALE
+	_hurt_edge.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_hurt_edge.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_hurt_edge.modulate.a = 0.0
+	layer.add_child(_hurt_edge)
 	layer.add_child(hud)
 	layer.add_child(winch)
 	layer.add_child(talk)
@@ -493,6 +500,7 @@ func _build(map_name: String, problem: String) -> void:
 	_camera.limit_bottom = size.y
 	_camera.zoom = Vector2.ONE * (HOUSE_CAMERA_ZOOM if map_name == HOME else 1.0)
 	_shake = 0.0
+	_hurt_edge.modulate.a = 0.0
 	_mute_held()
 	_show()
 	if map_name == TRAINING:
@@ -601,6 +609,7 @@ func _show() -> void:
 	_show_light()
 	_ground_fx.wet = lerpf(0.6, 0.25, clampf((farm.get_minute() - 6 * 60) / (12.0 * 60), 0.0, 1.0))
 	_shake = maxf(0.0, _shake * 0.86 - 0.05)
+	_hurt_edge.modulate.a = maxf(0.0, _hurt_edge.modulate.a - 0.03)
 	var camera_target := _map.house_frame.get_center() + HOUSE_CAMERA_OFFSET if area == HOME else _player.position
 	_camera.position = camera_target * WORLD_SCALE
 	_camera.offset = Vector2(randf_range(-1, 1), randf_range(-1, 1)) * _shake if settings.shake else Vector2.ZERO
@@ -1003,16 +1012,21 @@ func _react() -> void:
 					var heavy := value == 3
 					sfx.play("smash")
 					_fight_fx.burst(at, DUST, 16 if heavy else 8, 130.0 if heavy else 80.0, 4.0)
+					_fight_fx.ring(at, DUST, 52.0 if heavy else 30.0, 18 if heavy else 12, 3.0 if heavy else 2.0)
 					_jolt(6.0 if heavy else 3.5, 70 if heavy else 40, 0.8 if heavy else 0.5)
+				elif value == 3:  # the heavy swing of the others
+					_fight_fx.ring(sim.get_player_position(), FightFx.CUT, float(sim.get_swing_reach()) + 6.0, 14, 2.0)
 			WorldSim.EVENT_BRACE:
 				sfx.play("brace")
 				_fight_fx.burst(at, WARD, 14, 110.0, 3.0)
+				_fight_fx.ring(at, WARD, 40.0, 16, 2.5)
 				_lights.flash(at, WARD, 0.6, 10)
 				_jolt(3.0, 50, 0.6)
 			WorldSim.EVENT_GUARD:
 				sfx.play("guard")
 				_fight_fx.number(at, "guard", WARD)
 				_fight_fx.burst(at, WARD, 10, 130.0)
+				_fight_fx.ring(at, WARD, 22.0, 10, 2.0)
 				_jolt(2.0, 40, 0.6)
 			WorldSim.EVENT_ROOT:
 				if value == 1:
@@ -1023,13 +1037,22 @@ func _react() -> void:
 				sfx.play("crash")
 				_fight_fx.burst(at, DUST, 12, 120.0, 4.0)
 				_fight_fx.burst(at, SPARK, 6, 100.0)
+				_fight_fx.ring(at, DUST, 28.0, 12, 2.0)
 				_lights.flash(at, SPARK, 0.5, 8)
 				_jolt(5.0, 60, 0.7)
 			WorldSim.EVENT_HIT:
 				var big := value >= 18
 				sfx.play("hit_heavy" if big else "hit")
 				_fight_fx.number(at, str(value), Color("ffd75a") if big else Color.WHITE, big)
-				_fight_fx.burst(at, SPARK, 10 if big else 5, 130.0 if big else 90.0)
+				_fight_fx.burst(at, SPARK, 6 if big else 3, 130.0 if big else 90.0)
+				if sim.get_player_state() == WorldSim.STATE_SWING:  # Ben's blow: a cut across it, sparks flying on
+					var way := sim.get_player_direction().angle()
+					var thrust := sim.get_weapon() == WorldSim.WEAPON_SPEAR and sim.get_swing() != WorldSim.CUT
+					_fight_fx.slash(at, way if thrust else way + PI / 2.0 + randf_range(-0.5, 0.5),
+							Color("ffd75a") if big else FightFx.CUT, 26.0 if big else 18.0)
+					_fight_fx.spray(at, way, SPARK, 10 if big else 6, 190.0 if big else 140.0)
+					if big:
+						_fight_fx.ring(at, SPARK, 20.0, 10, 1.5)
 				if big:
 					_lights.flash(at + FightFx.HEIGHT, SPARK, 0.6, 8)
 				_jolt(5.0 if big else 2.0, 45 if big else 20, 0.7 if big else 0.3)
@@ -1045,10 +1068,15 @@ func _react() -> void:
 			WorldSim.EVENT_KILL:
 				sfx.play("kill")
 				_fight_fx.burst(at, PIECES[value], 18, 120.0, 4.0)
+				_fight_fx.spray(at, (at - sim.get_player_position()).angle(), PIECES[value], 8, 170.0, 0.8, 3.0)
+				_fight_fx.ring(at, PIECES[value], 30.0, 14, 2.5)
+				_fight_fx.dust(at, 6, 60.0)
+				_lights.flash(at + FightFx.HEIGHT, PIECES[value], 0.4, 8)
 			WorldSim.EVENT_PLAYER_HURT:
 				sfx.play("hurt")
 				_fight_fx.number(at, str(value), Color("ff6a5a"), true)
 				_fight_fx.burst(at, BLOOD, 12, 110.0, 3.0)
+				_hurt_edge.modulate.a = 0.85
 				_jolt(8.0, 140, 1.0)
 			WorldSim.EVENT_PLAYER_DEAD:
 				sfx.play("dead", 0.0)
@@ -1060,6 +1088,7 @@ func _react() -> void:
 			WorldSim.EVENT_CHARGE_READY:
 				sfx.play("charged", 0.0)
 				_fight_fx.burst(at, SPARK, 8, 60.0)
+				_fight_fx.ring(at, FightFx.CUT, 22.0, 12, 1.5)
 				_jolt(0.0, 25, 0.4)
 			WorldSim.EVENT_SHOOT:
 				sfx.play("shoot")
@@ -1068,14 +1097,17 @@ func _react() -> void:
 			WorldSim.EVENT_REFLECT:
 				sfx.play("reflect")
 				_fight_fx.seed_impact(at, true)
+				_fight_fx.slash(at, sim.get_player_direction().angle() + PI / 2.0, FightFx.RETURNED_SEED, 16.0)
 				_jolt(2.0, 25, 0.5)
 			WorldSim.EVENT_SLAM:
 				sfx.play("slam")
 				_fight_fx.burst(at, DUST, 16, 110.0, 4.0)
+				_fight_fx.ring(at, DUST, 40.0, 16, 3.0)
 				_jolt(7.0, 80, 0.8)
 			WorldSim.EVENT_BURST:
 				sfx.play("burst")
 				_fight_fx.burst(at, SPORES, 40, 190.0, 5.0)
+				_fight_fx.ring(at, SPORES, float(sim.get_burst_reach()) * 1.2, 18, 3.0)
 				_jolt(4.0, 60, 0.5)
 			WorldSim.EVENT_BLOCK when value == 1:  # wood: the basket, or a root that does not lie there
 				sfx.play("thud")
@@ -1084,6 +1116,7 @@ func _react() -> void:
 				sfx.play("guard")
 				_fight_fx.number(at, "broken", SPARK)
 				_fight_fx.burst(at, STEEL, 10, 140.0)
+				_fight_fx.ring(at, FightFx.GLINT, 26.0, 12, 2.0)
 				_lights.flash(at, SPARK, 0.5, 8)
 				_jolt(3.0, 50, 0.6)
 			WorldSim.EVENT_BLOCK:
@@ -1102,6 +1135,7 @@ func _react() -> void:
 			WorldSim.EVENT_LASH:
 				sfx.play("slam" if value == 1 else "lash")
 				_fight_fx.burst(at, DUST, 18 if value == 1 else 12, 120.0, 4.0)
+				_fight_fx.ring(at, DUST, 34.0 if value == 1 else 22.0, 14, 2.5)
 				_jolt(7.0 if value == 1 else 5.0, 70, 0.8)
 			WorldSim.EVENT_IGNITE:
 				sfx.play("ignite")
@@ -1144,10 +1178,12 @@ func _react() -> void:
 			WorldSim.EVENT_BASKET_BREAK:
 				sfx.play("slam", 0.0)
 				_fight_fx.burst(at, BARK, 35, 130.0, 5.0)
+				_fight_fx.ring(at, BARK, 70.0, 22, 4.0)
 				_jolt(9.0, 170, 1.0)
 			WorldSim.EVENT_UPROOT:
 				sfx.play("pop", 0.0)
 				_fight_fx.burst(at, DUST, 26, 135.0, 4.0)
+				_fight_fx.ring(at, DUST, 50.0, 18, 3.0)
 				_jolt(8.0, 130, 0.9)
 			WorldSim.EVENT_WAVE_START:
 				sfx.play("wave", 0.0)
@@ -1178,6 +1214,23 @@ func _react() -> void:
 				else:
 					sfx.play("eat")
 					_fight_fx.burst(at, Color("7ad05e") if value == WorldSim.FOOD_CARROT else BLOOD, 14, 70.0, 3.0)
+
+
+## Clear in the middle, red towards the edges.
+static func _edge_texture() -> GradientTexture2D:
+	var gradient := Gradient.new()
+	gradient.set_offset(0, 0.55)
+	gradient.set_color(0, Color(0.85, 0.08, 0.05, 0.0))
+	gradient.set_offset(1, 1.0)
+	gradient.set_color(1, Color(0.85, 0.08, 0.05, 0.55))
+	var texture := GradientTexture2D.new()
+	texture.gradient = gradient
+	texture.fill = GradientTexture2D.FILL_RADIAL
+	texture.fill_from = Vector2(0.5, 0.5)
+	texture.fill_to = Vector2(1.0, 0.5)
+	texture.width = 128
+	texture.height = 72
+	return texture
 
 
 func _jolt(shake: float, msec: int, strength: float) -> void:
