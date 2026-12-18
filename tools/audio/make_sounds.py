@@ -38,14 +38,27 @@ def hz(note, cents=0):
 
 TUNE = {"tune": True}
 
+
+def spoon_taps(pitch, times, volumes, echoes=()):
+    """A spoon on metal or china: per tap a click and a ring, with the bowl's inharmonic overtone (2.76 times up),
+    too quiet to have a key of its own. echoes: (seconds later, volume) of the whole tap."""
+    voices = []
+    for start, volume in zip(times, volumes):
+        for later, echo in ((0.0, 1.0), *echoes):
+            delay, v = start + later, volume * echo
+            voices += [("noise", 9000, 6000, 0.012, 0.5 * v, {"delay": delay}),
+                       ("sine", pitch, pitch * 0.995, 0.45, 0.35 * v, {"delay": delay, "curve": 3}),
+                       ("sine", pitch * 2.76, pitch * 2.75, 0.18, 0.1 * v, {"delay": delay, "curve": 4})]
+    return voices
+
 # The tiers, in dB of the file (see above): what must be heard over a fight, most sounds, the frequent small ones
 # of work and fight, and those that come with every press of a button.
 TIERS = {"loud": -13, "normal": -16, "soft": -19, "quiet": -22}
 LOUDNESS = {
-    **dict.fromkeys(["hurt", "dead", "rage", "slam", "lash", "smash", "hit_heavy", "burst", "slip"], "loud"),
+    **dict.fromkeys(["hurt", "dead", "rage", "slam", "lash", "smash", "hit_heavy", "burst", "slip", "lock"], "loud"),
     **dict.fromkeys(["swing_heavy", "plant", "water", "harvest", "feed", "eat", "throw", "shoot", "crank", "regrow",
-                     "refuse", "pickup", "hook", "door", "coin", "charged", "thud", "root"], "soft"),
-    **dict.fromkeys(["swing", "dodge", "step_menu", "heave"], "quiet"),
+                     "refuse", "pickup", "hook", "door", "coin", "charged", "thud", "root", "spoon", "snip"], "soft"),
+    **dict.fromkeys(["swing", "dodge", "step_menu", "heave", "spoon_far"], "quiet"),
 }  # the rest: normal
 PEAK = 0.85
 
@@ -128,6 +141,28 @@ SOUNDS = {
             ("triangle", 510, 250, 0.22, 0.33, {"delay": 0.03})],
     "rage": [("square", 90, 55, 1.1, 0.35, {"attack": 0.2, "curve": 1}), ("noise", 300, 120, 1.1, 0.5, {"attack": 0.15, "curve": 1}),
              ("sine", 70, 40, 1.0, 0.6, {"attack": 0.1})],
+    # A root stops following Ben: from now on the band on the floor is where it comes down. A dry tick of wood
+    # pulled taut, short, so that it is over before the lash; the cue matters more than the creak before it.
+    "lock": [("noise", 7000, 3500, 0.025, 0.8, {}), ("square", 420, 380, 0.05, 0.3, {}),
+             ("triangle", hz("C5"), hz("C5", -30), 0.22, 0.35, {"delay": 0.01, "curve": 3})],
+    # M5c, the sound pass. Lunch's spoon on its own copper lid: two taps that ring.
+    "spoon": spoon_taps(hz("C7"), [0.0, 0.16], [1.0, 0.75]),
+    # The spoon below the well: somebody eats from a bowl far down, and the shaft answers each tap twice.
+    "spoon_far": spoon_taps(hz("F6"), [0.0, 0.2, 0.31], [0.8, 1.0, 0.6], echoes=((0.23, 0.4), (0.46, 0.18))),
+    # The hedge grows in the night, "slowly, like a ship": a long creak of wood and a breath of leaves.
+    "grow": [("square", 72, 56, 1.8, 0.2, {"attack": 0.6, "curve": 1}), ("noise", 180, 480, 1.8, 0.35, {"attack": 0.7, "curve": 1}),
+             ("triangle", 128, 96, 1.3, 0.22, {"attack": 0.5, "delay": 0.35, "curve": 1}),
+             ("noise", 2000, 3600, 1.1, 0.14, {"attack": 0.5, "delay": 0.7, "curve": 1})],
+    # Ben cuts the gate: two snips of the shears and the leaves giving way.
+    "snip": [("noise", 6500, 2600, 0.05, 0.6, {}), ("square", 900, 620, 0.03, 0.2, {}),
+             ("noise", 6500, 2600, 0.05, 0.55, {"delay": 0.22}), ("square", 860, 600, 0.03, 0.2, {"delay": 0.22}),
+             ("noise", 1400, 3000, 0.45, 0.3, {"attack": 0.2, "delay": 0.32, "curve": 1})],
+    # The gate is open and the farm's music comes back with it: the latch, and a rising figure (Sfx.STINGS).
+    "gate": [("noise", 4200, 2000, 0.03, 0.5, {}), ("square", 300, 260, 0.04, 0.2, {}),
+             ("triangle", hz("F4"), hz("F4"), 0.15, 0.4, {"delay": 0.05, **TUNE}),
+             ("triangle", hz("Ab4"), hz("Ab4"), 0.15, 0.4, {"delay": 0.2, **TUNE}),
+             ("triangle", hz("C5"), hz("C5"), 0.15, 0.4, {"delay": 0.35, **TUNE}),
+             ("triangle", hz("F5"), hz("F5"), 0.7, 0.45, {"delay": 0.5, **TUNE})],
 }
 
 

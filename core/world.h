@@ -29,6 +29,7 @@ inline constexpr int kDodge = 2;
 inline constexpr int kHitch = 4;
 inline constexpr int kEatCarrot = 8;
 inline constexpr int kEatPepper = 16;
+inline constexpr int kOilBlade = 32;
 
 struct Input {
     int x = 0; // -kAxisMax..kAxisMax, right is positive
@@ -42,17 +43,19 @@ struct Input {
 
 // What Ben brings along when he enters a map.
 struct Setup {
-    int room = 0;   // 1 to kRoomCount: a room of the cellar; 0: anywhere else
+    int room = 0;   // from 1: a room of the floor of the cellar (Floor::rooms); 0: anywhere else
     int weapon = 0; // level of the weapon: Marta works on both
     int health = kPlayerHealth;
     std::array<int, kFoodCount> food{};
     bool spiced = false; // ate a pepper in this run
     std::array<int, kLootCount> loot{};
-    int depth = 0; // level of the cellar, 0 to kDepthCount - 1
+    int depth = 0; // floor of the cellar, 0 to kFloorCount - 1 (saves from before M5b: their level)
     Weapon held = Weapon::Scythe;
     Skill skill = Skill::None; // what the rope does when it lands
     int practice = 0; // training only: 1 + EnemyKind, waves of that kind alone; 0: the usual waves
     int cleared = 0;  // rooms of the cellar cleared in this run
+    bool oiled = false; // the blade has pepper oil on it, until it sets a root alight
+    std::uint32_t layout = 0; // 0: the rooms in the order of kFloors; otherwise shuffles the layouts (room_map)
 
     bool operator==(const Setup &) const = default;
 };
@@ -131,6 +134,7 @@ struct Shot {
 struct Pickup {
     int id = 0;
     Loot kind = Loot::Ore;
+    int food = -1; // Food, from a chest; then kind does not count
     int x = 0;
     int y = 0;
     int steps = 0;
@@ -176,7 +180,7 @@ enum class EventType : std::uint8_t {
     WaveStart,  // value: number
     WaveClear,  // value: number
     RoomClear,  // the way on is open
-    Pickup,     // value: kind of loot
+    Pickup,     // value: kind of loot, or kLootCount + kind of food
     Eat,        // value: kind of food
     Burst,      // a puffball
     Block,      // a spud's lid stopped the blow
@@ -186,7 +190,7 @@ enum class EventType : std::uint8_t {
     Root,       // Wild: roots hold an enemy; value: 1 for the first in this step, which is where Ben is
     Rise,       // a root of the Rootmother rises to lash; at the root
     Lash,       // and comes down; at its tip. value 1: the Rootmother shoves instead, at her feet
-    Ignite,     // a lash went through a brazier; at the brazier
+    Ignite,     // a lash went through a brazier; at the brazier. value 1: an oiled strike, where it met the root
     Sever,      // a root was cut; value 1: it burned and is gone for good
     Regrow,     // a cut root is coming back
     SweepStart, // a root that lay there begins to sweep back; value: its id
@@ -251,11 +255,20 @@ public:
     const Enemy *rootmother() const;
     // In her final phase.
     bool fierce(const Enemy &mother) const;
+    // What a root grows from: the Rootmother or a snag; nullptr once that is gone.
+    const Enemy *owner_of(const Enemy &root) const;
+    // Its roots lash in pairs that must cross: the Rootmother when she is fierce, and braided snags.
+    bool paired(const Enemy &owner) const;
+    // Strength of the enemies on this floor (Floor::level).
+    int level() const;
+    // The room of the cellar Ben is in, or nullptr.
+    const Room *room() const { return room_spec(setup_.depth, setup_.room); }
 
     int spawn(EnemyKind kind, int x, int y); // sub-pixels; returns the id
     void spawn_crowd(int count);             // for measuring: at the gates, all kinds
     void stop_waves() { waves_ = false; }
     void drop(Loot kind, Vec at);
+    void drop_food(int food, Vec at);
 
 private:
     // player.cpp
@@ -303,9 +316,13 @@ private:
 
     // boss.cpp
     void spawn_rootmother(Vec feet);
+    void spawn_snags();
+    void step_owner(Enemy &owner); // sends its roots, one after the other or in pairs
+    void kill_snag(Enemy &snag);
     void step_rootmother(Enemy &mother);
     void step_root(Enemy &root);
     void hit_root(Enemy &root, int damage);
+    bool oil_root(Enemy &root); // an oiled strike; true if it set the root alight
     void hit_rootmother(Enemy &mother, int damage);
     bool hook_rootmother(Enemy &mother);
     void rest_root(Enemy &root, const Enemy &mother);

@@ -1,7 +1,9 @@
 #include <algorithm>
 #include <fstream>
 #include <sstream>
+#include <set>
 #include <string>
+#include <vector>
 
 #include "bot.h"
 #include "check.h"
@@ -37,7 +39,17 @@ const Plot &plot_at(const Farm &farm, int x) {
     return *std::find_if(farm.plots().begin(), farm.plots().end(), [x](const Plot &p) { return p.x == x; });
 }
 
-std::string room_map(int room) { return read_file(BF_MAP_DIR "/cellar_" + std::to_string(room) + ".txt"); }
+std::string map_named(const std::string &name) { return read_file(BF_MAP_DIR "/" + name + ".txt"); }
+// The map of the room setup is in as the game loads it: its layout (shuffled by setup.layout), the door shaped.
+std::string room_text(const Setup &setup) { return shape_room(map_named(room_map(setup)), setup); }
+std::string room_text(int depth, int room, std::uint32_t layout = 0) {
+    Setup setup;
+    setup.depth = depth;
+    setup.room = room;
+    setup.layout = layout;
+    return room_text(setup);
+}
+std::string room_text(int room) { return room_text(0, room); }
 
 struct Run {
     int rooms = 0; // cleared
@@ -45,20 +57,23 @@ struct Run {
     int steps = 0;
 };
 
-// The bot goes down; it eats a carrot when it is hurt, and a pepper in the last room.
+// The bot goes down through the rooms of one floor; it eats a carrot when it is hurt, and a pepper in the
+// last room. Where roots wait, it baits them through the braziers.
 Run bot_run(std::uint64_t seed, Setup setup, int reaction) {
     Run run;
     run.left = setup;
-    for (int room = 1; room <= kRoomCount; ++room) {
+    const int rooms = floor_spec(setup.depth).rooms;
+    for (int room = 1; room <= rooms; ++room) {
         run.left.room = room;
         World w;
-        CHECK(w.load_map(room_map(room), seed * 10 + static_cast<std::uint64_t>(room), run.left).empty());
+        CHECK(w.load_map(room_text(run.left), seed * 10 + static_cast<std::uint64_t>(room), run.left).empty());
         int step = 0;
         while (!w.room_clear() && w.player().state != PlayerState::Dead && step < 60 * 180) {
-            Input in = bf_test::bot_input(w, step, reaction);
-            if (step % 480 < 24) in = {step % 960 < 24 ? 180 : -180, 180}; // gets past a post it walks against
+            const bool roots = bf_test::root_owner(w) != nullptr;
+            Input in = roots ? bf_test::root_input(w, step) : bf_test::bot_input(w, step, reaction);
+            if (!roots && step % 480 < 24) in = {step % 960 < 24 ? 180 : -180, 180}; // gets past a post it walks against
             if (step % 2 == 0 && w.player().health <= kPlayerHealth - kCarrotHeal) in.buttons |= kEatCarrot;
-            if (step % 2 == 0 && room == kRoomCount) in.buttons |= kEatPepper;
+            if (step % 2 == 0 && room == rooms) in.buttons |= kEatPepper;
             w.step(in);
             ++step;
         }
@@ -127,34 +142,115 @@ TEST(the_can_runs_dry_and_can_be_filled) {
     CHECK(farm.work(kCan, 0, Item::CarrotSeed) == Work::Water);
 }
 
-TEST(the_cellar_opens_level_by_level) {
+TEST(the_cellar_opens_floor_by_floor) {
     Farm farm = small_farm();
     CHECK_EQ(farm.begin_run(2).depth, 0); // not open yet
     Setup left;
-    left.room = kRoomCount;
+    left.room = floor_spec(0).rooms;
+    left.cleared = left.room;
     farm.end_run(left, true);
-    CHECK_EQ(farm.depth(), 0);
+    CHECK_EQ(farm.depth(), 0); // fell in the last room
     left.room = 2;
     farm.end_run(left, false);
     CHECK_EQ(farm.depth(), 0); // came back too early
-    left.room = kRoomCount;
-    for (int i = 0; i < kDepthCount + 1; ++i) {
-        left.depth = farm.begin_run(i).depth;
+    for (int floor = 0; floor <= kLastTeachingFloor; ++floor) {
+        left = farm.begin_run(floor);
+        CHECK_EQ(left.depth, floor);
+        left.room = floor_spec(floor).rooms;
         farm.end_run(left, false);
+        CHECK_EQ(farm.depth(), floor + 1);
     }
-    CHECK_EQ(farm.depth(), kDepthCount - 1);
     left.depth = 0;
+    left.room = floor_spec(0).rooms;
     farm.end_run(left, false);
-    CHECK_EQ(farm.depth(), kDepthCount - 1);
+    CHECK_EQ(farm.depth(), kLastTeachingFloor + 1); // an old floor opens nothing
+
+    // Floor 4: home after its first room, then a defeat after its last.
+    left = farm.begin_run(3);
+    left.room = 1;
+    left.cleared = 1;
+    farm.end_run(left, false);
+    CHECK_EQ(farm.depth(), 3);
+    left = farm.begin_run(3);
+    left.room = left.cleared = floor_spec(3).rooms;
+    farm.end_run(left, true);
+    CHECK_EQ(farm.depth(), kBossFloor); // she waits now, also on later days
+    CHECK(!farm.flag("beat_rootmother"));
+    CHECK_EQ(farm.begin_run(kFloorCount + 3).depth, kBossFloor);
+
+    // Down to her, beaten, and beaten again.
+    left = next_room(left);
+    CHECK_EQ(left.depth, kBossFloor);
+    CHECK_EQ(left.room, 1);
+    farm.end_run(left, true);
+    CHECK(!farm.flag("beat_rootmother"));
+    left.cleared = 1;
+    farm.end_run(left, false);
+    CHECK(farm.flag("beat_rootmother"));
+    CHECK_EQ(farm.depth(), kBossFloor);
+    Farm loaded;
+    CHECK(loaded.load(farm.save(), small_map()).empty());
+    CHECK_EQ(loaded.depth(), kBossFloor);
 }
 
-TEST(deeper_levels_are_harder_but_not_fuller) {
+TEST(a_door_leads_to_the_next_room_and_from_floor_four_down_to_her) {
+    Setup s;
+    s.room = 1;
+    CHECK_EQ(next_room(s).room, 2);
+    CHECK_EQ(next_room(s).depth, 0);
+    s.room = floor_spec(0).rooms;
+    CHECK_EQ(next_room(s).room, 0);
+    s.depth = kLastTeachingFloor;
+    s.room = floor_spec(s.depth).rooms;
+    CHECK_EQ(next_room(s).room, 0);
+    s.depth = kBossFloor - 1;
+    s.room = floor_spec(s.depth).rooms;
+    s.cleared = s.room;
+    const Setup boss = next_room(s);
+    CHECK_EQ(boss.depth, kBossFloor);
+    CHECK_EQ(boss.room, 1);
+    CHECK(room_spec(boss.depth, boss.room)->boss);
+    CHECK_EQ(next_room(boss).room, 0);
+}
+
+TEST(the_larder_chest_holds_food_for_the_way_down_to_her) {
+    const int depth = kBossFloor - 1;
+    const int room = floor_spec(depth).rooms;
+    const Room &larder = *room_spec(depth, room);
+    CHECK(larder.food[0] + larder.food[1] > 0);
+    bool cleared = false;
+    for (std::uint64_t seed = 1; seed <= 10 && !cleared; ++seed) {
+        Setup setup;
+        setup.depth = depth;
+        setup.room = room;
+        setup.weapon = kMaxWeapon;
+        World w;
+        CHECK(w.load_map(room_text(depth, room), seed, setup).empty());
+        for (int step = 0; !w.room_clear() && w.player().state != PlayerState::Dead && step < 60 * 180; ++step) {
+            w.step(bf_test::bot_input(w, step, 12));
+        }
+        if (!w.room_clear()) continue;
+        cleared = true;
+        const auto food = w.setup().food;
+        for (int i = 0; i < 600 && !w.pickups().empty(); ++i) w.step({});
+        CHECK(w.pickups().empty());
+        CHECK_EQ(w.setup().food[0], food[0] + larder.food[0]);
+        CHECK_EQ(w.setup().food[1], food[1] + larder.food[1]);
+        CHECK(w.setup().loot[0] >= chest(Loot::Ore, depth));
+    }
+    CHECK(cleared);
+}
+
+TEST(deeper_floors_are_harder_but_not_fuller) {
     const auto enemies = [](const Wave &w) { return w.turnips + w.casks + w.onions + w.puffballs + w.spuds; };
     int before = 1 << 30;
-    for (int depth = 0; depth < kDepthCount; ++depth) {
+    for (int depth = 0; depth <= kLastTeachingFloor; ++depth) {
         int most = 0;
-        for (const auto &room : kRooms[static_cast<std::size_t>(depth)]) {
-            for (const Wave &wave : room) most = std::max(most, enemies(wave));
+        const Floor &floor = floor_spec(depth);
+        for (int room = 0; room < floor.rooms; ++room) {
+            for (int wave = 0; wave < floor.room[static_cast<std::size_t>(room)].waves; ++wave) {
+                most = std::max(most, enemies(floor.room[static_cast<std::size_t>(room)].wave[static_cast<std::size_t>(wave)]));
+            }
         }
         CHECK(most <= 9);
         Setup setup;
@@ -167,18 +263,38 @@ TEST(deeper_levels_are_harder_but_not_fuller) {
             constexpr int kRuns = 60;
             for (std::uint64_t seed = 1; seed <= kRuns; ++seed) {
                 const Run run = bot_run(seed, setup, reaction);
-                CHECK(run.rooms == kRoomCount || run.left.health == 0);
+                CHECK(run.rooms == floor.rooms || run.left.health == 0);
                 rooms += run.rooms;
                 ore += run.left.loot[0];
                 health += run.left.health;
             }
             score += rooms * 100 + health;
-            std::printf("  bot, level %d of the cellar, %s: rooms %.1f of %d, health %d, ore %.1f\n", depth + 1,
-                        reaction < 1000 ? "rolling" : "never rolling", 1.0 * rooms / kRuns, kRoomCount, health / kRuns,
+            std::printf("  bot, floor %d of the cellar, %s: rooms %.1f of %d, health %d, ore %.1f\n", depth + 1,
+                        reaction < 1000 ? "rolling" : "never rolling", 1.0 * rooms / kRuns, floor.rooms, health / kRuns,
                         1.0 * ore / kRuns);
         }
         CHECK(score < before);
         before = score;
+    }
+}
+
+TEST(floor_four_can_be_cleared_on_the_way_to_her) {
+    const int depth = kBossFloor - 1;
+    for (const int reaction : {18, 1000}) {
+        int rooms = 0, health = 0;
+        constexpr int kRuns = 20;
+        for (std::uint64_t seed = 1; seed <= kRuns; ++seed) {
+            Setup setup;
+            setup.depth = depth;
+            setup.weapon = 2;
+            setup.food = {3, 1};
+            const Run run = bot_run(seed, setup, reaction);
+            CHECK(run.rooms == floor_spec(depth).rooms || run.left.health == 0); // nobody gets stuck
+            rooms += run.rooms;
+            health += run.left.health;
+        }
+        std::printf("  bot, floor %d of the cellar, %s: rooms %.1f of %d, health %d\n", depth + 1,
+                    reaction < 1000 ? "rolling" : "never rolling", 1.0 * rooms / kRuns, floor_spec(depth).rooms, health / kRuns);
     }
 }
 
@@ -322,7 +438,7 @@ TEST(a_cleared_room_is_counted_in_the_setup) {
     World w;
     Setup setup;
     setup.room = 1;
-    CHECK(w.load_map(room_map(1), 3, setup).empty());
+    CHECK(w.load_map(room_text(1), 3, setup).empty());
     CHECK_EQ(w.setup().cleared, 0);
     for (int step = 0; !w.room_clear() && w.player().state != PlayerState::Dead && step < 60 * 180; ++step) {
         w.step(bf_test::bot_input(w, step, 12));
@@ -409,26 +525,212 @@ TEST(every_level_of_the_scythe_saves_hits) {
 }
 
 TEST(cellar_rooms_have_all_they_need) {
-    for (int room = 1; room <= kRoomCount; ++room) {
+    // In the fixed order (layout 0) and shuffled.
+    for (std::uint32_t layout = 0; layout <= 40; ++layout) {
+        for (int depth = 0; depth < kFloorCount; ++depth) {
+            for (int room = 1; room <= floor_spec(depth).rooms; ++room) {
+                const Room &spec = *room_spec(depth, room);
+                TileMap map;
+                const std::string problem = map.load(room_text(depth, room, layout));
+                if (!problem.empty()) std::printf("%s: %s\n", spec.map, problem.c_str());
+                CHECK(problem.empty());
+                CHECK(map.width() * kTileSize >= 480 && map.height() * kTileSize >= 270); // fills the screen
+                int gates = 0, doors = 0, ropes = 0, chests = 0, snags = 0, braided = 0, basket = 0;
+                for (int y = 0; y < map.height(); ++y) {
+                    for (int x = 0; x < map.width(); ++x) {
+                        const char tile = map.at(x, y);
+                        gates += tile == 'e';
+                        ropes += tile == 'U';
+                        doors += tile == 'd' && !map.solid(x, y + 1);
+                        chests += tile == 'k' && !map.solid(x, y + 1);
+                        snags += tile == '^';
+                        braided += tile == '=';
+                        basket += tile == '&';
+                    }
+                }
+                Setup here;
+                here.depth = depth;
+                here.room = room;
+                const bool last = room == floor_spec(depth).rooms;
+                CHECK(spec.waves == 0 ? gates == 0 : gates >= 3);
+                CHECK_EQ(ropes, 1);
+                CHECK_EQ(doors, next_room(here).room > 0 ? 1 : 0);
+                CHECK_EQ(chests, last && !spec.boss ? 1 : 0);
+                CHECK_EQ(snags + braided, spec.roots);
+                CHECK(braided != 1);       // braided snags come at least in pairs
+                CHECK(spec.waves > 0 || spec.roots > 0 || spec.boss); // something waits in every room
+                CHECK_EQ(basket > 0, spec.boss);
+                CHECK(spec.food[0] + spec.food[1] == 0 || chests == 1);
+            }
+        }
+    }
+}
+
+TEST(every_layout_has_room_to_come_up_to_reach_and_to_hitch) {
+    for (const char *name : kLayouts) {
         TileMap map;
-        const std::string problem = map.load(room_map(room));
-        if (!problem.empty()) std::printf("room %d: %s\n", room, problem.c_str());
+        const std::string problem = map.load(map_named(name));
+        if (!problem.empty()) std::printf("%s: %s\n", name, problem.c_str());
         CHECK(problem.empty());
-        CHECK(map.width() * kTileSize >= 480 && map.height() * kTileSize >= 270); // fills the screen
-        int gates = 0, doors = 0, ropes = 0, chests = 0;
+        CHECK(map.width() * kTileSize >= 480 && map.height() * kTileSize >= 270);
+        // Where Ben can walk from the rope.
+        std::vector<char> reached(static_cast<std::size_t>(map.width() * map.height()), 0);
+        const auto at = [&](int x, int y) -> char & { return reached[static_cast<std::size_t>(y * map.width() + x)]; };
+        std::vector<std::pair<int, int>> todo{{map.spawn_x(), map.spawn_y()}};
+        at(map.spawn_x(), map.spawn_y()) = 1;
+        while (!todo.empty()) {
+            const auto [x, y] = todo.back();
+            todo.pop_back();
+            for (const auto [dx, dy] : {std::pair{1, 0}, {-1, 0}, {0, 1}, {0, -1}}) {
+                const int nx = x + dx, ny = y + dy;
+                if (map.solid(nx, ny) || at(nx, ny)) continue;
+                at(nx, ny) = 1;
+                todo.emplace_back(nx, ny);
+            }
+        }
+        const auto open_around = [&](int x, int y) {
+            int open = 0;
+            for (int dy = -1; dy <= 1; ++dy) {
+                for (int dx = -1; dx <= 1; ++dx) open += (dx || dy) && !map.solid(x + dx, y + dy);
+            }
+            return open;
+        };
+        int gates = 0, doors = 0, ropes = 0, posts = 0, others = 0;
         for (int y = 0; y < map.height(); ++y) {
             for (int x = 0; x < map.width(); ++x) {
                 const char tile = map.at(x, y);
-                gates += tile == 'e';
-                ropes += tile == 'U';
-                doors += tile == 'd' && !map.solid(x, y + 1);
-                chests += tile == 'k' && !map.solid(x, y + 1);
+                if (tile == 'e') {
+                    ++gates;
+                    CHECK(at(x, y));
+                    CHECK(open_around(x, y) >= 5); // room to come up
+                    const int dx = x - map.spawn_x(), dy = y - map.spawn_y();
+                    CHECK(dx * dx + dy * dy >= 6 * 6); // not on top of Ben
+                }
+                if (tile == 'U') {
+                    ++ropes;
+                    CHECK(at(x, y));
+                }
+                if (tile == 'd') {
+                    ++doors;
+                    CHECK(at(x, y + 1)); // the door can be reached; shape_room may make it the chest
+                }
+                if (tile == 'P') {
+                    ++posts;
+                    CHECK(open_around(x, y) == 8); // free all round: the rope pulls Ben to it from any side
+                }
+                others += tile == 'k' || tile == '^' || tile == '=' || tile == '&' || tile == '*';
             }
         }
         CHECK(gates >= 3);
         CHECK_EQ(ropes, 1);
-        CHECK_EQ(doors, room < kRoomCount ? 1 : 0);
-        CHECK_EQ(chests, room == kRoomCount ? 1 : 0);
+        CHECK_EQ(doors, 1);
+        CHECK(posts >= 2);
+        CHECK_EQ(others, 0); // no chest, roots, braziers or her: those belong to rooms of their own
+    }
+}
+
+TEST(shuffled_rooms_keep_what_waits_in_them_and_change_by_day) {
+    std::set<std::string> used;
+    int changed = 0;
+    for (std::uint32_t layout = 1; layout <= 60; ++layout) {
+        for (int depth = 0; depth < kFloorCount; ++depth) {
+            std::set<std::string> on_floor;
+            for (int room = 1; room <= floor_spec(depth).rooms; ++room) {
+                Setup setup;
+                setup.depth = depth;
+                setup.room = room;
+                setup.layout = layout;
+                const std::string name = room_map(setup);
+                const Room &spec = *room_spec(depth, room);
+                CHECK(name == room_map(setup)); // the same day, the same rooms
+                if (!shuffles(spec)) {
+                    CHECK(name == spec.map); // roots, the larder and her keep their rooms
+                    continue;
+                }
+                CHECK(std::find(kLayouts.begin(), kLayouts.end(), name) != kLayouts.end());
+                CHECK(on_floor.insert(name).second); // no layout twice on one floor
+                used.insert(name);
+                changed += name != spec.map;
+            }
+        }
+    }
+    CHECK_EQ(used.size(), kLayouts.size()); // every layout comes up
+    CHECK(changed > 60);
+    Setup fixed;
+    fixed.room = 1;
+    CHECK(room_map(fixed) == room_spec(0, 1)->map);
+    fixed.room = 0;
+    CHECK(room_map(fixed).empty()); // not in the cellar
+}
+
+TEST(a_floor_is_in_order_until_it_is_passed_then_shuffled_by_day) {
+    Farm farm = small_farm();
+    CHECK_EQ(farm.begin_run(0).layout, 0u); // the first time down: the rooms as they were made
+    Setup left;
+    left.room = left.cleared = floor_spec(0).rooms;
+    farm.end_run(left, false); // floor 2 is open
+    CHECK_EQ(farm.depth(), 1);
+    const Setup first = farm.begin_run(0);
+    CHECK(first.layout != 0u);
+    CHECK_EQ(farm.begin_run(0).layout, first.layout); // a reload in the morning finds the same rooms
+    CHECK_EQ(farm.begin_run(1).layout, 0u);           // the new floor is still in order
+    farm.sleep();
+    CHECK(farm.begin_run(0).layout != first.layout);
+    // Over a fortnight, floor 1 starts in more than one layout.
+    std::set<std::string> starts;
+    for (int day = 0; day < 14; ++day, farm.sleep()) starts.insert(room_map(farm.begin_run(0)));
+    CHECK(starts.size() >= 3);
+}
+
+TEST(shuffled_rooms_can_be_replayed) {
+    for (std::uint32_t layout = 1; layout <= 6; ++layout) {
+        for (int room = 1; room <= floor_spec(1).rooms; ++room) {
+            Replay replay;
+            replay.seed = layout * 7 + static_cast<std::uint64_t>(room);
+            replay.setup.depth = 1;
+            replay.setup.room = room;
+            replay.setup.weapon = 2;
+            replay.setup.layout = layout;
+            replay.map = room_text(replay.setup);
+            World w;
+            CHECK(w.load_map(replay.map, replay.seed, replay.setup).empty());
+            for (int i = 0; i < 600; ++i) {
+                const Input in = bf_test::bot_input(w, i, 18);
+                replay.inputs.push_back(in);
+                w.step(in);
+            }
+            replay.expect = w.checksum();
+            Replay read;
+            CHECK(parse_replay(format_replay(replay), read).empty());
+            CHECK(read.setup == replay.setup);
+            CHECK_EQ(run_replay(read).checksum(), read.expect);
+        }
+    }
+}
+
+TEST(shuffled_floors_are_about_as_hard_as_the_fixed_order) {
+    for (int depth = 0; depth <= kLastTeachingFloor; ++depth) {
+        Setup setup;
+        setup.depth = depth;
+        setup.weapon = 2;
+        setup.food = {3, 1};
+        for (const int reaction : {18, 1000}) {
+            double rooms[2] = {};
+            constexpr int kRuns = 40;
+            for (int shuffled = 0; shuffled < 2; ++shuffled) {
+                int cleared = 0;
+                for (std::uint64_t seed = 1; seed <= kRuns; ++seed) {
+                    setup.layout = shuffled ? static_cast<std::uint32_t>(seed) : 0u;
+                    const Run run = bot_run(seed, setup, reaction);
+                    CHECK(run.rooms == floor_spec(depth).rooms || run.left.health == 0); // nobody gets stuck
+                    cleared += run.rooms;
+                }
+                rooms[shuffled] = 1.0 * cleared / kRuns;
+            }
+            std::printf("  bot, floor %d, %s: rooms %.1f in order, %.1f shuffled, of %d\n", depth + 1,
+                        reaction < 1000 ? "rolling" : "never rolling", rooms[0], rooms[1], floor_spec(depth).rooms);
+            CHECK(rooms[1] >= rooms[0] - 0.5);
+        }
     }
 }
 
@@ -439,7 +741,7 @@ TEST(upgrades_and_food_carry_the_bot_further) {
         constexpr int kRuns = 60;
         for (std::uint64_t seed = 1; seed <= kRuns; ++seed) {
             const Run run = bot_run(seed, setup, 1000);
-            CHECK(run.rooms == kRoomCount || run.left.health == 0); // nobody gets stuck
+            CHECK(run.rooms == floor_spec(0).rooms || run.left.health == 0); // nobody gets stuck
             rooms += run.rooms;
             ore += run.left.loot[0];
             compost += run.left.loot[1];
@@ -447,7 +749,7 @@ TEST(upgrades_and_food_carry_the_bot_further) {
             health += run.left.health;
         }
         std::printf("  bot, %s: rooms %.1f of %d, health %d, ore %.1f, compost %.1f, %d s\n", name, 1.0 * rooms / kRuns,
-                    kRoomCount, health / kRuns, 1.0 * ore / kRuns, 1.0 * compost / kRuns, steps / kRuns / 60);
+                    floor_spec(0).rooms, health / kRuns, 1.0 * ore / kRuns, 1.0 * compost / kRuns, steps / kRuns / 60);
         return rooms * 1000 + health;
     };
     Setup bare;
@@ -466,7 +768,7 @@ TEST(upgrades_and_food_carry_the_bot_further) {
 TEST(a_run_can_be_replayed) {
     Replay replay;
     replay.seed = 5;
-    replay.map = room_map(1);
+    replay.map = room_text(1);
     replay.setup = {1, 2, 80, {2, 1}, false, {3, 1}};
     World w;
     CHECK(w.load_map(replay.map, replay.seed, replay.setup).empty());

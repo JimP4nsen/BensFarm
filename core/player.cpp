@@ -195,6 +195,7 @@ void World::apply_swing(const Swing &swing) {
             continue;
         }
         e.last_swing = swings_;
+        if (setup_.oiled && e.kind == EnemyKind::Root && oil_root(e)) setup_.oiled = false;
         const Vec away = e.pos() - player_.pos();
         hit_enemy(e, strength(swing.damage), swing.poise, with_length(away.zero() ? player_.dir : away, swing.knock));
         if (swing.fling > 0 && e.health > 0 && !spec(e.kind).heavy && !e.knock.zero()) e.flung = swing.fling;
@@ -369,12 +370,13 @@ int World::strength(int damage) const { // with the level of the weapon and the 
     return damage * (100 + kLevelDamage * setup_.weapon + (setup_.spiced ? kPepperDamage : 0)) / 100;
 }
 
-// Possible in the middle of everything, but never wasted: not with full health, no second pepper.
+// Possible in the middle of everything, but never wasted: not with full health, no second pepper, no oil on oil.
 void World::eat(int pressed) {
     eat_pause_ = std::max(0, eat_pause_ - 1);
     if (eat_pause_ > 0 || player_.state == PlayerState::Dead) return;
     int &carrots = setup_.food[static_cast<std::size_t>(Food::Carrot)];
     int &peppers = setup_.food[static_cast<std::size_t>(Food::Pepper)];
+    int &oil = setup_.food[static_cast<std::size_t>(Food::Oil)];
     if ((pressed & kEatCarrot) && carrots > 0 && player_.health < kPlayerHealth) {
         --carrots;
         player_.health = std::min(kPlayerHealth, player_.health + kCarrotHeal);
@@ -383,6 +385,10 @@ void World::eat(int pressed) {
         --peppers;
         setup_.spiced = true;
         event(EventType::Eat, player_.pos(), static_cast<int>(Food::Pepper));
+    } else if ((pressed & kOilBlade) && oil > 0 && !setup_.oiled) {
+        --oil;
+        setup_.oiled = true;
+        event(EventType::Eat, player_.pos(), static_cast<int>(Food::Oil));
     } else {
         return;
     }
@@ -405,7 +411,7 @@ void World::hurt_player(int damage, Vec push, EnemyKind by, Enemy *who) {
     }
     if (p.state == PlayerState::Hitch) end_hitch();
     last_hurt_by_ = static_cast<int>(by);
-    damage = damage * (100 + kDepthDamage * setup_.depth) / 100;
+    if (!spec(by).anchored) damage = damage * (100 + kDepthDamage * level()) / 100; // roots keep their own numbers
     p.health = std::max(0, p.health - damage);
     p.knock = with_length(push, speed(260));
     p.safe = kHurtSafeSteps;

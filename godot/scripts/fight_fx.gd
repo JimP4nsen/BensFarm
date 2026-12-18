@@ -13,6 +13,8 @@ const ROOT_DARK := Color("4a3218")
 const ROOT_LIGHT := Color("9a7440")
 const HOSTILE_SEED := Color("ff863d")
 const RETURNED_SEED := Color("6ce8ff")
+const OIL_FLAME := Color("ff9a3c")  ## the oiled blade, until it sets a root alight
+const OIL_CORE := Color("ffe28a")
 const FLASH_STEPS := 8
 const MAX_FLASHES := 12
 const HEIGHT := Vector2(0, -10)  # things fly this high above the ground
@@ -92,6 +94,10 @@ func advance() -> void:
 	for ghost in _ghosts:
 		ghost.age += 1
 	_ghosts = _ghosts.filter(func(ghost: Dictionary) -> bool: return ghost.age < 12)
+	if sim.is_oiled() and _steps % 5 == 0:  # embers rise from the oiled blade
+		var hand := PlayerView.rope_hand(sim) + Vector2(randf_range(-3.0, 3.0), -2.0)
+		_bits.append({at = hand, speed = Vector2(randf_range(-10.0, 10.0), randf_range(-38.0, -20.0)), age = 0,
+			life = 22, colour = OIL_FLAME if randf() < 0.7 else OIL_CORE, size = 1.5})
 	queue_redraw()
 
 
@@ -139,7 +145,7 @@ func _draw_cut() -> void:
 		var inner_b := outer * lerpf(1.0, 0.55, (i + 1) / float(PARTS))
 		if absf(b - a) < 0.001:
 			break
-		var colour := Color(CUT, alpha * (i + 1) / PARTS)
+		var colour := Color(OIL_FLAME if sim.is_oiled() else CUT, alpha * (i + 1) / PARTS)
 		draw_primitive([middle + Vector2.from_angle(a) * outer, middle + Vector2.from_angle(b) * outer,
 			middle + Vector2.from_angle(b) * inner_b], [colour, colour, colour], [])
 		if i > 0:
@@ -191,6 +197,10 @@ func _draw_seed_glow() -> void:
 		var pulse := 0.5 + 0.5 * sin(_steps * 0.28 + _shots[i] * 0.9)
 		var radius := Vector2.ONE * lerpf(11.0, 14.0, pulse)
 		_glow_layer.draw_texture_rect(glow, Rect2(at - radius, radius * 2.0), false, Color(colour, 0.65))
+	if sim.is_oiled():  # a small flame in Ben's hand
+		var hand := PlayerView.rope_hand(sim)
+		var flicker := Vector2.ONE * (6.0 + 1.5 * sin(_steps * 0.7) + 0.8 * sin(_steps * 1.9))
+		_glow_layer.draw_texture_rect(glow, Rect2(hand - flicker, flicker * 2.0), false, Color(OIL_FLAME, 0.8))
 	for flash in _flashes:
 		var progress := (_steps - int(flash.start)) / float(FLASH_STEPS)
 		var radius := Vector2.ONE * lerpf(9.0, 21.0, progress)

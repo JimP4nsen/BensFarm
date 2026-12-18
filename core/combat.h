@@ -121,9 +121,9 @@ inline constexpr int kHitchPoise = 45; // enough to stop a cask that is rolling
 inline constexpr int kHitchArrive = 20;
 
 // --- Enemies ---------------------------------------------------------------------
-enum class EnemyKind : std::uint8_t { Turnip = 0, Cask, Onion, Puffball, Spud, Root, Rootmother };
-inline constexpr int kEnemyKindCount = 7;
-inline constexpr int kWaveKinds = 5; // the first kinds come in waves; the others belong to the Rootmother
+enum class EnemyKind : std::uint8_t { Turnip = 0, Cask, Onion, Puffball, Spud, Root, Rootmother, Snag };
+inline constexpr int kEnemyKindCount = 8;
+inline constexpr int kWaveKinds = 5; // the first kinds come in waves; the others are roots and what they grow from
 
 struct EnemySpec {
     int health, poise, radius;
@@ -154,6 +154,9 @@ inline constexpr std::array<EnemySpec, kEnemyKindCount> kEnemies{{
     // The Rootmother: a basket as big as a cart. Four progress marks from the first cut to the harvest.
     // Too close, and she shoves Ben away.
     {4, 1000, 30, 8, 8, 0, true, 52, 40, 1, 50, 0, 14, 0, true},
+    // A snag: a stump in the cellar floor that roots grow out of, one on '^', or one on each '=' of a room,
+    // braided together. Its health is its roots; it dies with the last one that burns.
+    {1, 1000, 9, 8, 8, 0, true, 0, 0, 0, 0, 0, 0, 0, true},
 }};
 constexpr const EnemySpec &spec(EnemyKind kind) { return kEnemies[static_cast<std::size_t>(kind)]; }
 
@@ -236,36 +239,79 @@ constexpr Wave practice_wave(EnemyKind kind, int wave) {
     case EnemyKind::Puffball: w.puffballs = count; break;
     case EnemyKind::Spud: w.spuds = count; break;
     case EnemyKind::Root:
-    case EnemyKind::Rootmother: w.turnips = count; break; // they do not come in waves
+    case EnemyKind::Rootmother:
+    case EnemyKind::Snag: w.turnips = count; break; // they do not come in waves
     }
     return w;
 }
 
-// --- The cellar: rooms one after the other, each with its waves -----------------------
-inline constexpr int kRoomCount = 3;
-inline constexpr int kRoomWaves = 2;
-// Each time Ben clears the last room, the next level opens: not more enemies, but worse ones.
-inline constexpr int kDepthCount = 3;
-// Percent more for each level, and one more enemy that may attack at the same time.
+// --- The cellar: floors of rooms one after the other, each room with its waves -------------
+// Each floor teaches something (todo.md, M5b): 1 turnips, onions and casks; 2 spuds and puffballs; 3 a root in
+// the floor that grows back unless it burns; 4 two roots that must cross, and a fight for supplies; 5 the
+// Rootmother. Returning from the last room of floors 1 to 3 opens the next one; clearing floor 4 opens the fifth
+// at once, and its door leads straight down to her.
+inline constexpr int kRoomWaves = 2; // at most
+inline constexpr int kMaxRooms = 3;
+inline constexpr int kFloorCount = 5;
+// Percent more for each level of strength, and one more enemy that may attack at the same time.
+// Not for roots and the Rootmother: their numbers are their own on every floor.
 inline constexpr int kDepthHealth = 40;
 inline constexpr int kDepthDamage = 40;
-inline constexpr std::array<std::array<std::array<Wave, kRoomWaves>, kRoomCount>, kDepthCount> kRooms{{
-    {{
-        {{{4, 0, 0}, {4, 0, 1}}},
-        {{{3, 0, 2}, {3, 1, 1}}},
-        {{{4, 1, 1}, {4, 2, 2}}},
-    }},
-    {{
-        {{{3, 0, 0, 1}, {2, 0, 1, 0, 1}}},
-        {{{2, 0, 1, 2}, {1, 1, 1, 0, 1}}},
-        {{{2, 1, 0, 1, 1}, {0, 2, 1, 1, 2}}},
-    }},
-    {{
-        {{{1, 0, 1, 1, 1}, {0, 1, 1, 0, 2}}},
-        {{{0, 1, 2, 2, 1}, {0, 2, 1, 0, 2}}},
-        {{{0, 2, 1, 2, 2}, {0, 3, 2, 1, 3}}},
-    }},
+
+struct Room {
+    const char *map;                  // godot/maps/<map>.txt
+    int waves = 0;                    // 0: the room is clear when what waits in it is gone
+    std::array<Wave, kRoomWaves> wave{};
+    int roots = 0;                    // roots that wait in the floor ('^' one each, '=' all of them braided)
+    bool boss = false;                // the Rootmother waits here
+    std::array<int, 2> food{};        // carrots and peppers in its chest, besides the ore and compost
+};
+struct Floor {
+    int level;                        // strength of the enemies: health, damage, attackers
+    int rooms;
+    std::array<Room, kMaxRooms> room;
+};
+inline constexpr std::array<Floor, kFloorCount> kFloors{{
+    {0, 3, {{
+        {"cellar_1", 2, {{{4, 0, 0}, {4, 0, 1}}}},
+        {"cellar_2", 2, {{{3, 0, 2}, {3, 1, 1}}}},
+        {"cellar_3", 2, {{{4, 1, 1}, {4, 2, 2}}}},
+    }}},
+    {1, 3, {{
+        {"cellar_1", 2, {{{3, 0, 0, 1}, {2, 0, 1, 0, 1}}}},
+        {"cellar_2", 2, {{{2, 0, 1, 2}, {1, 1, 1, 0, 1}}}},
+        {"cellar_3", 2, {{{2, 1, 0, 1, 1}, {0, 2, 1, 1, 2}}}},
+    }}},
+    {2, 3, {{
+        {"cellar_1", 2, {{{1, 0, 1, 1, 1}, {0, 1, 1, 0, 2}}}},
+        {"roots_1", 0, {}, 1}, // a quiet room: the root alone, and one brazier
+        {"cellar_3", 2, {{{0, 2, 1, 2, 2}, {0, 3, 2, 1, 3}}}},
+    }}},
+    {2, 2, {{
+        {"roots_2", 0, {}, 2}, // two roots that must cross; posts to get out of their way
+        {"larder", 2, {{{2, 1, 1, 1, 0}, {1, 1, 1, 1, 2}}}, 0, false, {2, 1}},
+    }}},
+    {0, 1, {{
+        {"rootmother", 0, {}, 0, true},
+    }}},
 }};
+constexpr const Floor &floor_spec(int depth) { return kFloors[static_cast<std::size_t>(depth)]; }
+// Hand-made layouts for the rooms that hold only waves. Once a floor is passed, its later runs shuffle them (see
+// room_map in farm.h): what waits in a room stays in the order of kFloors, so every floor still introduces before
+// it combines; only the walls, posts and gates around it change. Each has a door ('d') in its top wall, which
+// shape_room turns into the chest in a floor's last room, at least 3 gates and at least 2 posts.
+inline constexpr std::array<const char *, 5> kLayouts{"cellar_1", "cellar_2", "cellar_3", "cellar_4", "cellar_5"};
+// A room whose map may be swapped for another layout: waves and nothing else (no roots, no boss, no food).
+constexpr bool shuffles(const Room &room) {
+    return room.waves > 0 && room.roots == 0 && !room.boss && room.food[0] + room.food[1] == 0;
+}
+// room: from 1. Nothing outside the floor's rooms.
+constexpr const Room *room_spec(int depth, int room) {
+    if (depth < 0 || depth >= kFloorCount || room < 1 || room > floor_spec(depth).rooms) return nullptr;
+    return &floor_spec(depth).room[static_cast<std::size_t>(room - 1)];
+}
+inline constexpr int kBossFloor = kFloorCount - 1;
+inline constexpr int kLastTeachingFloor = 2; // returning from its last room opens the next floor; after it, clearing does
 
 // What Ben brings home.
 enum class Loot : std::uint8_t { Ore = 0, Compost };
@@ -283,6 +329,7 @@ inline constexpr std::array<Drop, kEnemyKindCount> kDrops{{
     {Loot::Ore, 10000, 1},
     {Loot::Compost, 0, 0},
     {Loot::Ore, 0, 0},
+    {Loot::Ore, 10000, 4}, // a snag, when its last root burns
 }};
 inline constexpr std::array<int, kLootCount> kChest{4, 2}; // in the last room
 inline constexpr int kDepthOre = 2; // more in the chest for each level
@@ -295,9 +342,11 @@ inline constexpr int kPickupReach = 48;    // closer than this it flies to Ben
 inline constexpr int kPickupSpeed = px(4);
 inline constexpr int kPickupTaken = 8;
 
-// Food he can eat in the cellar.
-enum class Food : std::uint8_t { Carrot = 0, Pepper };
-inline constexpr int kFoodCount = 2;
+// Food he can eat in the cellar, and Iwan's pepper oil: a charge of it oils the blade, and the next strike that
+// meets a root lying on the floor sets it alight, as a brazier would (a pinned root and a cold knot too).
+enum class Food : std::uint8_t { Carrot = 0, Pepper, Oil };
+inline constexpr int kFoodCount = 3;
+inline constexpr int kOilCharges = 3; // in a full flask, cooked from one pepper
 inline constexpr int kEatPause = 30;
 inline constexpr int kCarrotHeal = 30;
 inline constexpr int kPepperDamage = 50; // percent more, for the rest of the run

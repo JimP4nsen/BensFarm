@@ -7,11 +7,13 @@
 #   morning        every morning, also after loading (the game was saved just before it)
 #   town           when Ben comes into town
 #   marta iwan grete lo tobias aas quill wick lunch cat   talking to them
-#   house_stove house_table house_books   things in the house
+#   house_stove house_table house_books   things in the house (the stove cooks pepper oil once Iwan showed how)
 #   well           at the well, as long as it cannot be repaired;  well_repaired: right afterwards
 #   first_descent  before the first way down;  skill_point  back home after the first cleared room
+#   basket         back home after beating the Rootmother (also the morning after);  fence  the field's fence by the pond
 #   board          the notice board;   present_<person>, present_loved_<person>   after a present
-# Events for the game: shop, anvil (their menus), present_<person> (choose a present), skills (choose a skill).
+# Events for the game: shop, anvil (their menus), present_<person> (choose a present), skills (choose a skill),
+# gate (the farm is built again with the gate in the hedge, and Lunch walks through it).
 
 # --- What to do next -------------------------------------------------------------------------
 
@@ -28,8 +30,17 @@ goal [met_iwan, !soup_done] Bring Iwan 3 carrots for his soup ({carrot}/3)
 goal [met_grete, !bet_won] Show Lo 6 carrots at once, he only looks ({carrot}/6)
 goal [asked_down, soup_done, bet_won, !winch_parts] Ask Marta for the winch parts
 goal [well>=1, !first_descent] Climb down the well
+# M5c: the morning after the Rootmother.
+goal [living_wood] Plant the living wood along the broken fence by the pond
+goal [wood_planted, !fence_grown] The living wood grows at night. Sleep on it
+goal [fence_grown, !gate] Lunch is shut out by the hedge: cut a little gate
+goal [supper_list, !list_iwan] Show Iwan the supper list
+goal [list_iwan, !list_wick] Show Wick the supper list
 goal [skill_points>=1] A skill point: choose in the bag what the rope does
 goal [first_descent, met_marta, !hammer] Marta has something for the cellar
+# M5a: the pepper oil. Floor 3 is where the roots are that only die when they burn.
+goal [met_iwan, depth>=2, !oil_known] Iwan has something for the roots below
+goal [oil_known, !oil_cooked] Cook pepper oil at the stove at home ({pepper}/1 pepper)
 goal [first_descent, met_marta, !ore_done] Bring Marta 5 ore ({ore}/5)
 goal [well_done, met_iwan, soup_done, !stew_done] Bring Iwan 2 peppers for the stew ({pepper}/2)
 goal [well_done, bet_won, !cabbage_done] Bring Grete 3 cabbages ({cabbage}/3)
@@ -42,6 +53,7 @@ need carrot 3 [met_iwan, !soup_done] Iwan's soup
 need carrot 6 [met_grete, !bet_won] Lo's bet
 need carrot 2 [met_wick, met_lunch, !picnic_done] Wick
 need pepper 2 [soup_done, well_done, !stew_done] Iwan's stew
+need pepper 1 [oil_known, !oil_cooked] the pepper oil
 need cabbage 3 [bet_won, well_done, !cabbage_done] Grete
 need ore 5 [first_descent, met_marta, !ore_done] Marta
 need ore 4 [well_done, met_tobias, !bolts_done] Tobias
@@ -67,6 +79,8 @@ chat wick [met_wick, level_wick>=2, !wick_two]
 news grete [!met_grete]
 news lo [!met_grete]
 news iwan [!met_iwan]
+news iwan [supper_list, !list_iwan]
+news wick [list_iwan, !list_wick]
 news marta [!met_marta]
 news iwan [met_iwan, met_lunch, !asked_down]
 news iwan [met_iwan, !soup_done, carrot>=3]
@@ -75,6 +89,7 @@ news marta [met_marta, asked_down, soup_done, bet_won, !winch_parts]
 news marta [met_marta, first_descent, !ore_done, ore>=5]
 news marta [met_marta, first_descent, !hammer]
 news iwan [soup_done, well_done, !stew_done, pepper>=2]
+news iwan [met_iwan, depth>=2, !oil_known]
 news grete [bet_won, well_done, !cabbage_done, cabbage>=3]
 chat marta [met_marta, level_marta>=1, !marta_one]
 chat marta [met_marta, level_marta>=2, !marta_two]
@@ -90,6 +105,7 @@ chat lo [met_grete, level_lo>=2, !lo_two]
 node morning
   [!arrived] goto arrival
   [day>=2, !footprints, well<1] goto footprints
+  [fence_grown, !told_hedge] goto morning_hedge
 
 node arrival
   : The last cart of the night does not stop in Hollowmere. It slows down.
@@ -142,6 +158,7 @@ node well_lunch
   : Two round eyes look out from under it. Between them, half a breakfast.
   Ben: That's mine.
   : The saucepan thinks about this. Then it tips the breakfast into the well.
+  sound spoon_far
   : It falls for a long time. Far below, somebody catches it. A spoon clinks against a bowl.
   Ben: ...Hello?
   : Nobody answers. But the spoon stops, the way a spoon stops when somebody is listening.
@@ -162,6 +179,7 @@ node well_lunch_away
 node well_repaired
   : The winch squeals, catches, and turns. Ben puts a bowl of soup into the bucket. It seems the polite thing to do.
   : He lets it down until the rope goes slack. He waits. Something takes its time.
+  sound spoon_far
   : The bowl comes back up, empty and washed. There is a note in it.
   The note: Brown the onions first next time. And wipe your feet, the door is open now. O.
   Ben: O.
@@ -189,6 +207,71 @@ node skill_point
 node skill_choose
   event skills
 
+# --- M5c: what was in her basket, and the fence on the pond side ------------------------------------
+
+# Told once Ben is home after beating her, so a second win brings nothing new.
+node basket
+  [!beat_rootmother] end
+  [told_basket] end
+  set told_basket
+  set living_wood
+  set supper_list
+  : At the top of the well Ben unpacks what he took out of her basket.
+  : A length of wood, as long as his arm. It is warm, and it has buds. One of them turns to look at him.
+  : And a sheet of paper, folded small and gone soft as cloth. A list.
+  The list: SUPPERS FOR THE DOOR. Monday, the Pells. Tuesday, the forge. Wednesday, the shop, both halves.
+  : Every house in Hollowmere is on it, once a week, for years. Then the names stop, one after the other.
+  : The last year is in one small hand. Every day, the same name, in letters that lean on each other. Not in ink. In mud.
+  Ben: "Roots and How to Reason with Them", chapter three: plant it where something is broken.
+  Ben: That narrows it down to everything.
+
+node fence
+  [gate] goto fence_gate
+  [fence_grown] goto fence_hedge
+  [wood_planted] : The living wood stands in a row along the gap. It is waiting for the dark, like everything else here.
+  [wood_planted] end
+  [living_wood] goto fence_plant
+  : The fence on the pond side has given up. A post has snapped, and the rails lie in the brambles.
+  : Something small has worn a path underneath. Something with three toes.
+
+node fence_plant
+  : The fence on the pond side has given up. Brambles hold up what is left of it.
+  : The living wood twitches in Ben's bag, the way a dog twitches near a door.
+  > Plant the living wood along the gap. -> fence_planted
+  > Not yet. -> end
+
+node fence_planted
+  clear living_wood
+  set wood_planted
+  : Ben pushes the wood into the soil, a hand apart, all along the gap. Nothing happens.
+  sound rustle
+  : Then every bud turns towards the field, as if somebody had called its name.
+  Ben: Tomorrow, then.
+
+node morning_hedge
+  set told_hedge
+  sound grow
+  : In the night something outside creaked, slowly, like a ship.
+  : The gap on the pond side is gone. A hedge stands there, as tall as Ben, knitted so tight that the light has trouble with it.
+  : On the pond side of it sits Lunch. It is holding a spoon. It looks personally betrayed.
+
+node fence_hedge
+  : The hedge holds. Lunch sits on the other side of it and very pointedly does not look at Ben.
+  > Cut a little gate. -> fence_cut
+  > Leave it. -> end
+
+node fence_cut
+  set gate
+  event gate
+  sound snip
+  : Ben cuts a gap in the middle, the width of a saucepan and a bit. The hedge lets him, as if it had expected this.
+  : Two rails from the old fence, a loop of red rope for a latch. A gate.
+  : Lunch gets up.
+
+node fence_gate
+  : The little gate. Its latch is a loop of red rope. Lunch shuts it behind itself about half the time.
+  : The pond is right on the other side. Fetching water has never been so short.
+
 node lunch
   : Lunch looks up from under its rim.
   > [carrot>=1, !today_lunch] Give it a carrot. -> lunch_carrot
@@ -203,6 +286,7 @@ node lunch_carrot
   give compost 1
 
 node lunch_knock
+  sound clonk
   : It sounds hollow and a little offended.
 
 # --- Into town ---------------------------------------------------------------------------------
@@ -232,9 +316,11 @@ node iwan
   [!met_iwan] goto iwan_first
   [!today_iwan] friend iwan 1
   set today_iwan
+  [supper_list, !list_iwan] goto iwan_list
   [level_iwan>=1, !iwan_one] goto iwan_one
   [level_iwan>=2, !iwan_two] goto iwan_two
   [well_done, soup_done, !stew_asked] goto iwan_stew_ask
+  [depth>=2, !oil_known] goto iwan_oil
   [well_done] Iwan: Ben! Sit anywhere. I mean that, every chair is free.
   [!well_done, met_lunch] Iwan: You look like a man who has seen a saucepan.
   [!well_done, !met_lunch] Iwan: Our farmer! What can I do for you? Please say "soup".
@@ -316,6 +402,41 @@ node iwan_stew
   : The stew needs three hours. By the second one the inn has seven guests and an argument about salt.
   Iwan: Every street used to take turns, you know. Cooking for her. There was a list on the wall, right there.
   Iwan: I don't know who was the first to forget. I only know I was the second.
+
+# M5a: once floor 3 is open. Odette's knees are a joke of Iwan's; nobody says why Ben fled.
+node iwan_oil
+  Iwan: Ben. You smell of the cellar. Of roots, to be exact. Wet ones.
+  Iwan: Odette came in every autumn for a flask of my pepper oil. "For the roots," she said. I thought she meant her knees.
+  Ben: There are roots down there that grow back every time I cut them. Unless they burn.
+  Iwan: Then you want them to burn. Listen. One pepper, chopped fine, seeds and all. A pan of oil, low, until it smells like an argument.
+  Iwan: Strain it into a flask and rub it on the blade before you cut. The first root it bites into goes up like kindling.
+  Iwan: Three blades to a flask. Don't rub your eyes afterwards. Don't ask me how I know.
+  : Ben can cook pepper oil at the stove at home now, from one pepper of his own.
+  set oil_known
+  friend iwan 1
+  goto iwan
+
+# M5c: the list from her basket. Over the stew he has told Ben about it already.
+node iwan_list
+  set list_iwan
+  friend iwan 3
+  : Ben puts the list on the bar. Iwan stops drying the glass in the middle of a turn.
+  [stew_done] goto iwan_list_known
+  Iwan: "Suppers for the door. Monday, the Pells." That's us. That's my father's hand.
+  Iwan: I knew there was a list once. I didn't know we were the first on it. Every street, every week. For her.
+  Iwan: And then we stopped, one after the other, and nobody said it out loud.
+  goto iwan_list_hand
+
+node iwan_list_known
+  Iwan: That's it. The list from my wall. I told you about it over the stew, and you went and fetched it. From down there.
+  Iwan: Look, there I stop. Second from the top. I wrote "ill" next to it. I wasn't ill.
+  goto iwan_list_hand
+
+node iwan_list_hand
+  Iwan: But who kept the last year? Every day, the same small hand. Mud, not ink.
+  [!list_wick] Iwan: I know one person in Hollowmere who writes in mud. On my windows, mostly. Ask Wick.
+  [list_wick] Ben: Wick.
+  [list_wick] Iwan: Of course it was. A child, every day, and the rest of us busy not saying it out loud.
 
 node iwan_chat
   [!iwan_chat1] goto iwan_chat1
@@ -933,6 +1054,7 @@ node wick
   [!met_wick] goto wick_first
   [!today_wick] friend wick 1
   set today_wick
+  [supper_list, !list_wick] goto wick_list
   [level_wick>=1, !wick_one] goto wick_one
   [level_wick>=2, !wick_two] goto wick_two
   [met_lunch, !picnic_asked] goto wick_picnic_ask
@@ -965,6 +1087,29 @@ node wick_picnic
   : They sit on the fence. Wick bites into one carrot. The other one disappears under a lid.
   Wick: He always takes half of it to the well. I think he's feeding somebody.
   Wick: I do that too, sometimes. But I'm not allowed to say so.
+
+# M5c: the small, muddy hand on the supper list is Wick's.
+node wick_list
+  set list_wick
+  friend wick 4
+  : Ben unfolds the supper list. Wick sees the last page and goes very still, which for Wick takes a lot of effort.
+  Ben: Is this yours?
+  Wick: ...No.
+  Wick: Yes.
+  Wick: It was lying behind the inn, in the rain. All the names had stopped. Somebody had to write one.
+  Wick: I can't carry soup down a well. But Lunch can carry what I give him. He knows a shortcut through the keyhole.
+  Wick: He has to take his pan off for it. He hates that.
+  Ben: So that's why he steals.
+  Wick: He doesn't steal! He borrows. For somebody.
+  > Your secret is safe with me. -> wick_list_safe
+  > Put my name on it too. -> wick_list_turn
+
+node wick_list_safe
+  Wick: It wasn't a secret. Nobody asked.
+
+node wick_list_turn
+  : Ben writes "Ben" under the last line. Wick writes "Wick" under that again, so it isn't alone.
+  Wick: A list with one name on it is just a name.
 
 node wick_chat
   [!wick_chat1] goto wick_chat1
@@ -1013,8 +1158,40 @@ node cat
   : It allows three strokes. At the fourth it remembers an appointment.
 
 node house_stove
+  [oil_known] goto house_stove_oil
   [!soup_done] : A stove. Somebody left it very clean, the way you do when you mean to come back.
   [soup_done] : Ben tries to cook Iwan's soup again. He browns the onions last. It shows.
+
+# M5a: one pepper fills the flask again: three charges, each oils the blade until it sets a root alight.
+node house_stove_oil
+  [oil>=3] : The flask of pepper oil is full. Enough for three blades.
+  [oil>=3] end
+  [pepper<1] : For pepper oil Ben needs a pepper. Iwan was very firm about the seeds.
+  [pepper<1] end
+  : Odette's old flask stands by the stove. One pepper, chopped fine, seeds and all, and a pan of oil.
+  > Cook pepper oil (1 pepper). -> stove_oil
+  > Not now. -> end
+
+node stove_oil
+  take pepper 1
+  set oil_cooked
+  sound sizzle
+  [oil>=2] goto stove_oil_one
+  [oil>=1] goto stove_oil_two
+  give oil 3
+  goto stove_oil_done
+
+node stove_oil_one
+  give oil 1
+  goto stove_oil_done
+
+node stove_oil_two
+  give oil 2
+  goto stove_oil_done
+
+node stove_oil_done
+  : The kitchen smells like an argument. Ben strains the oil into the flask. Enough for three blades.
+  : In the cellar the flask comes along with the food. The next root an oiled blade meets catches fire.
 
 node house_table
   : The letter lies on the table. "If you ever have to leave quickly, the farm is yours. Do not repair the well first."

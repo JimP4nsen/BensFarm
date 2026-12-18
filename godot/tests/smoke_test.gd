@@ -95,6 +95,7 @@ func _run() -> void:
 	check_save()
 	check_water()
 	check_field_aim()
+	await check_hedge()
 
 	main.save.remove()
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(SETTINGS))
@@ -402,18 +403,50 @@ func check_water() -> void:
 
 func check_levels() -> void:
 	var farm: FarmSim = main.farm
-	var text := RegEx.create_from_string("(?m)^depth \\d+$").sub(farm.get_save(), "depth 2")
-	text = RegEx.create_from_string("(?m)^well \\d+$").sub(text, "well 1")
-	check(farm.load_save(text, FileAccess.get_file_as_string("res://maps/farm.txt")) == "", "a save with three levels")
-	main.go_outside()
-	main.sim.stand_below("W")
-	fast(1)
-	press("interact")
-	talk_through([]) if main.talk.visible else null
-	check(main.menu.visible and main.menu._list.get_child_count() == 4, "the well asks which level")
-	line("Level 3").pressed.emit()
+	var saved := farm.get_save()
+	var at_well := func(depth: int) -> void:
+		var text := RegEx.create_from_string("(?m)^depth \\d+$").sub(saved, "depth %d" % depth)
+		text = RegEx.create_from_string("(?m)^well \\d+$").sub(text, "well 1")
+		check(farm.load_save(text, FileAccess.get_file_as_string("res://maps/farm.txt")) == "", "a save with %d floors" % (depth + 1))
+		main.go_outside()
+		main.sim.stand_below("W")
+		fast(1)
+		press("interact")
+		if main.talk.visible:
+			talk_through([])
+		check(main.menu.visible and main.menu._list.get_child_count() == depth + 2, "the well asks which floor")
+	at_well.call(2)
+	line("Floor 3").pressed.emit()
 	check(main.area == "cellar_1" and main.sim.get_depth() == 2, "and leads down to it")
 	check(main.hud.fighting, "where Ben fights")
+
+	var sim: WorldSim = main.sim
+	# A floor already passed shuffles its rooms by the day: the farm says which layout it starts in.
+	at_well.call(3)
+	var first: String = farm.get_first_map(0)
+	line("Floor 1").pressed.emit()
+	check(main.area == first and first.begins_with("cellar_") and sim.get_room() == 1, "a passed floor starts in a shuffled layout")
+	var doors := 0
+	for y in sim.get_map_size().y:
+		for x in sim.get_map_size().x:
+			doors += 1 if sim.get_tile(x, y) == "d" else 0
+	check(doors == 1 and sim.get_next_map().begins_with("cellar_"), "and its door leads to the next one")
+
+	at_well.call(3)
+	line("Floor 4").pressed.emit()
+	check(main.area == "roots_2" and sim.get_room_waves() == 0, "floor 4 begins with roots in the floor")
+	check(main._boss != null and main._enemies.is_empty(), "the root view draws the snags and their roots")
+	fast(60 * 6)
+	check(sim.get_enemies().size() > 0 and not sim.is_room_clear(), "they wait until they burn")
+
+	at_well.call(4)
+	check(line("Rootmother").text != "", "her floor is open")
+	line("Rootmother").pressed.emit()
+	check(main.area == main.BOSS and sim.get_room() == 1 and sim.get_boss() == Vector2i(4, 4), "she waits on the last floor")
+	main.open_menu()
+	check(not main.menu._list.get_children().any(func(b: Button) -> bool: return b.text.contains("again")),
+			"there is no way out but through her")
+	main.menu.close()
 
 
 func farm_plots() -> Array:
@@ -630,6 +663,17 @@ func check_cellar() -> void:
 	check(sim.get_food(WorldSim.FOOD_CARROT) == 3, "with three carrots")
 	sim.stand_below("d")
 	fast(1)
+	# "Money and things" gave him pepper oil too: the flask comes along as a third slot.
+	check(main.hud.slots.size() == 3 and sim.get_food(WorldSim.FOOD_OIL) == 3, "the flask of pepper oil comes along")
+	main._choose(-1)
+	fast(1)
+	check(main.hud.slot_hint.contains("oil the blade"), "and is chosen like food")
+	Input.action_press("potion")
+	fast(1)
+	Input.action_release("potion")
+	fast(1)
+	check(sim.is_oiled() and sim.get_food(WorldSim.FOOD_OIL) == 2, "one charge oils the blade")
+	main._choose(1)
 	check(main.hud.prompt == "", "the door is closed at first")
 	check(clear_room(), "the first room can be cleared")
 	sim.stand_below("d")
@@ -718,6 +762,51 @@ func check_save() -> void:
 	file.close()
 	check(main.save.read(other, map) and other.get_day() == 4, "a broken save falls back to the day before")
 	check(FileAccess.file_exists(SAVE + ".broken"), "and is kept")
+
+
+## M5c: the living wood from her basket grows into a hedge over night. Lunch is shut out until Ben cuts a gate.
+func check_hedge() -> void:
+	var farm: FarmSim = main.farm
+	var sim: WorldSim = main.sim
+	var map := FileAccess.get_file_as_string("res://maps/farm.txt")
+	var saved := farm.get_save()
+	var flags := ["arrived", "footprints", "met_lunch", "told_skill_point", "beat_rootmother"]
+	var text := saved.replace("\nend\n", "\nflag %s\nend\n" % "\nflag ".join(flags))
+	check(farm.load_save(text, map) == "", "a save from after her fall")
+	main.go_to_sleep()
+	while main.talk.visible:
+		talk_through([])
+	check(farm.has_flag("living_wood") and farm.has_flag("supper_list"), "her basket is unpacked at home")
+	main.go_outside()
+	sim.come_from(main.BROKEN_FENCE)
+	fast(1)
+	check(main.hud.prompt.ends_with("plant the living wood"), "the broken fence wants the wood")
+	press("interact")
+	talk_through(["Plant"])
+	check(farm.has_flag("wood_planted"), "it is planted")
+	check(main._map._broken[0].region_rect.position.x == MapView.HEDGE_PLANTED * MapView.TERRAIN_FRAME, "and shows")
+
+	main.go_to_sleep()
+	while main.talk.visible:
+		talk_through([])
+	main.go_outside()
+	var gate := sim.find_tile(main.HEDGE) + Vector2i.DOWN  # the middle of three
+	check(sim.get_tile(gate.x, gate.y) == main.HEDGE and sim.get_tile(gate.x, gate.y + 1) == main.HEDGE, "a hedge has grown")
+	var lunch: Sprite2D = main._map._lunch
+	check(lunch.position.x > (gate.x + 1) * MapView.TILE and main._map._spoon.visible, "Lunch sits outside with a spoon")
+	sim.come_from(main.HEDGE)
+	fast(1)
+	check(root.get_node("Music")._level == 0.0, "the farm is quiet while Lunch is shut out")
+	check(main.hud.prompt.ends_with("cut a little gate"), "the hedge can be cut")
+	press("interact")
+	talk_through(["Cut"])
+	check(main.area == "farm" and sim.get_tile(gate.x, gate.y) == main.GATE, "the farm has a gate now")
+	check(lunch != main._map._lunch and main._map._lunch.position.x > (gate.x + 1) * MapView.TILE, "Lunch comes in")
+	check(root.get_node("Music")._level == 1.0, "and the farm's music comes back")
+	await hold("move_right", 40)
+	check(sim.get_player_position().x > (gate.x + 1) * MapView.TILE, "and Ben walks out through it")
+	check(farm.load_save(saved, map) == "", "back to the save from before")
+	main.go_outside()
 
 
 func check_labels() -> void:

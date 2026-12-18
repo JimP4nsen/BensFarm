@@ -9,7 +9,8 @@ const NAMES := ["swing", "swing_heavy", "hit", "hit_heavy", "kill", "hurt", "dea
 	"shoot", "reflect", "slam", "throw", "hook", "wave", "clear", "step_menu",
 	"plant", "water", "harvest", "feed", "coin", "refuse", "morning", "pickup", "eat", "door", "upgrade", "crank",
 	"slip", "burst", "block", "clonk", "heave", "smash", "crash", "brace", "guard", "root",
-	"creak", "lash", "ignite", "sever", "sizzle", "regrow", "rustle", "thud", "rage", "pop"]
+	"creak", "lash", "ignite", "sever", "sizzle", "regrow", "rustle", "thud", "rage", "pop", "lock",
+	"spoon", "spoon_far", "grow", "snip", "gate"]
 ## The tunes, as Music.sting takes them: [base MIDI note (the root is at most 11 above it), grid in 16ths (0: at once), notes [16ths after the start,
 ## chord tone from the root, velocity, 16ths held, octave]]. With them only <name>_rest.wav plays, if there is
 ## one (the noise of the sound, made by make_sounds.py from the voices that are not "tune"); without the piano
@@ -26,13 +27,15 @@ const STINGS := {
 	"feed": [64, 0, [[0, 0, 0.45, 1], [1, 1, 0.5, 2]]],
 	"eat": [69, 0, [[1, 0, 0.45, 1], [2, 2, 0.5, 2]]],
 	"door": [55, 0, [[1, 0, 0.4, 2], [2, 2, 0.45, 4]]],
+	# The gate in the hedge: the farm's music comes back under it (Main._cut_gate).
+	"gate": [53, 2, [[0, 0, 0.45, 2], [2, 1, 0.5, 2], [4, 2, 0.5, 2], [6, 0, 0.6, 12, 1], [6, 2, 0.45, 12], [6, 0, 0.45, 12, -1]]],
 }
 ## Files with a steady pitch, by its pitch class: `vary` moves them only to other notes of the music's scale
 ## (and not at all when none is near). The rest vary freely: noise has no key.
 const TONAL := {
 	"block": 3, "brace": 10, "guard": 0, "clonk": 5, "kill": 5, "reflect": 0, "step_menu": 3, "upgrade_rest": 5,
 	"wave": 5, "clear": 5, "morning": 0, "upgrade": 5, "coin": 0, "pickup": 5, "charged": 0, "harvest": 5,
-	"feed": 8, "eat": 0, "door": 0, "dead": 0,
+	"feed": 8, "eat": 0, "door": 0, "dead": 0, "lock": 0, "spoon": 0, "spoon_far": 5, "gate": 5,
 }
 const PICKUP_RUN := 0.8 # seconds: a pickup sooner after the last one goes a chord tone higher
 const PLAYERS := 10
@@ -61,8 +64,8 @@ func _ready() -> void:
 		_players.append(player)
 
 
-## `vary` changes the pitch a little each time, so repeated sounds do not tire.
-func play(sound: String, vary := 0.08) -> void:
+## `vary` changes the pitch a little each time, so repeated sounds do not tire. gain_db: quieter for what is far away.
+func play(sound: String, vary := 0.08, gain_db := 0.0) -> void:
 	if not enabled or DisplayServer.get_name() == "headless":
 		return
 	var file := sound
@@ -78,6 +81,7 @@ func play(sound: String, vary := 0.08) -> void:
 	_next = (_next + 1) % PLAYERS
 	player.stream = _streams[file]
 	player.pitch_scale = _pitch(file, vary)
+	player.volume_db = VOLUME_DB + gain_db
 	player.play()
 
 

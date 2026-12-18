@@ -27,8 +27,8 @@ public:
     String load(const String &text, int64_t seed, const bf::Setup &setup);
     const bf::World &world() const { return world_; }
     // Training with Ben's weapon at this level. held: WEAPON_*, skill: SKILL_*, practice: 0 or 1 + ENEMY_*
-    // for waves of that kind alone.
-    String load_training(const String &text, int64_t seed, int level, int held, int skill = 0, int practice = 0);
+    // for waves of that kind alone; oil: charges of pepper oil in the flask (the Rootmother from training).
+    String load_training(const String &text, int64_t seed, int level, int held, int skill = 0, int practice = 0, int oil = 0);
     int get_weapon() const { return static_cast<int>(world_.setup().held); } // WEAPON_*
     int get_skill() const { return static_cast<int>(world_.setup().skill); }  // SKILL_*
     bool is_guarding() const { return world_.player().guard > 0; }            // Ward: braced
@@ -73,7 +73,7 @@ public:
     PackedFloat32Array get_enemies() const;
     // Per shot: id, x, y, direction x, y, 1 if it was batted back.
     PackedFloat32Array get_shots() const;
-    // Per thing on the floor: id, LOOT_*, x, y, steps it has been there.
+    // Per thing on the floor: id, LOOT_* (or LOOT_COUNT + FOOD_* from a chest), x, y, steps it has been there.
     PackedInt32Array get_pickups() const;
     // What happened in the last step. Per event: EVENT_*, x, y, value.
     PackedInt32Array get_events() const;
@@ -84,16 +84,24 @@ public:
     int get_lash_width() const { return bf::kPlayerRadius + bf::kLashWidth; } // from the line of a lash: what hurts
 
     int get_room() const { return world_.setup().room; } // 0: no room of the cellar
-    int get_depth() const { return world_.setup().depth; } // level of the cellar, from 0
-    int get_room_count() const { return bf::kRoomCount; }
-    int get_room_waves() const { return bf::kRoomWaves; }
-    // What waits in the next room of the cellar, as a count per ENEMY_* kind; empty after the last room.
+    int get_depth() const { return world_.setup().depth; } // floor of the cellar, from 0
+    int get_room_count() const { return bf::floor_spec(world_.setup().depth).rooms; } // of this floor
+    int get_room_waves() const; // of this room; 0: what waits in it, then it is clear
+    // The map of a room (from 1) of a floor (from 0) in the fixed order, without ".txt"; empty if there is no such
+    // room. A run that shuffles its rooms asks FarmSim.get_first_map and get_next_map.
+    static String get_room_map(int depth, int room);
+    // Behind the door of this room: its map, and what waits there as a count per ENEMY_* kind (roots: those in the
+    // floor; the Rootmother: 1). Both empty if there is no door.
+    String get_next_map() const;
     PackedInt32Array get_next_room() const;
-    int get_chest(int kind) const; // LOOT_*: what the chest in the last room holds at this level
+    bool is_next_chest() const; // the next room has a chest (the last of a floor)
+    int get_chest(int kind) const; // LOOT_*: what the chest in the last room holds on this floor
+    int get_floor_count() const { return bf::kFloorCount; }
     bool is_room_clear() const { return world_.room_clear(); }
     int get_food(int kind) const; // FOOD_*
     int get_loot(int kind) const; // LOOT_*
     bool is_spiced() const { return world_.setup().spiced; }
+    bool is_oiled() const { return world_.setup().oiled; } // until an oiled strike sets a root alight
 
     int get_wave() const { return world_.wave(); }
     int get_enemies_left() const { return world_.enemies_left(); }

@@ -9,7 +9,7 @@ namespace bf {
 inline constexpr int kTileSize = 16; // pixels
 
 // A map is drawn as text, one character per tile:
-//   . grass   , path    s field soil   ~ water   T tree   r rock   f fence
+//   . grass   , path    s field soil   ~ water   T tree   { bramble thicket   r rock   f fence
 //   # house wall   R roof   D door   @ where the player starts
 //   X solid footprint   C cottage   B barn   W well   u duck (water)
 //   c carrots   l cabbage   p sprouts   m watered soil   L Lunch (all on soil)
@@ -25,6 +25,9 @@ inline constexpr int kTileSize = 16; // pixels
 //   n banner   i tool rack   x crates and sacks   g braids of garlic (all in front of a cellar wall)
 //   Y straw dummy   q straw   v drain   z cracks   O chalk ring (cellar floor; only the dummy is solid)
 //   & the Rootmother (all the tiles of her basket, solid)   * a brazier standing on the cellar floor (solid)
+//   ^ a snag: a stump with a root that lashes (solid)   = a snag braided with the others on '=' of the map (solid)
+//   - a broken stretch of fence (solid); the farm's grows into ) a living hedge (solid, hookable) with
+//   / a little gate in its middle (see shape_farm in farm.h)
 class TileMap {
 public:
     // Replaces the map. Returns an empty string, or what is wrong with the text
@@ -36,7 +39,7 @@ public:
     char at(int x, int y) const;        // '#' outside the map
     bool solid(int x, int y) const;     // outside the map is solid
     bool soil(int x, int y) const;      // something can be planted here
-    bool hookable(int x, int y) const;  // the rope holds on to it: posts and fences
+    bool hookable(int x, int y) const;  // the rope holds on to it: posts, fences and the hedge
     int spawn_x() const { return spawn_x_; } // tile
     int spawn_y() const { return spawn_y_; }
 

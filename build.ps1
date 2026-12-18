@@ -1,11 +1,12 @@
-# Usage: .\build.ps1 [windows|android|deploy|release|tests|editor|run] [-Config debug|release]
+# Usage: .\build.ps1 [windows|android|deploy|release|install|tests|editor|run] [-Config debug|release]
 #   release: signed release APK in build\, signed with the key in .release\ (not committed; back it up)
 # .tools\ is a junction to D:\Projekte\Black-Gold-Tycoon\.tools (Godot, CMake, Ninja, Aseprite are shared).
 param(
-    [ValidateSet('windows', 'android', 'deploy', 'release', 'tests', 'editor', 'run')]
+    [ValidateSet('windows', 'android', 'deploy', 'release', 'install', 'tests', 'editor', 'run')]
     [string]$Action = 'windows',
     [ValidateSet('debug', 'release')]
-    [string]$Config = 'debug'
+    [string]$Config = 'debug',
+    [string]$InstallDir = 'D:\Projekte\BensFarmInstall'
 )
 $ErrorActionPreference = 'Stop'
 $root = $PSScriptRoot
@@ -77,6 +78,20 @@ switch ($Action) {
         }
         if (-not (Test-Path $apk)) { throw 'APK export failed.' }
         "Release APK: $apk"
+    }
+    'install' {
+        # Self-contained Windows release (exe, pck, extension dll) in $InstallDir; copy that folder to another PC.
+        # Library only (target bensfarm): the unit tests are not needed here.
+        foreach ($preset in 'windows-debug', 'windows-release') {  # debug: the exporting editor loads it; release: the exported game
+            Invoke-Checked $cmake '--preset', $preset
+            Invoke-Checked $cmake '--build', '--preset', $preset, '--target', 'bensfarm', '--parallel'
+        }
+        New-Item -ItemType Directory -Force $InstallDir | Out-Null
+        Get-ChildItem $InstallDir -Force | Remove-Item -Recurse -Force
+        Invoke-Checked $godotConsole '--headless', '--path', "$root\godot", '--import'
+        Invoke-Checked $godotConsole '--headless', '--path', "$root\godot", '--export-release', 'Windows', "$InstallDir\BensFarm.exe"
+        if (-not (Test-Path "$InstallDir\BensFarm.exe")) { throw 'Windows export failed.' }
+        "Installed to $InstallDir"
     }
     'editor'  { Start-Process $godot -ArgumentList '--editor', '--path', "`"$root\godot`"" }
     'run'     { Start-Process $godot -ArgumentList '--path', "`"$root\godot`"" }

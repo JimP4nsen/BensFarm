@@ -10,7 +10,7 @@ std::string format_replay(const Replay &replay) {
     const Setup &s = replay.setup;
     out << "setup " << s.room << ' ' << s.weapon << ' ' << s.health << ' ' << s.food[0] << ' ' << s.food[1] << ' '
         << s.spiced << ' ' << s.loot[0] << ' ' << s.loot[1] << ' ' << s.depth << ' ' << static_cast<int>(s.held) << ' '
-        << static_cast<int>(s.skill) << ' ' << s.practice << ' ' << s.cleared << '\n';
+        << static_cast<int>(s.skill) << ' ' << s.practice << ' ' << s.cleared << ' ' << s.food[2] << ' ' << s.oiled << ' ' << s.layout << '\n';
     std::istringstream map(replay.map);
     for (std::string row; std::getline(map, row);) {
         if (!row.empty() && row.back() == '\r') row.pop_back();
@@ -51,6 +51,8 @@ std::string parse_replay(std::string_view text, Replay &out) {
             if (words >> skill && (skill < 0 || skill >= kSkillCount)) return problem + "unknown skill";
             if (words >> s.practice && (s.practice < 0 || s.practice > kWaveKinds)) return problem + "unknown enemy";
             words >> s.cleared;
+            words >> s.food[2] >> s.oiled; // recorded before the pepper oil: none
+            words >> s.layout;             // recorded before shuffled rooms: the fixed order
             s.held = static_cast<Weapon>(held);
             s.skill = static_cast<Skill>(skill);
             words.clear();

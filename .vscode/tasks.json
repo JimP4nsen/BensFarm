@@ -34,6 +34,13 @@
             "problemMatcher": []
         },
         {
+            "label": "Install to BensFarmInstall",
+            "type": "process",
+            "command": "powershell",
+            "args": ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "build.ps1", "install"],
+            "problemMatcher": []
+        },
+        {
             "label": "Deploy to Android device",
             "type": "process",
             "command": "powershell",

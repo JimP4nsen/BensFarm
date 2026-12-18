@@ -100,19 +100,25 @@ int FarmSim::give_present(const String &person, int item) {
     return who && valid(item) ? farm_.give_present(*who, to_item(item)) : 0;
 }
 
+String FarmSim::get_first_map(int depth) const {
+    bf::Farm after = farm_;
+    return to_godot(bf::room_map(after.begin_run(depth)));
+}
+
 String FarmSim::begin_run(const Ref<WorldSim> &world, const String &map, int64_t seed, int depth) {
     if (world.is_null() || !farm_.can_descend()) return "the way down is closed";
     bf::Farm after = farm_;
-    const String problem = world->load(map, seed, after.begin_run(depth));
+    const bf::Setup setup = after.begin_run(depth);
+    const String problem = world->load(to_godot(bf::shape_room(to_std(map), setup)), seed, setup);
     if (problem.is_empty()) farm_ = after;
     return problem;
 }
 
 String FarmSim::next_room(const Ref<WorldSim> &world, const String &map, int64_t seed) const {
     if (world.is_null() || !world->world().room_clear()) return "the door is closed";
-    bf::Setup setup = world->world().setup();
-    ++setup.room;
-    return world->load(map, seed, setup);
+    const bf::Setup setup = bf::next_room(world->world().setup());
+    if (setup.room == 0) return "there is no door";
+    return world->load(to_godot(bf::shape_room(to_std(map), setup)), seed, setup);
 }
 
 void FarmSim::end_run(const Ref<WorldSim> &world, bool died) {
@@ -144,6 +150,7 @@ void FarmSim::_bind_methods() {
     BIND(start, "map");
     BIND(load_save, "text", "map");
     BIND(get_save);
+    BIND(shape_map, "map");
     BIND(step);
     BIND(sleep);
     BIND(work_at, "x", "y", "item");
@@ -187,6 +194,7 @@ void FarmSim::_bind_methods() {
     BIND(get_loved_present, "person");
     BIND(can_give, "person", "item");
     BIND(give_present, "person", "item");
+    BIND(get_first_map, "depth");
     BIND(begin_run, "world", "map", "seed", "depth");
     BIND(get_depth);
     BIND(get_water);
@@ -223,6 +231,7 @@ void FarmSim::_bind_methods() {
     BIND_NUMBER(CABBAGE, bf::Item::Cabbage);
     BIND_NUMBER(PEPPER, bf::Item::Pepper);
     BIND_NUMBER(ORE, bf::Item::Ore);
+    BIND_NUMBER(OIL, bf::Item::Oil);
     BIND_NUMBER(ITEM_COUNT, bf::kItemCount);
 #undef BIND_NUMBER
 #undef BIND

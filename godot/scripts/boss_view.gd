@@ -1,6 +1,6 @@
 class_name BossView
 extends Node2D
-## The roots of the Rootmother bend and stretch across the floor, under everybody.
+## The roots of the Rootmother, and of the snags in the cellar floor, bend and stretch across the floor, under everybody.
 ## Before a root comes down the floor shows where: a band that follows Ben while the root does,
 ## and turns bright and still once it no longer follows. Before a sweep, the arc it will sweep.
 
@@ -8,6 +8,8 @@ const BARK := preload("res://art/root.png")
 const CLAW := preload("res://art/root_tip.png")
 const FIRE := preload("res://art/root_burning.png")
 const STUMP := preload("res://art/stump.png")
+const SNAGS := preload("res://art/snags.png")
+const SNAG_FRAME := Vector2(48, 32)
 const SAP := Color("efe3b0")
 const WARN := Color("ff5a2a")
 const FLAMES := [Color("d8461c"), Color("ffb547"), Color("fff0a8")]
@@ -20,6 +22,10 @@ const REAR := 26.0  # how high a rising root rears its tip
 const BARK_LENGTH := 16.0
 const SOCKET_HEIGHT := 22.0  # above the floor anchors, inside the wicker
 const FIRE_FRAME := Vector2(32, 24)
+const SNAG_SOCKET := Vector2(0, -7)  # where a snag's root leaves its stump
+
+## A root stopped following Ben: the band on the floor is now where it comes down (the sound for it is Main's).
+signal locked(at: Vector2)
 
 var sim: WorldSim
 
@@ -27,6 +33,9 @@ var _steps := 0
 var _pat_at := Vector2.ZERO
 var _pat_until := 0
 var _revealed_basket := Vector2.ZERO
+var _stumps := []  # of [foot, braided], read from the map once
+var _braided := false
+var _locked := {}  # ids of roots whose aim was locked in the last step
 
 
 func reveal_basket(at: Vector2) -> void:
@@ -47,15 +56,27 @@ func _ready() -> void:
 ## Called once per physics step.
 func advance() -> void:
 	_steps += 1
+	var enemies := sim.get_enemies()
+	var now := {}
+	for i in range(0, enemies.size(), WorldSim.ENEMY_STRIDE):
+		if int(enemies[i + 1]) == WorldSim.ENEMY_ROOT and int(enemies[i + 4]) == WorldSim.ENEMY_WINDUP \
+				and int(enemies[i + 11]) == 1:
+			now[int(enemies[i])] = true
+			if not _locked.has(int(enemies[i])):
+				locked.emit(Vector2(enemies[i + 2], enemies[i + 3]))
+	_locked = now
 	queue_redraw()
 
 
 func _draw() -> void:
 	if sim == null:
 		return
+	if _stumps.is_empty():
+		_find_stumps()
 	var enemies := sim.get_enemies()
+	_draw_stumps(enemies)
 	var basket_x := NAN
-	var paired := sim.get_boss().x == 2
+	var paired := sim.get_boss().x == 2 or _braided
 	var pat_id := -1
 	var closest := INF
 	for i in range(0, enemies.size(), WorldSim.ENEMY_STRIDE):
@@ -67,10 +88,9 @@ func _draw() -> void:
 			if distance < closest:
 				closest = distance
 				pat_id = int(enemies[i])
-	if is_nan(basket_x):
-		if _revealed_basket != Vector2.ZERO:
-			_draw_wicker(_revealed_basket)
-			_draw_spoils(_revealed_basket)
+	if is_nan(basket_x) and _revealed_basket != Vector2.ZERO:
+		_draw_wicker(_revealed_basket)
+		_draw_spoils(_revealed_basket)
 		return
 	for i in range(0, enemies.size(), WorldSim.ENEMY_STRIDE):
 		var kind := int(enemies[i + 1])
@@ -81,7 +101,7 @@ func _draw() -> void:
 			_draw_vegetable(at, point, state, enemies[i + 8])
 		if kind != WorldSim.ENEMY_ROOT:
 			continue
-		var socket := Vector2((basket_x - at.x) * 0.34, -SOCKET_HEIGHT)
+		var socket := SNAG_SOCKET if is_nan(basket_x) else Vector2((basket_x - at.x) * 0.34, -SOCKET_HEIGHT)
 		if int(enemies[i]) == pat_id:
 			var reach := sin((_pat_until - _steps) / 34.0 * PI)
 			_body(at, socket, at.direction_to(_pat_at), lerpf(enemies[i + 9], minf(60.0, closest), reach),
@@ -150,6 +170,38 @@ func _draw_root(id: int, at: Vector2, socket: Vector2, state: int, dir: Vector2,
 				draw_line(tip, tip + dir.rotated(0.9) * 5.0, SPROUT, 2.0)
 				var shoot := at + dir * length * 0.55
 				draw_line(shoot, shoot + dir.rotated(-1.3) * minf(length, 8.0), SPROUT, 2.0)
+
+
+func _find_stumps() -> void:
+	var size := sim.get_map_size()
+	for y in size.y:
+		for x in size.x:
+			var tile := sim.get_tile(x, y)
+			if tile == "^" or tile == "=":
+				_stumps.append([Vector2((x + 0.5) * MapView.TILE, (y + 1) * MapView.TILE), tile == "="])
+				_braided = _braided or tile == "="
+	if _stumps.is_empty():
+		_stumps.append(null)  # looked: there are none
+
+
+## The stumps the snags grow from; charred once their roots have burned away.
+func _draw_stumps(enemies: PackedFloat32Array) -> void:
+	for stump in _stumps:
+		if stump == null:
+			continue
+		var foot: Vector2 = stump[0]
+		var alive := false
+		for i in range(0, enemies.size(), WorldSim.ENEMY_STRIDE):
+			if int(enemies[i + 1]) != WorldSim.ENEMY_SNAG:
+				continue
+			alive = alive or stump[1] or Vector2(enemies[i + 2], enemies[i + 3]).distance_to(foot) < 2.0
+		draw_set_transform(foot + Vector2(0, -1), 0.0, Vector2(1.0, 0.45))
+		draw_circle(Vector2.ZERO, 11.0, Color(0.05, 0.04, 0.04, 0.45))
+		draw_set_transform(Vector2.ZERO)
+		var frame := (2 if stump[1] else 0) + (0 if alive else 1)
+		var region := Rect2(frame * SNAG_FRAME.x, 0, SNAG_FRAME.x, SNAG_FRAME.y)
+		var size := SNAG_FRAME * MapView.DETAIL_SCALE
+		draw_texture_rect_region(SNAGS, Rect2(foot - Vector2(size.x * 0.5, size.y), size), region)
 
 
 ## A root from its socket in the basket along the lash path, tapering to a claw.

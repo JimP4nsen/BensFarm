@@ -3,6 +3,8 @@ extends Node
 ## (core/music, MusicSynth), played on DustyKeys' Grand (sounds/grand).
 ##   Music.play("cellar", "cellar_2")   the song, and the room whose name seeds the tune over its chords
 ##   Music.play("")                   fades out
+##   Music.play("cellar", "cellar_1", 1.2)   the song now fades out over 1.2 s, a moment of silence, the next fades in
+##   Music.set_level(0.0, 2.0)        quiet over 2 s (the farm while Lunch is shut out), 1.0 back again
 ##   Music.energy = 0.25              0 breakdown .. 0.5 the song as written .. 1 peak
 ##   Music.sting(72, [[0, 0, 0.6, 1], [1, 2, 0.6, 4]], 2)   a figure on the piano for a sound effect (Sfx)
 ## Room variations and energy changes go on at the next bar line. New themes and energy levels
@@ -32,6 +34,10 @@ const SONGS := {
 	"boss": {"chords": 4},
 }
 
+## After a fade to another song: silence beyond what the stream still holds, and how long the new one takes to come in.
+const SILENCE := 1.2
+const FADE_IN := 3.0
+
 var current := ""
 var energy := 0.5:
 	set(value):
@@ -55,6 +61,12 @@ var _rendering := {} # the same keys -> [worker task, [the frames, once made]]
 var _queued: Array = [] # [seconds to wait, key of _notes]
 var _sting_players: Array[AudioStreamPlayer] = []
 var _next_sting := 0
+var _player: AudioStreamPlayer
+var _level := 1.0     # where the music should be, 0..1 (set_level)
+var _gain := 1.0      # where it is now
+var _rate := 1.0      # of _gain, per second
+var _next: Array = [] # [song, room] that comes once the fade is down
+var _silence := 0.0   # seconds before the song that came after a fade may be heard
 
 
 func _ready() -> void:
@@ -65,12 +77,12 @@ func _ready() -> void:
 	var stream := AudioStreamGenerator.new()
 	stream.mix_rate = MIX_RATE
 	stream.buffer_length = BUFFER
-	var player := AudioStreamPlayer.new()
-	player.stream = stream
-	player.volume_db = VOLUME_DB
-	add_child(player)
-	player.play()
-	_playback = player.get_stream_playback()
+	_player = AudioStreamPlayer.new()
+	_player.stream = stream
+	_player.volume_db = VOLUME_DB
+	add_child(_player)
+	_player.play()
+	_playback = _player.get_stream_playback()
 	_capacity = _playback.get_frames_available()
 	for i in STING_PLAYERS:
 		var sting_player := AudioStreamPlayer.new()
@@ -88,13 +100,45 @@ static func make_synth(rate: int) -> MusicSynth:
 	return synth
 
 
-func play(song: String, room := "") -> void:
-	if song == current and room == _room:
+## fade > 0: what plays now fades out over that many seconds, then after a silence the song fades in. Asking again
+## for the same song meanwhile changes nothing; asking for another one switches at once.
+func play(song: String, room := "", fade := 0.0) -> void:
+	if [song, room] == (_next if not _next.is_empty() else [current, _room]):
 		return
+	if fade > 0.0 and _synth != null and current != "":
+		_next = [song, room]
+		_rate = 1.0 / fade
+		return
+	_next = []
 	current = song
 	_room = room
 	if _synth != null:
 		_start()
+
+
+## How loud the music is, 0..1, reached over `seconds`: the game makes a place quiet for a while.
+func set_level(level: float, seconds: float) -> void:
+	level = clampf(level, 0.0, 1.0)
+	if level == _level:
+		return
+	_level = level
+	if _next.is_empty() and _silence <= 0.0:  # else the fade to the next song keeps its pace
+		_rate = 1.0 / maxf(seconds, 0.01)
+
+
+## The volume follows the level, and a fade to the next song (play with fade).
+func _fade(delta: float) -> void:
+	if not _next.is_empty() and _gain <= 0.0:
+		current = _next[0]
+		_room = _next[1]
+		_next = []
+		_start()
+		_silence = _lag() + SILENCE  # what the stream still holds of the old song plays unheard
+		_rate = 1.0 / FADE_IN
+	_silence = maxf(0.0, _silence - delta)
+	var target := 0.0 if not _next.is_empty() or _silence > 0.0 else _level
+	_gain = move_toward(_gain, target, _rate * delta)
+	_player.volume_db = VOLUME_DB + linear_to_db(maxf(_gain * _gain, 0.0001))
 
 
 ## Plays current in _room (once the synth is loaded: then what was asked for meanwhile).
@@ -221,6 +265,7 @@ func _process(delta: float) -> void:
 		_loading = null
 		_synth.set_energy(energy)
 		_start()
+	_fade(delta)
 	var frames := _playback.get_frames_available()
 	if frames > 0:
 		_playback.push_buffer(_synth.render(frames))

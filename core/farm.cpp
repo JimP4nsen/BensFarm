@@ -6,7 +6,7 @@
 //   held hammer                the weapon he takes along
 //   well 1
 //   water 7                    left in the can
-//   depth 1                    open levels of the cellar after the first
+//   depth 1                    open floors of the cellar after the first (before M5b: levels, the same numbers)
 //   item carrot_seed 8
 //   plot 5 14 carrot 1 0       x, y, what grows there (or -), days grown, wet
 //   flag met_marta             what the story remembers
@@ -102,6 +102,7 @@ void Farm::sleep() {
     }
     if (friend_level(Person::Quill) >= 2) money_ += kGrant;
     if (friend_level(Person::Wick) >= 2) add(Item::Compost, 1); // Wick finds it, better not to ask where
+    if (flag("wood_planted")) set_flag("fence_grown", true);
     ++day_;
     minute_ = kMorning;
     steps_ = 0;
@@ -268,6 +269,7 @@ std::optional<int> Farm::value(std::string_view name) const {
     if (name == "day") return day_;
     if (name == "weapon") return weapon_;
     if (name == "well") return well_;
+    if (name == "depth") return depth_;
     if (name == "skill") return skill() != Skill::None;
     if (name == "skill_points") return std::max(0, skill_points());
     if (name == "ripe") return static_cast<int>(std::count_if(plots_.begin(), plots_.end(), [](const Plot &p) { return p.ripe(); }));
@@ -285,7 +287,7 @@ int Farm::friend_level(Person person) const {
 }
 
 bool Farm::can_give(Person person, Item item) const {
-    return count(item) > 0 && item >= Item::Carrot && !flag(present_flag(person));
+    return count(item) > 0 && item >= Item::Carrot && item != Item::Oil && !flag(present_flag(person));
 }
 
 int Farm::give_present(Person person, Item item) {
@@ -303,12 +305,15 @@ Setup Farm::begin_run(int depth) {
     Setup setup;
     setup.depth = std::clamp(depth, 0, depth_);
     setup.room = 1;
+    setup.layout = setup.depth < depth_ ? static_cast<std::uint32_t>(day_) : 0u;
     setup.weapon = weapon_;
     setup.held = held_;
     setup.skill = skill();
-    setup.food = {std::min(carry(), count(Item::Carrot)), std::min(carry(), count(Item::Pepper))};
+    setup.food = {std::min(carry(), count(Item::Carrot)), std::min(carry(), count(Item::Pepper)),
+                  std::min(kOilCharges, count(Item::Oil))};
     add(Item::Carrot, -setup.food[0]);
     add(Item::Pepper, -setup.food[1]);
+    add(Item::Oil, -setup.food[2]);
     descended_ = true;
     return setup;
 }
@@ -320,13 +325,69 @@ int Farm::kept_after_defeat(int number) const {
 void Farm::end_run(const Setup &left, bool died) {
     add(Item::Carrot, left.food[0]);
     add(Item::Pepper, left.food[1]);
+    add(Item::Oil, left.food[2]);
     const auto kept = [=, this](int number) { return died ? kept_after_defeat(number) : number; };
     add(Item::Ore, kept(left.loot[static_cast<std::size_t>(Loot::Ore)]));
     add(Item::Compost, kept(left.loot[static_cast<std::size_t>(Loot::Compost)]));
-    if (!died && left.room == kRoomCount && left.depth == depth_) depth_ = std::min(depth_ + 1, kDepthCount - 1);
-    if (left.cleared > 0) set_flag("skill_point", true);
+    // Floors 1 to 3 open the next one when he comes home from their last room. Clearing floor 4 opens her floor at
+    // once, also when he falls afterwards; going on down to her, he has been there.
+    const bool home_from_last = !died && left.room == floor_spec(left.depth).rooms;
+    if (home_from_last && left.depth == depth_ && left.depth <= kLastTeachingFloor) ++depth_;
+    if (left.depth > kLastTeachingFloor && (left.cleared >= floor_spec(left.depth).rooms || left.depth == kBossFloor)) {
+        depth_ = std::max(depth_, kBossFloor);
+    }
+    if (left.cleared > 0 || left.depth == kBossFloor) set_flag("skill_point", true);
+    if (left.depth == kBossFloor && left.cleared > 0) set_flag("beat_rootmother", true);
     minute_ = std::max(minute_, kEvening);
     steps_ = 0;
+}
+
+Setup next_room(const Setup &now) {
+    Setup next = now;
+    if (now.room < floor_spec(now.depth).rooms) {
+        ++next.room;
+    } else if (now.depth + 1 == kBossFloor) { // the door of floor 4 leads down to her
+        next.depth = kBossFloor;
+        next.room = 1;
+        next.cleared = 0; // counts the rooms of her floor now: one, once she is beaten
+    } else {
+        next.room = 0;
+    }
+    return next;
+}
+
+std::string room_map(const Setup &setup) {
+    const Room *here = room_spec(setup.depth, setup.room);
+    if (!here) return {};
+    if (setup.layout == 0 || !shuffles(*here)) return here->map;
+    // Fisher-Yates over the layouts, the same on every platform; the shuffled rooms take them from the front.
+    std::array<const char *, kLayouts.size()> layouts = kLayouts;
+    Rng rng(static_cast<std::uint64_t>(setup.layout) * kFloorCount + static_cast<std::uint64_t>(setup.depth));
+    for (std::size_t i = layouts.size() - 1; i > 0; --i) {
+        std::swap(layouts[i], layouts[static_cast<std::size_t>(rng.uniform(0, static_cast<std::int64_t>(i)))]);
+    }
+    std::size_t taken = 0;
+    for (int room = 1; room < setup.room; ++room) taken += shuffles(*room_spec(setup.depth, room)) ? 1 : 0;
+    return layouts[taken % layouts.size()];
+}
+
+std::string shape_room(std::string_view map, const Setup &setup) {
+    std::string shaped(map);
+    if (setup.room > 0 && next_room(setup).room == 0) std::replace(shaped.begin(), shaped.end(), 'd', 'k');
+    return shaped;
+}
+
+std::string shape_farm(const Farm &farm, std::string_view map) {
+    std::string shaped(map);
+    if (!farm.flag("fence_grown")) return shaped;
+    std::vector<std::size_t> stretch;
+    for (std::size_t i = 0; i < shaped.size(); ++i) {
+        if (shaped[i] != '-') continue;
+        shaped[i] = ')';
+        stretch.push_back(i);
+    }
+    if (farm.flag("gate") && !stretch.empty()) shaped[stretch[stretch.size() / 2]] = '/';
+    return shaped;
 }
 
 // --- Saving --------------------------------------------------------------------
@@ -386,7 +447,7 @@ std::string Farm::load(std::string_view text, const TileMap &map) {
         } else if (first == "water") {
             read(farm.water_, 0, kBigCan);
         } else if (first == "depth") {
-            read(farm.depth_, 0, kDepthCount - 1);
+            read(farm.depth_, 0, kFloorCount - 1);
         } else if (first == "item") {
             std::string key;
             words >> key;

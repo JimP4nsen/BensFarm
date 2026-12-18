@@ -20,8 +20,9 @@ namespace bf {
 enum class Crop : std::uint8_t { Carrot = 0, Cabbage, Pepper };
 inline constexpr int kCropCount = 3;
 
-enum class Item : std::uint8_t { CarrotSeed = 0, CabbageSeed, PepperSeed, Compost, Carrot, Cabbage, Pepper, Ore };
-inline constexpr int kItemCount = 8;
+// Oil: charges of pepper oil in Ben's flask (Iwan shows him how to cook it at the stove, see the story).
+enum class Item : std::uint8_t { CarrotSeed = 0, CabbageSeed, PepperSeed, Compost, Carrot, Cabbage, Pepper, Ore, Oil };
+inline constexpr int kItemCount = 9;
 
 struct CropSpec {
     int days; // watered days until it is ripe
@@ -48,6 +49,7 @@ inline constexpr std::array<ItemSpec, kItemCount> kItems{{
     {"cabbage", 0, 20},
     {"pepper", 0, 28},
     {"ore", 0, 6},
+    {"oil", 0, 0},
 }};
 constexpr const ItemSpec &spec(Item item) { return kItems[static_cast<std::size_t>(item)]; }
 std::optional<Item> find_item(std::string_view key);
@@ -127,7 +129,7 @@ public:
 
     // One step of the clock; true when it is midnight and Ben has to sleep.
     bool step();
-    void sleep(); // until the next morning
+    void sleep(); // until the next morning. Living wood that was planted has grown into a hedge then
 
     int water() const { return water_; } // left in the can
     int can_size() const { return friend_level(Person::Tobias) >= 2 ? kBigCan : kCan; }
@@ -163,7 +165,7 @@ public:
     bool flag(const std::string &name) const { return flags_.contains(name); }
     void set_flag(const std::string &name, bool on);
     // What the story can ask for: money, day, weapon, well (0 or 1), ripe (plots), skill (0 or 1), skill_points,
-    // an item, level_<person>.
+    // depth (the deepest open floor, from 0), an item, level_<person>.
     // Else nothing.
     std::optional<int> value(std::string_view name) const;
 
@@ -176,11 +178,15 @@ public:
 
     bool can_descend() const { return well_ && !descended_; }
     int carry() const { return kCarry + (friend_level(Person::Iwan) >= 2); } // of each food; Iwan packs it well
-    Setup begin_run(int depth = 0);             // takes food along; depth: at most depth()
+    // Takes food along; depth: the floor, at most depth(). A floor already passed (below depth()) shuffles its
+    // rooms by the day (Setup::layout), so a reload in the morning finds the same rooms; the newest is in order.
+    Setup begin_run(int depth = 0);
     // Puts everything back. With a death half of the loot is lost, for friends of Dr. Aas a quarter. Coming
-    // back from the last room opens the next level. A cleared room gives the first skill point, also after a death.
+    // back from the last room of floors 1 to 3 opens the next one; clearing floor 4 opens the Rootmother's, also
+    // with a death afterwards. A cleared room gives the first skill point, also after a death. Beating her sets
+    // the flag beat_rootmother.
     void end_run(const Setup &left, bool died);
-    int depth() const { return depth_; } // the deepest level of the cellar that is open
+    int depth() const { return depth_; } // the deepest floor of the cellar that is open
     int kept_after_defeat(int number) const; // of the loot he had on him
 
     int day() const { return day_; }
@@ -221,5 +227,22 @@ private:
     std::set<std::string> flags_;
     std::array<int, kPersonCount> friends_{};
 };
+
+// The farm's map as the story has changed it. The field's fence has a broken stretch ('-'). Living wood from the
+// Rootmother's basket, planted along it (flag wood_planted, set by the story), grows into a hedge over night
+// (fence_grown, see Farm::sleep): ')'. Once the story has cut the little gate (flag gate), the middle tile of the
+// stretch is the gate: '/'.
+std::string shape_farm(const Farm &farm, std::string_view map);
+
+// Behind the door of a cleared room: the next room of the floor; after the last room of floor 4, her floor.
+// room 0 if there is no door.
+Setup next_room(const Setup &now);
+
+// The name of the map of the room setup is in (godot/maps/<name>.txt); empty outside the cellar's rooms. With
+// setup.layout 0 it is the room's own map in kFloors. Otherwise the rooms of the floor that hold only waves
+// (shuffles) take layouts from kLayouts, shuffled by layout and floor, no layout twice on one floor.
+std::string room_map(const Setup &setup);
+// A room's map as it is loaded: the door in the top wall ('d') becomes the chest ('k') where no door leads on.
+std::string shape_room(std::string_view map, const Setup &setup);
 
 } // namespace bf

@@ -2,7 +2,12 @@
 
 Last updated 2026-12-18. M2 passed. M3 and M3b are built and still need the owner's playthrough. M4 is built (hammer,
 first skill point, the choice at the rope, practice after a defeat) and waits for its playtest. M5a's boss fight is
-built in one room, reached from the training room (F6 in a debug build); the pepper oil is not built yet.
+built, and so is Iwan's pepper oil (2026-12-18). M5b is built in a fixed order: five floors, the snag (a root in the floor) on
+floors 3 and 4, a larder with food, and the Rootmother as floor 5. Shuffled rooms are built too (2026-12-18): a
+floor already passed swaps the layouts of its wave rooms by the day; the newest floor stays in order.
+M5c's story is built: her basket's living wood and supper list come home; the wood grows into a hedge by the pond,
+and Ben cuts Lunch a gate. Its art pass is done (the owner, 2026-12-18), and so is its sound pass (2026-12-18).
+Next is the demo gate.
 
 ## What to do next
 
@@ -12,7 +17,15 @@ built in one room, reached from the training room (F6 in a debug build); the pep
    training room, then the cellar. See the questions under [M4](#m4-two-ways-to-fight).
 3. **Play the Rootmother** (training room: pause menu, "Debug: fight the Rootmother", or F6). See the questions
    under [M5a](#m5a--build-the-boss-in-one-room-first). Fix the cue before the numbers.
-4. **Finish one adventure** in M5, all the way to the morning after the Rootmother. Then expand the farm and the world.
+4. **Play floors 3 to 5** (a save with `depth 4` opens all of them at the well). See the questions under
+   [M5b](#m5b--make-every-floor-teach-something): does the quiet room teach the brazier before she does?
+5. **Play the morning after** (a save with `flag beat_rootmother` tells the basket at the next morning). See the
+   questions under [M5c](#m5c--give-the-win-a-morning-of-its-own). Listen for the questions of its sound pass there.
+6. **Try the pepper oil** (a save with `depth 2` and a pepper: Iwan tells the recipe, the stove at home cooks it; or
+   "money and things" in the pause menu, then F6). See the questions under [M5a](#m5a--build-the-boss-in-one-room-first).
+7. **Walk through shuffled floors** (a save with `depth 3`, then floor 1 or 2 at the well; it changes every day).
+   See the questions under [M5b](#m5b--make-every-floor-teach-something).
+8. **The demo gate** of [M5c](#m5c--give-the-win-a-morning-of-its-own), before expanding the farm and the world.
 
 The plan from M3c onward is a proposal. The moment to aim for comes from [the concept](design/concept/README.md).
 Ben grows peppers to burn the Rootmother's roots, brings living wood home and grows a fence overnight.
@@ -310,8 +323,27 @@ Start with Ben's skill tree and second weapon. Use the same enemies and seed to 
   phase order, the need to use Hitch and replay determinism.
 - [ ] Playtest each discovery without directions. Watch whether players see the coal sparks, read the crossing
       preview and recognise the leaves as a Hitch target. Check the bash and dodge timing with both weapons.
-- [ ] Let Iwan show Ben how to turn a home-grown pepper into oil at the stove. Try a flask with three charges.
+- [x] Let Iwan show Ben how to turn a home-grown pepper into oil at the stove. Try a flask with three charges.
       An oiled strike can ignite a root. The last two roots still need to cross, and the leaves still need Hitch.
+      Built 2026-12-18. Once floor 3 is open (`depth>=2`, the floor with the snag), Iwan has news (`iwan_oil`): Odette
+      fetched a flask of his pepper oil every autumn, "for the roots". It sets `oil_known`; the stove at home
+      (`house_stove_oil`) then turns one pepper into a full flask (`Item::Oil`, the item counts charges, at most
+      `kOilCharges` = 3; a part-full flask is topped up). In the cellar the flask is a third slot beside the food
+      (`Food::Oil`, button `kOilBlade`, D-pad up like eating), shown once Iwan told the recipe or Ben carries oil.
+      One charge oils the blade (`Setup::oiled`, kept into the next room); the next strike that meets a root lying
+      on the floor sets it alight (`World::oil_root`: Recover, the start of Sweep, Pinned, and a cold knot, which
+      lights both roots), event `Ignite` with value 1. Oil on oil, or with an empty flask, does nothing. A pinned root
+      that burns still blocks: the roots must still cross, and she still needs Hitch. The flask is equipment: a defeat
+      keeps what is left. Look: embers and a small flame at Ben's hand, an orange cut, the flask beside the pepper in
+      the HUD; the icon is column 8 of `items.png` (`oil_flask` in `make_farm_art.py`; the coin moved to column 9).
+      Her fight from training takes a full flask if Ben owns oil; `boss_shots.gd ... oil` shows a bot using it.
+      Tests: `oil_goes_on_the_blade_one_charge_at_a_time_and_never_twice`,
+      `an_oiled_strike_sets_a_snag_root_alight_without_a_brazier`,
+      `an_oiled_strike_lights_a_pinned_root_but_the_roots_still_have_to_cross`,
+      `iwan_shows_ben_the_pepper_oil_once_floor_three_is_open_and_the_stove_fills_the_flask`, smoke test `check_cellar`
+- [ ] Owner checks the oil: is three charges for one pepper too generous (she has four roots and one knot), does
+      the oil make the braziers pointless on floor 3, is the flame at Ben's hand visible enough on the Retroid, should
+      Iwan tell it earlier (before Ben has met a snag) or only after a defeat by a root?
 - [x] Try the fight from training during development: "Debug: fight the Rootmother" in the training room's pause
       menu, or F6; her pause menu has "Fight her again", "Back to the training" and "Back to the farm". Takes the
       weapon and skill of the training room. `godot/tools/boss_shots.gd` saves pictures of a bot fighting her.
@@ -319,10 +351,20 @@ Start with Ben's skill tree and second weapon. Use the same enemies and seed to 
 
 #### M5b · Make every floor teach something
 
-- [ ] Turn the three selectable levels into the first three floors. Keep one descent a day, a way home after
+- [x] Turn the three selectable levels into the first three floors. Keep one descent a day, a way home after
       each cleared room and a choice of unlocked floors at the well. Map old `depth` to the same unlocked floor.
       Keep the current unlock on returning from the last room of floors 1–3. Clearing floor 4 opens the boss
       room immediately and on later days, even after defeat. Check retreat, defeat and victory separately.
+      Built 2026-12-18. `kFloors` in `combat.h`: per floor a strength (`level`: health, damage and attackers as the
+      old levels did) and its rooms, each with its map, waves (0: clear once what waits in it is gone), roots in the
+      floor, a boss mark and food for the chest. `depth` in the save and the `Setup` is the floor now, with the same
+      numbers, so the save stays at version 4. `next_room()` in `farm.h` leads on: after the last room of floor 4,
+      down to her (`cleared` starts again at 0 there). `Farm::end_run` opens floors 1–3 as before; floor 4 cleared, or
+      any run that reached her, opens floor 5 also after a defeat; beating her sets the flag `beat_rootmother` (for
+      M5c). The map names come from the core (`WorldSim.get_room_map`, `get_next_map`). Roots, snags and the
+      Rootmother keep their own health and damage on every floor; her floor has strength 0, as she was tuned.
+      Tests: `the_cellar_opens_floor_by_floor`, `a_door_leads_to_the_next_room_and_from_floor_four_down_to_her`,
+      `cellar_rooms_have_all_they_need` (every room of every floor against its map), smoke test `check_levels`
 
 | Floor | What the player learns |
 |---|---|
@@ -332,19 +374,103 @@ Start with Ben's skill tree and second weapon. Use the same enemies and seed to 
 | 4 | Give two roots enough room to cross. Teach Hitch between posts and offer an extra fight for supplies. |
 | 5 | The Rootmother combines fire, crossing roots and Hitch. |
 
-- [ ] Play the rooms in a fixed order first. Then shuffle hand-made rooms by seed, keeping introductions before
+- [x] **The snag**, the sixth enemy (built 2026-12-18): a stump in the floor (`^`, solid) with one root that
+      behaves like hers: it waits until Ben comes within reach, rises, lashes, lies there, sweeps back; cut cold it
+      grows back, cut while it burns the snag dies (4 ore). Snags on `=` are one enemy, braided: their roots lash in
+      pairs like hers when she is fierce, and only a burning knot kills them. `EnemyKind::Snag` owns its roots as she
+      does (`World::owner_of`, `paired`, `step_owner` in `boss.cpp`); BossView draws stumps (charred when dead) and
+      roots without a basket. No art of its own yet: the stump is drawn in code from `root.png`.
+- [x] Fixed order (built 2026-12-18). Floors 1 and 2: the old levels 1 and 2. Floor 3: `cellar_1`, the quiet room
+      `roots_1` (one snag, one brazier, Ben enters out of its reach), `cellar_3`. Floor 4: `roots_2` (two braided
+      snags, braziers between them, three posts), then `larder` (two waves, its chest holds 2 carrots and a pepper
+      besides the ore), whose door leads down to her. Floor 5: `rootmother` (it has a rope up now, for after the win).
+      Bots: floor 1 rolling 3.0 of 3 rooms, never rolling 2.9; floor 2 3.0 and 2.1; floor 3 2.8 and 1.1 (it was 2.2 and
+      0.7 with three wave rooms); floor 4 2.0 of 2 and 1.7. The root bot (`bf_test::root_input` in `tests/bot.h`, her
+      bot made general) clears both root rooms 10 of 10 with both weapons and without a hit: it reads the warnings
+      perfectly, so this says only that the rooms can be solved
+- [ ] Owner checks by hand: is the quiet room's lesson found without words (the death clue names the brazier), can
+      one see that the two stumps are braided, is the larder an "extra fight for supplies" or should it be a side
+      room one may skip (not built: today it is on the way), is floor 4 too easy after floor 3?
+- [ ] The hint after a cold cut ("Cut... but it is still alive") is shown in snag rooms too; on floor 3 there is
+      no other text about the brazier. Decide whether the quiet room needs a line in the story
+
+- [x] Play the rooms in a fixed order first. Then shuffle hand-made rooms by seed, keeping introductions before
       combinations. Test spawn space, reachable exits, useful posts and replays across seeds. Compare the bots'
-      rooms cleared with M3b. In playtests, watch for deaths where the player couldn't see the next hit coming.
+      rooms cleared with M3b.
+      Built 2026-12-18. What waits in a room stays where `kFloors` puts it, so every floor still introduces before it
+      combines; the walls, posts and gates around it change. Rooms that hold only waves (`shuffles` in `combat.h`)
+      take a layout from `kLayouts`: `cellar_1` to `cellar_3` and two new ones, `cellar_4` (four posts round a
+      drain) and `cellar_5` (Ben comes down on the left, the gates are on the right). Roots, the larder and her keep
+      their rooms. `Setup::layout` seeds the shuffle (`room_map` in `farm.h`, no layout twice on a floor); 0 is the
+      fixed order. `Farm::begin_run` shuffles a floor only once it is passed (below `depth`), by the day, so the first
+      visits are as built and a reload in the morning finds the same rooms; the save did not change. Every layout has
+      a door in its top wall; `shape_room` makes it the chest where no door leads on (cellar_3 had a chest of its own
+      before). `FarmSim.get_first_map(depth)` names the first room, `WorldSim.get_next_map` follows the layout.
+      Replays write the layout after the oil. Bots, 40 runs, in order and shuffled: floor 1 3.0/3.0 and 3.0/3.0,
+      floor 2 3.0/3.0 and 2.1/2.0, floor 3 2.8/2.8 and 1.0/1.1 (rolling, never rolling). Pictures: `room_shots.gd`.
+      Tests: `cellar_rooms_have_all_they_need` (now over 40 layouts too),
+      `every_layout_has_room_to_come_up_to_reach_and_to_hitch` (gates with space, not near Ben, everything reachable
+      from the rope, posts free all round), `shuffled_rooms_keep_what_waits_in_them_and_change_by_day`,
+      `a_floor_is_in_order_until_it_is_passed_then_shuffled_by_day`, `shuffled_rooms_can_be_replayed`,
+      `shuffled_floors_are_about_as_hard_as_the_fixed_order`, smoke test `check_levels`
+- [ ] Owner checks shuffled floors: do they feel new or only rearranged (then: more layouts, or shuffle the order
+      of rooms that teach the same), is `cellar_5` fair with the gates far from the rope, should the newest floor
+      shuffle too once it has been cleared once instead of once it is passed? In playtests, watch for deaths where
+      the player couldn't see the next hit coming. Retroid: `cellar_5` is the widest room (36 tiles), check its camera.
 
 #### M5c · Give the win a morning of its own
 
-- [ ] Bring home living wood and the supper list. Let Wick recognise the handwriting. Give Iwan a different
+- [x] Bring home living wood and the supper list. Let Wick recognise the handwriting. Give Iwan a different
       response if he already told Ben about the list over stew. Keep the reason Ben fled open.
-- [ ] Plant the wood by the field, sleep, then cut a gate for Lunch on the pond side. It also shortens the
+      Built 2026-12-18. The story's node `basket` is told once Ben is home after her (after climbing up, else the
+      next morning; `told_basket`), so a second win brings nothing: it sets `living_wood` and `supper_list`. Goals
+      lead to Iwan (`iwan_list`; with `stew_done` he knows the list from his wall, `iwan_list_known`), who sends Ben
+      to Wick (`wick_list`): the muddy hand is Wick's, Lunch carried the food down through the keyhole. Shown to Wick
+      first, Iwan does not send Ben there again. Nobody says why Ben fled.
+- [x] Plant the wood by the field, sleep, then cut a gate for Lunch on the pond side. It also shortens the
       refill trip. Show Lunch using it and leave the gate in place on later mornings. Test sleeping before
       planting, reloading after growth and beating the boss twice. Keep the story rewards safe and unique.
-- [ ] Give the demo its own sound and art pass. Hear a spoon clink below the well, let the farm music fade
+      Built 2026-12-18. The field's fence has a broken stretch on the pond side (`-` in `farm.txt`, solid: the
+      brambles hold it up, Lunch slips under). The story's node `fence` plants the wood there (`wood_planted`);
+      `Farm::sleep` grows it (`fence_grown`), and `shape_farm` (core) turns the stretch into a hedge (`)`, solid,
+      the rope holds on to it) and, with `gate`, its middle tile into the gate (`/`). `main.gd` loads the farm through
+      `FarmSim.shape_map`, so the hedge and gate come from the save's flags. The morning after the growth
+      (`morning_hedge`) Lunch sits outside with a spoon; cutting the gate (`fence_cut`, event `gate`) builds the farm
+      again and Lunch hops in through it (`MapView.lunch_through_gate`). From the field's east edge to the pond:
+      21 tiles round the field, 7 through the gate. The five-frame hedge atlas shows the broken fence, planted wood,
+      grown hedge, open gate and Lunch's spoon. Use `hedge_shots.gd` to capture the stages.
+      Tests: `the_morning_after_the_rootmother_grows_a_hedge_and_lunch_gets_a_gate`,
+      `the_hedge_shuts_the_field_and_the_gate_is_the_short_way_to_the_pond`,
+      `iwan_knows_the_supper_list_and_wick_wrote_its_last_year`, smoke test `check_hedge`
+- [ ] Owner checks by hand: is the broken stretch noticed before the wood comes (it only says "look at the
+      fence"), does Lunch outside the hedge read as shut out (the spoon is small), is cutting the gate one job too
+      few to feel like "changing a place", should Lunch also walk through the gate on later mornings?
+- [x] Give the demo its own sound and art pass. Hear a spoon clink below the well, let the farm music fade
       on descent and bring it back at the gate. Prioritise Lunch, the changing fence, faces and boss cues.
+      Art: done by the owner (2026-12-18: `snags.png`, `woodland.png`, the hedge, shelves, furniture, items).
+      Sound, built 2026-12-18. New sounds in `make_sounds.py`: `spoon` (Lunch's spoon on its lid), `spoon_far`
+      (a bowl far down, each tap echoed twice by the shaft), `grow`, `snip`, `gate` (a latch and a rising figure on
+      the piano, `Sfx.STINGS`) and `lock`. `Sfx.play` takes a gain for what is far away.
+      - Below the well: on the farm somebody eats from a bowl, every 6 to 13 seconds, heard within 8 tiles of the
+        well and fainter with distance (`Main._clink`); the story plays it where it says so (`well_lunch`, and
+        before the bowl comes back up in `well_repaired`).
+      - Music: `Music.play(song, room, fade)` fades out what plays, waits for the stream's buffer and 1.2 s of
+        silence, then fades the new song in over 3 s. Down the well and up the rope (`CLIMB_FADE`).
+        `Music.set_level`: the farm is quiet while the hedge shuts Lunch out; cutting the gate brings the music
+        back over 4 s, lively (`GATE_SWELL`), under the `gate` figure.
+      - Lunch: while it sits outside the hedge it taps its spoon every 3 to 6 seconds (heard within 8 tiles: it
+        leads to the hedge); a clink when it hops through the gate (`MapView.lunch_through_gate(arrived)`); the
+        knock on its lid is the saucepan's `clonk`.
+      - The fence: `rustle` as the planted buds turn, `grow` in the night it becomes a hedge, `snip` for the gate.
+      - Boss cue: `lock` the moment a root stops following Ben and its band on the floor turns bright
+        (`BossView.locked`), in her room and in snag rooms. It was the one warning without a sound.
+      Smoke test `check_hedge` checks the quiet farm and the music coming back.
+- [ ] Owner listens: is the spoon below the well heard, and is it a mystery or a nuisance (it plays every
+      day, also once Lunch is known)? Is the silent farm on the hedge morning noticed as Lunch's absence, or does
+      it sound broken? Is the fade on the way down too long before the first wave (about 1.2 + 0.5 + 1.2 s of
+      quiet)? Is `lock` heard over a busy fight, and is it too much with two braided roots?
+      Replaced the hedge stages and spoon, cellar snag stumps, pepper-oil icon, and interior furniture atlases.
+      Broke up the farm's tree line with groves, thorn thickets, and ferns. The new thicket tiles keep the same blocked footprint as the trees they replace.
 - [ ] **Gate — a demo we would show to others.** Watch a first-time player on Windows and one on the Retroid.
       Can they choose supplies, risk another room, learn from a loss and spot what changed at home without help?
       After they let Lunch through, stop giving objectives. Write down what they choose to do next and what they remember.
@@ -401,7 +527,8 @@ Endless piano music from DustyKeys' loop generator, played live on its Grand (no
   (`SONGS` in `music.gd`), each map by the seed of its tune.
 - `Main._direct_music`: the energy follows Ben. 0.1 beaten, 0.2 in menus, talks and the winch, 0.3 standing and 0.6
   walking in peace; in a fight 0.5 plus 0.08 for each awake enemy (to 4) and 0.1 moving; 0.8 at least with the Rootmother.
-  It rises 0.4 a second and falls 0.15, so stopping for a moment does not make it flicker.
+  It rises 0.4 a second in a fight but 0.05 in peace (a walk builds it over 2-3 bars), and falls 0.15, so stopping
+  for a moment does not make it flicker.
 - [ ] Owner listens: does one mood everywhere get samey, which places want another one (`SONGS` in `music.gd`), the energy rates
       (set the music in the pause menu if it should be switchable)
 - **Sound effects join the music (owner, 2026-12-18: they sounded off and too loud).**
@@ -455,13 +582,27 @@ Only for the look; the core knows nothing of it. Settings (in the pause menu): "
   in the arch and falls across the floor, and sparks drift out (`MapView.WayLight`, shown even with lights off).
 
 ## Decisions in M5
+- Shuffled rooms change the layout, not the order of what waits (2026-12-18): the waves of a floor introduce each
+  kind before they mix them, and a shuffle of whole rooms would break that or leave nothing to shuffle. A floor
+  shuffles only once it is passed, so the first visits are the rooms as they were built and tested. The layout comes
+  from the day, not from a random number, so a reload does not reroll the rooms and the save needs no new field.
+- The pepper oil is a third kind of cellar food, not a new button (2026-12-18): it is chosen with the D-pad and used
+  with D-pad up, so the handheld needs no new control, and D-pad down stays free for the torch. An oiled blade lights
+  only roots, and the oil stays on it until one catches, so a charge is never wasted on a turnip.
+- The hedge and the gate are flags, not a new save format (2026-12-18): `shape_farm` changes the farm's map text by
+  them before it is loaded. The broken stretch is solid before, so the gate is a real shortcut, not a gap given
+  back. Lunch is drawn outside the hedge while it is shut out and cannot be talked to then.
 - The Rootmother's four marks track two permanent cuts, the burning knot and the harvest. Her basket only thuds
   until Ben breaks the knot. Hitch does the pulling for either weapon.
 - A lash ends 24 px beyond Ben, not at full reach (2026-12-18), so the brazier has to be between them: "duck behind a
   brazier". With full reach a brazier behind Ben caught fire too, and the trick was hardly needed.
 - Roots and the basket are enemies like the others (2026-12-18), with `anchored` in their `EnemySpec`. Ben's blows,
   aim help, the rope and the skills ask `World::body_point` and `World::vulnerable`, so a root is hit along its line.
-- She comes from the training room until M5b gives her floor 5. She does not drop loot and she does not save.
+- She is floor 5 (M5b) and still comes from the training room in debug builds. She does not drop loot.
+- Snags and their roots, like hers, are not made stronger by the floor (2026-12-18): the bot was lashed for 39 on
+  floor 3 and died in the quiet room. Their numbers stay the ones she was tuned with.
+- The second of two braided roots rises only when Ben is within its reach (2026-12-18), as with hers; the rule was
+  not changed for the snags. A player has to come closer to the other stump to make the roots cross.
 
 ## Decisions in M4
 - The first skill point changes the rope's landing for all three branches (2026-12-18), so the three can be
@@ -513,8 +654,22 @@ Only for the look; the core knows nothing of it. Settings (in the pause menu): "
 - `.tools` also holds the editor settings shared by all three projects.
 - The thin vertical line at the right edge on the Retroid is a system overlay, not ours.
 - Gamepad buttons cannot be sent with adb; keys can: `adb shell input keyevent --longpress KEYCODE_S`.
-- Enemy kinds from `kWaveKinds` on (the root, the Rootmother) never come in waves, practice or `spawn_crowd`;
-  arrays by kind in `main.gd` (`CLUES`, `KIND`, `PIECES`) and `EnemyView.SHEETS` still need an entry for them.
+- Enemy kinds from `kWaveKinds` on (the root, the Rootmother, the snag) never come in waves, practice or `spawn_crowd`;
+  arrays by kind in `main.gd` (`CLUES`, `KIND`, `KINDS`, `PIECES`) and `EnemyView.SHEETS` still need an entry for them.
+  After a defeat by one of them there is no "practise first".
+- The farm map the game loads is `shape_farm`'s (`FarmSim.shape_map`), not `farm.txt` itself: the broken stretch
+  `-` turns into the hedge `)` and the gate `/`. `farm.start` and the save read the plain map (only its soil counts).
+- A new room of the cellar: add it to `kFloors` and as `godot/maps/<name>.txt`; `cellar_rooms_have_all_they_need`
+  checks its rope, door, chest, gates and roots against the table. Only `cellar_1` gets the wall fixtures.
+- A new layout for wave rooms: add it to `kLayouts` and as a map with one door `d` in its top wall, no chest;
+  `every_layout_has_room_to_come_up_to_reach_and_to_hitch` checks it. A room map is loaded through `shape_room`
+  (the bindings and the tests' `room_text` do it): in a floor's last room the door becomes the chest.
+- The map of a cellar room comes from `room_map(setup)` (`FarmSim.get_first_map`, `WorldSim.get_next_map`), not from
+  `room_spec(...)->map`, which is only the fixed order. `WorldSim.get_room_map` is the fixed order too.
+- A braided snag (`=`) is one enemy in the middle between its stumps; its roots grow at the stumps.
+- `Setup::oiled` is the last field of `Setup`, so the tests' brace lists (`{1, 2, 80, {2, 1}, ...}`) still fit;
+  new fields go at the end. Replays write the oil after `cleared`; older replays read as no oil.
+- "Money and things" gives 10 of every item, the pepper oil too: the smoke test's cellar carries a full flask.
 - Use `WorldSim.ENEMY_STRIDE` to read the enemy array. After length, fire and the state detail come the brazier
   position and the crossing or knot position. For the Rootmother the last position is her target point.
 - A root's `length` while it rises is where it will come down (the warning), not the root itself.

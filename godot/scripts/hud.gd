@@ -145,9 +145,11 @@ func _draw_fight(screen: Vector2) -> void:
 			draw_rect(Rect2(at + Vector2.ONE, Vector2(10, 4)), Color("a37a4e") if k < boss.x else Color(0.3, 0.25, 0.25))
 	if sim.is_spiced():
 		_icon(FarmSim.PEPPER, Vector2(115, 5), 14)
+	if sim.is_oiled():
+		_icon(FarmSim.OIL, Vector2(131, 5), 14)
 	var in_cellar := sim.get_room() > 0
-	var text := "Level %d   Room %d of %d" % [sim.get_depth() + 1, sim.get_room(), sim.get_room_count()] if in_cellar else ""
-	if sim.get_wave() > 0 and not sim.is_room_clear():
+	var text := "Floor %d   Room %d of %d" % [sim.get_depth() + 1, sim.get_room(), sim.get_room_count()] if in_cellar else ""
+	if sim.get_wave() > 0 and not sim.is_room_clear() and (sim.get_room_waves() > 0 or not in_cellar):
 		var wave := "Wave %d of %d" % [sim.get_wave(), sim.get_room_waves()] if in_cellar else "Wave %d" % sim.get_wave()
 		text += "%s%s   %d left" % ["   " if in_cellar else "", wave, sim.get_enemies_left()]
 	_text(Vector2(screen.x - 8 - _width(text), 18), text)

@@ -26,6 +26,8 @@ public:
     String start(const String &map);
     String load_save(const String &text, const String &map);
     String get_save() const;
+    // The farm map as the story has changed it: the hedge and its gate (bf::shape_farm).
+    String shape_map(const String &map) const { return to_godot(bf::shape_farm(farm_, to_std(map))); }
 
     bool step() { return farm_.step(); } // true: midnight
     void sleep() { farm_.sleep(); }
@@ -77,7 +79,10 @@ public:
     bool can_give(const String &person, int item) const;
     int give_present(const String &person, int item); // returns the points
 
-    // Loads the first room (or the next one after it) into the world with what Ben has on him.
+    // The map the first room of a run down to this floor would have today (its rooms may be shuffled).
+    String get_first_map(int depth) const;
+    // Loads the first room (or the next one after it) into the world with what Ben has on him. The map is shaped
+    // for the room first: its door becomes the chest in a floor's last room.
     String begin_run(const Ref<WorldSim> &world, const String &map, int64_t seed, int depth);
     String next_room(const Ref<WorldSim> &world, const String &map, int64_t seed) const;
     void end_run(const Ref<WorldSim> &world, bool died);

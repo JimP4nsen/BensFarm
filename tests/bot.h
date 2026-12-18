@@ -5,6 +5,9 @@
 // to notice a windup; 1000 never rolls. With `rope` it throws the rope at whoever stands a little
 // further away, whenever the rope is ready: that is when a skill does something.
 
+#include <algorithm>
+#include <vector>
+
 #include "world.h"
 
 namespace bf_test {
@@ -52,6 +55,192 @@ inline bf::Input bot_input(const bf::World &world, int step, int reaction, bool 
         in.aim_y = to.y;
         if (step % 2 == 0) in.buttons = kAttack; // a fresh press every other step
     }
+    return in;
+}
+
+// --- Against roots: the Rootmother's, or a snag's -------------------------------------------
+// Baits each lash through a brazier, cuts a root while it burns, makes braided roots cross over the coals,
+// breaks the burning knot and, against the Rootmother, harvests her with the rope.
+
+namespace detail {
+
+inline std::vector<const bf::Enemy *> roots(const bf::World &w) {
+    std::vector<const bf::Enemy *> out;
+    for (const bf::Enemy &e : w.enemies()) {
+        if (e.kind == bf::EnemyKind::Root) out.push_back(&e);
+    }
+    return out;
+}
+
+inline const bf::Enemy *root_in(const bf::World &w, bf::EnemyState state) {
+    for (const bf::Enemy *r : roots(w)) {
+        if (r->state == state) return r;
+    }
+    return nullptr;
+}
+
+inline std::vector<bf::Vec> braziers(const bf::World &w) {
+    std::vector<bf::Vec> out;
+    for (int y = 0; y < w.map().height(); ++y) {
+        for (int x = 0; x < w.map().width(); ++x) {
+            if (w.map().at(x, y) == '*') out.push_back({bf::px(x * bf::kTileSize + 8), bf::px(y * bf::kTileSize + 8)});
+        }
+    }
+    return out;
+}
+
+inline bf::Input towards(bf::Vec from, bf::Vec to, int buttons = 0) {
+    const bf::Vec d = bf::with_length(to - from, bf::kAxisMax);
+    return {d.x, d.y, d.x, d.y, buttons};
+}
+
+} // namespace detail
+
+// Whether there is something that roots grow from.
+inline const bf::Enemy *root_owner(const bf::World &w) {
+    for (const bf::Enemy &e : w.enemies()) {
+        if (e.kind == bf::EnemyKind::Root) {
+            if (const bf::Enemy *owner = w.owner_of(e)) return owner;
+        }
+    }
+    return w.rootmother();
+}
+
+inline bf::Input root_input(const bf::World &w, int step) {
+    using namespace bf;
+    using namespace detail;
+    const Player &p = w.player();
+    const Enemy *owner = root_owner(w);
+    if (!owner || p.state == PlayerState::Dead) return {};
+    const bool mother = owner->kind == EnemyKind::Rootmother;
+    const auto press = [step](int button) { return step % 2 == 0 ? button : 0; };
+    const auto across = [&](const Enemy &r, int sign) {
+        return Input{-r.dir.y * sign * kAxisMax / kUnit, r.dir.x * sign * kAxisMax / kUnit, 0, 0, 0};
+    };
+    const auto side_of = [&](const Enemy &r) {
+        const Vec to = p.pos() - r.pos();
+        return std::int64_t{r.dir.x} * to.y - std::int64_t{r.dir.y} * to.x >= 0 ? 1 : -1;
+    };
+    // Out of every line that is about to come down, and to the far side of every sweep.
+    for (const Enemy *r : roots(w)) {
+        const Vec on = closest_on_line(r->pos(), w.tip(*r), p.pos());
+        const int off = length(p.pos() - on);
+        if (r->state == EnemyState::Windup && r->timer > w.state_steps(*r) - kLashAim && off < px(24)) {
+            Input in = across(*r, side_of(*r));
+            in.buttons = r->timer > w.state_steps(*r) - 6 ? press(kDodge) : 0;
+            return in;
+        }
+        if (r->state == EnemyState::Act && off < px(24)) {
+            Input in = across(*r, side_of(*r));
+            in.buttons = press(kDodge);
+            return in;
+        }
+        if (r->state == EnemyState::Sweep && off < px(40) && length(p.pos() - r->pos()) < r->length + px(20)) {
+            Input in = across(*r, -r->turn);
+            if (r->timer >= w.state_steps(*r) - 4) in.buttons = press(kDodge);
+            return in;
+        }
+    }
+    if (mother && owner->health == 1) {
+        const Vec at = w.body_point(*owner, p.pos());
+        if (owner->state == EnemyState::Chase) {
+            if (length(at - p.pos()) > px(95)) return towards(p.pos(), at);
+            Input in = towards(p.pos(), at, press(kHitch));
+            in.x = in.y = 0;
+            return in;
+        }
+        if (owner->state == EnemyState::Uprooted) {
+            if (length(at - p.pos()) > px(22)) return towards(p.pos(), at);
+            Input in = towards(p.pos(), at, press(kAttack));
+            in.x = in.y = 0;
+            return in;
+        }
+        return {};
+    }
+    if (w.paired(*owner)) {
+        if (const Enemy *pinned = root_in(w, EnemyState::Pinned)) {
+            const Enemy *second = nullptr;
+            for (const Enemy *r : roots(w)) second = r != pinned && r->owner == pinned->owner ? r : second;
+            if (second && second->state != EnemyState::Pinned) {
+                if (second->state == EnemyState::Act ||
+                    (second->state == EnemyState::Windup && second->timer > w.state_steps(*second) - kLashAim)) return {};
+                Vec best;
+                int distance = px(500);
+                const int keep_off = mother ? 75 : 40; // from her basket, or from each stump
+                for (int y = 6; y < w.map().height() * kTileSize; y += 6) {
+                    for (int x = 6; x < w.map().width() * kTileSize; x += 6) {
+                        if (w.map().solid(x / kTileSize, y / kTileSize)) continue;
+                        const Vec at{px(x), px(y)};
+                        if (length(at - (mother ? owner->pos() : second->pos())) < px(keep_off)) continue;
+                        if (!mother && length(at - pinned->pos()) < px(keep_off)) continue;
+                        // Where the second one sees him, or it never rises.
+                        if (!mother && length(at - second->pos()) > px(kLashReach + kLashWatch - 8)) continue;
+                        const int trip = length(at - p.pos());
+                        if (trip >= distance) continue;
+                        Enemy aim = *second;
+                        const Vec to = at - aim.pos();
+                        aim.dir = with_length(to, kUnit);
+                        aim.length = std::min(px(kLashReach), length(to) + px(kLashPast));
+                        const Vec knot = w.root_crossing(aim);
+                        if (knot.zero() || length(knot - at) < px(16)) continue;
+                        if (!pinned->fire && w.lash_brazier(aim).zero()) continue;
+                        best = at;
+                        distance = trip;
+                    }
+                }
+                if (!best.zero()) {
+                    if (distance <= px(2)) return {};
+                    return towards(p.pos(), best);
+                }
+            }
+        }
+        if (root_in(w, EnemyState::Tangled) &&
+            std::none_of(w.enemies().begin(), w.enemies().end(), [&](const Enemy &r) {
+                return r.kind == EnemyKind::Root && r.state == EnemyState::Tangled && w.vulnerable(r);
+            })) return {};
+    }
+    // Too close to the basket, and she shoves.
+    if (mother && length(p.pos() - owner->pos()) < px(spec(EnemyKind::Rootmother).attack_range + 10)) {
+        return towards(owner->pos(), p.pos());
+    }
+    // A burning root to cut; a snag's also when it is cold, before it can sweep: it only grows back.
+    for (const Enemy *r : roots(w)) {
+        if ((r->fire == 0 && mother) || !w.vulnerable(*r)) continue;
+        if (r->state == EnemyState::Sweep && r->timer > w.state_steps(*r) - 8) continue;
+        const Vec at = w.body_point(*r, p.pos());
+        if (length(at - p.pos()) > px(22)) return towards(p.pos(), at);
+        Input in = towards(p.pos(), at, press(kAttack));
+        in.x = in.y = 0;
+        return in;
+    }
+    // Waits behind a brazier, as seen from the root that will rise.
+    Vec best;
+    int closest = 1 << 30;
+    // Against a snag: the root that rises now, while it still follows him.
+    const Enemy *rising = nullptr;
+    for (const Enemy *r : roots(w)) {
+        if (!mother && r->state == EnemyState::Windup && r->timer < w.state_steps(*r) - kLashAim - 4) rising = r;
+    }
+    for (const Vec brazier : braziers(w)) {
+        for (const Enemy *r : roots(w)) {
+            // Against a snag also while a cut root grows back: there is time to get there.
+            if (rising ? r != rising : r->state != EnemyState::Chase && (mother || r->state != EnemyState::Regrow)) continue;
+            const Vec bait = brazier + with_length(brazier - r->pos(), px(24));
+            if (w.map().solid(bait.x / px(kTileSize), bait.y / px(kTileSize))) continue;
+            bool first = true; // the resting root closest to him rises
+            for (const Enemy *o : roots(w)) {
+                if (o->state == r->state && length(bait - o->pos()) < length(bait - r->pos())) first = false;
+            }
+            if (!first || length(bait - r->pos()) > px(kLashReach - 10)) continue;
+            if (length(bait - p.pos()) < closest) {
+                closest = length(bait - p.pos());
+                best = bait;
+            }
+        }
+    }
+    if (closest == 1 << 30 || closest < px(2)) return {};
+    Input in = towards(p.pos(), best);
+    if (closest < px(8)) in = {in.x / 3, in.y / 3, 0, 0, 0};
     return in;
 }
 

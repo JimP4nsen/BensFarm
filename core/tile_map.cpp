@@ -5,8 +5,8 @@
 namespace bf {
 
 namespace {
-constexpr std::string_view kSolid = "~Trf#RDXCBWuHPbhwdkSAnixgYyNtIMG1234_jZaVKQ&*J+}!;[]";
-constexpr std::string_view kWalkable = ".,s@clpmL:eoUqvzOE56789F%";
+constexpr std::string_view kSolid = "~T{rf-)#RDXCBWuHPbhwdkSAnixgYyNtIMG1234_jZaVKQ&*J+}!;[]^=";
+constexpr std::string_view kWalkable = ".,s@/clpmL:eoUqvzOE56789F%";
 } // namespace
 
 std::string TileMap::load(std::string_view text) {
@@ -59,7 +59,7 @@ bool TileMap::soil(int x, int y) const {
 }
 
 bool TileMap::hookable(int x, int y) const {
-    return at(x, y) == 'P' || at(x, y) == 'f';
+    return at(x, y) == 'P' || at(x, y) == 'f' || at(x, y) == ')';
 }
 
 } // namespace bf

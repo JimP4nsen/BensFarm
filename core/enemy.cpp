@@ -12,7 +12,7 @@ int World::spawn(EnemyKind kind, int x, int y) {
     e.kind = kind;
     e.x = x;
     e.y = y;
-    e.max_health = spec(kind).health * (100 + kDepthHealth * setup_.depth) / 100;
+    e.max_health = spec(kind).health * (100 + (spec(kind).anchored ? 0 : kDepthHealth * level())) / 100;
     e.health = e.max_health;
     e.pause = spec(kind).pause / 2 + static_cast<int>(rng_.uniform(0, 30));
     enemies_.push_back(e);
@@ -59,6 +59,10 @@ void World::hit_enemy(Enemy &e, int damage, int poise, Vec knock) {
     }
     if (e.kind == EnemyKind::Rootmother) {
         hit_rootmother(e, damage);
+        return;
+    }
+    if (e.kind == EnemyKind::Snag) { // a stump: only its roots can be cut
+        if (damage > 0) event(EventType::Block, e.pos(), 1);
         return;
     }
     const EnemySpec &s = spec(e.kind);
@@ -113,6 +117,8 @@ void World::step_enemy(Enemy &e) {
         e.flung = 0;
         if (e.kind == EnemyKind::Root) {
             step_root(e);
+        } else if (e.kind == EnemyKind::Snag) {
+            step_owner(e);
         } else {
             step_rootmother(e);
         }
@@ -180,7 +186,7 @@ void World::chase(Enemy &e, Vec to_player, int distance) {
         const auto attackers = std::count_if(enemies_.begin(), enemies_.end(), [](const Enemy &o) {
             return o.state == EnemyState::Windup || o.state == EnemyState::Act;
         });
-        if (attackers < kMaxAttackers + setup_.depth) {
+        if (attackers < kMaxAttackers + level()) {
             set_enemy_state(e, EnemyState::Windup);
             return;
         }
@@ -342,12 +348,11 @@ void World::step_waves() {
             wave_cleared_ = true;
             wave_timer_ = 0;
             event(EventType::WaveClear, player_.pos(), wave_);
-            if (setup_.room == 0) {
-                player_.health = std::min(kPlayerHealth, player_.health + kWaveHeal);
-            } else if (wave_ >= kRoomWaves) {
-                clear_room();
-                return;
-            }
+            if (setup_.room == 0) player_.health = std::min(kPlayerHealth, player_.health + kWaveHeal);
+        }
+        if (room() && wave_ >= room()->waves) {
+            clear_room();
+            return;
         }
         if (wave_timer_ < kWavePause) return;
         ++wave_;
@@ -356,7 +361,7 @@ void World::step_waves() {
         const Wave wave = setup_.room == 0 && setup_.practice > 0 ? practice_wave(static_cast<EnemyKind>(setup_.practice - 1), wave_)
                           : setup_.room == 0
                               ? wave_spec(wave_)
-                              : kRooms[static_cast<std::size_t>(setup_.depth)][static_cast<std::size_t>(setup_.room - 1)][static_cast<std::size_t>(wave_ - 1)];
+                              : room()->wave[static_cast<std::size_t>(wave_ - 1)];
         to_spawn_.insert(to_spawn_.end(), static_cast<std::size_t>(wave.spuds), EnemyKind::Spud);
         to_spawn_.insert(to_spawn_.end(), static_cast<std::size_t>(wave.puffballs), EnemyKind::Puffball);
         to_spawn_.insert(to_spawn_.end(), static_cast<std::size_t>(wave.casks), EnemyKind::Cask);

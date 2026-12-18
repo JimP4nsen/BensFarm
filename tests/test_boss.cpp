@@ -5,8 +5,11 @@
 #include <fstream>
 #include <sstream>
 #include <string>
+#include <tuple>
 
+#include "bot.h"
 #include "check.h"
+#include "farm.h"
 #include "replay.h"
 #include "world.h"
 
@@ -21,9 +24,8 @@ std::string boss_map() {
     return text.str();
 }
 
-// Her room, with Ben starting on another tile.
-std::string starting_at(int x, int y) {
-    std::string text = boss_map();
+// A room, her room by default, with Ben starting on another tile.
+std::string starting_at(int x, int y, std::string text = boss_map()) {
     text[text.find('@')] = ':';
     std::size_t row = 0;
     for (int i = 0; i < y; ++i) row = text.find('\n', row) + 1;
@@ -246,139 +248,7 @@ TEST(a_root_sweeps_back_towards_ben_unless_he_ropes_away) {
 
 namespace {
 
-std::vector<Vec> braziers(const World &w) {
-    std::vector<Vec> out;
-    for (int y = 0; y < w.map().height(); ++y) {
-        for (int x = 0; x < w.map().width(); ++x) {
-            if (w.map().at(x, y) == '*') out.push_back({px(x * kTileSize + 8), px(y * kTileSize + 8)});
-        }
-    }
-    return out;
-}
-
-Input boss_input(const World &w, int step) {
-    const Player &p = w.player();
-    const Enemy *mother = w.rootmother();
-    if (!mother || p.state == PlayerState::Dead) return {};
-    const auto press = [step](int button) { return step % 2 == 0 ? button : 0; };
-    const auto across = [&](const Enemy &r, int sign) {
-        return Input{-r.dir.y * sign * kAxisMax / kUnit, r.dir.x * sign * kAxisMax / kUnit, 0, 0, 0};
-    };
-    const auto side_of = [&](const Enemy &r) {
-        const Vec to = p.pos() - r.pos();
-        return std::int64_t{r.dir.x} * to.y - std::int64_t{r.dir.y} * to.x >= 0 ? 1 : -1;
-    };
-    // Out of every line that is about to come down, and to the far side of every sweep.
-    for (const Enemy *r : roots(w)) {
-        const Vec on = closest_on_line(r->pos(), w.tip(*r), p.pos());
-        const int off = length(p.pos() - on);
-        if (r->state == EnemyState::Windup && r->timer > w.state_steps(*r) - kLashAim && off < px(24)) {
-            Input in = across(*r, side_of(*r));
-            in.buttons = r->timer > w.state_steps(*r) - 6 ? press(kDodge) : 0;
-            return in;
-        }
-        if (r->state == EnemyState::Act && off < px(24)) {
-            Input in = across(*r, side_of(*r));
-            in.buttons = press(kDodge);
-            return in;
-        }
-        if (r->state == EnemyState::Sweep && off < px(40) && length(p.pos() - r->pos()) < r->length + px(20)) {
-            Input in = across(*r, -r->turn);
-            if (r->timer >= w.state_steps(*r) - 4) in.buttons = press(kDodge);
-            return in;
-        }
-    }
-    if (mother->health == 1) {
-        const Vec at = w.body_point(*mother, p.pos());
-        if (mother->state == EnemyState::Chase) {
-            if (length(at - p.pos()) > px(95)) return towards(p.pos(), at);
-            Input in = towards(p.pos(), at, press(kHitch));
-            in.x = in.y = 0;
-            return in;
-        }
-        if (mother->state == EnemyState::Uprooted) {
-            if (length(at - p.pos()) > px(22)) return towards(p.pos(), at);
-            Input in = towards(p.pos(), at, press(kAttack));
-            in.x = in.y = 0;
-            return in;
-        }
-        return {};
-    }
-    if (mother->health == 2) {
-        if (const Enemy *pinned = root_in(w, EnemyState::Pinned)) {
-            const auto all = roots(w);
-            const Enemy *second = all[0] == pinned ? all[1] : all[0];
-            if (second->state != EnemyState::Pinned) {
-                if (second->state == EnemyState::Act ||
-                    (second->state == EnemyState::Windup && second->timer > w.state_steps(*second) - kLashAim)) return {};
-                Vec best;
-                int distance = px(500);
-                for (int y = 110; y <= 228; y += 6) {
-                    for (int x = 70; x <= 425; x += 6) {
-                        if (w.map().solid(x / kTileSize, y / kTileSize)) continue;
-                        const Vec at{px(x), px(y)};
-                        if (length(at - mother->pos()) < px(75)) continue;
-                        const int trip = length(at - p.pos());
-                        if (trip >= distance) continue;
-                        Enemy aim = *second;
-                        const Vec to = at - aim.pos();
-                        aim.dir = with_length(to, kUnit);
-                        aim.length = std::min(px(kLashReach), length(to) + px(kLashPast));
-                        const Vec knot = w.root_crossing(aim);
-                        if (knot.zero() || length(knot - at) < px(16)) continue;
-                        if (!pinned->fire && w.lash_brazier(aim).zero()) continue;
-                        best = at;
-                        distance = trip;
-                    }
-                }
-                if (!best.zero()) {
-                    if (distance <= px(2)) return {};
-                    return towards(p.pos(), best);
-                }
-            }
-        }
-        if (root_in(w, EnemyState::Tangled) &&
-            std::none_of(w.enemies().begin(), w.enemies().end(), [&](const Enemy &r) {
-                return r.kind == EnemyKind::Root && r.state == EnemyState::Tangled && w.vulnerable(r);
-            })) return {};
-    }
-    // Too close to the basket, and she shoves.
-    if (length(p.pos() - mother->pos()) < px(spec(EnemyKind::Rootmother).attack_range + 10)) {
-        return towards(mother->pos(), p.pos());
-    }
-    // A burning root to cut.
-    for (const Enemy *r : roots(w)) {
-        if (r->fire == 0 || !w.vulnerable(*r)) continue;
-        if (r->state == EnemyState::Sweep && r->timer > w.state_steps(*r) - 8) continue;
-        const Vec at = w.body_point(*r, p.pos());
-        if (length(at - p.pos()) > px(22)) return towards(p.pos(), at);
-        Input in = towards(p.pos(), at, press(kAttack));
-        in.x = in.y = 0;
-        return in;
-    }
-    // Waits behind a brazier, as seen from the root that will rise.
-    Vec best;
-    int closest = 1 << 30;
-    for (const Vec brazier : braziers(w)) {
-        for (const Enemy *r : roots(w)) {
-            if (r->state != EnemyState::Chase) continue;
-            const Vec bait = brazier + with_length(brazier - r->pos(), px(24));
-            bool first = true; // she sends the resting root closest to him
-            for (const Enemy *o : roots(w)) {
-                if (o->state == EnemyState::Chase && length(bait - o->pos()) < length(bait - r->pos())) first = false;
-            }
-            if (!first || length(bait - r->pos()) > px(kLashReach - 10)) continue;
-            if (length(bait - p.pos()) < closest) {
-                closest = length(bait - p.pos());
-                best = bait;
-            }
-        }
-    }
-    if (closest == 1 << 30 || closest < px(2)) return {};
-    Input in = towards(p.pos(), best);
-    if (closest < px(8)) in = {in.x / 3, in.y / 3, 0, 0, 0};
-    return in;
-}
+Input boss_input(const World &w, int step) { return bf_test::root_input(w, step); }
 
 struct BossRun {
     World world;
@@ -513,4 +383,245 @@ TEST(a_bot_that_never_baits_cannot_win) {
     }
     CHECK(!w.room_clear());
     CHECK(w.rootmother() == nullptr || w.rootmother()->health == kRootCount);
+}
+
+// --- Snags: stumps in the cellar floor with roots that lash like hers ----------------------
+
+namespace {
+
+std::string map_file(const std::string &name) {
+    std::ifstream file(BF_MAP_DIR "/" + name + ".txt");
+    std::stringstream text;
+    text << file.rdbuf();
+    return text.str();
+}
+
+Setup in_room(int depth, int room) {
+    Setup setup;
+    setup.depth = depth;
+    setup.room = room;
+    return setup;
+}
+
+const Enemy *snag(const World &w) {
+    for (const Enemy &e : w.enemies()) {
+        if (e.kind == EnemyKind::Snag) return &e;
+    }
+    return nullptr;
+}
+
+struct RoomRun {
+    World world;
+    int steps = 0;
+    bool snag_killed = false;
+};
+
+RoomRun play_room(const std::string &map, std::uint64_t seed, Setup setup, int limit = 60 * 60 * 3) {
+    RoomRun run;
+    CHECK(run.world.load_map(map, seed, setup).empty());
+    for (; run.steps < limit && !run.world.room_clear() && run.world.player().state != PlayerState::Dead; ++run.steps) {
+        run.world.step(bf_test::root_input(run.world, run.steps));
+        run.snag_killed = run.snag_killed || saw(run.world, EventType::Kill, static_cast<int>(EnemyKind::Snag));
+    }
+    return run;
+}
+
+} // namespace
+
+TEST(a_snag_grows_one_root_from_its_stump_and_waits) {
+    World w = arena(map_file("roots_1"), in_room(2, 2));
+    const Enemy *s = snag(w);
+    CHECK(s != nullptr);
+    if (!s) return;
+    CHECK_EQ(s->health, 1);
+    CHECK_EQ(static_cast<int>(roots(w).size()), 1);
+    CHECK_EQ(roots(w)[0]->owner, s->id);
+    CHECK(roots(w)[0]->pos() == s->pos());
+    CHECK_EQ(roots(w)[0]->max_health, spec(EnemyKind::Root).health); // its own numbers on every floor
+    CHECK(w.map().solid(19, 4));
+    CHECK(!w.vulnerable(*s));
+    CHECK(!until(w, EventType::Rise, 300)); // Ben comes in out of its reach
+    World near = arena(starting_at(16, 9, map_file("roots_1")), in_room(2, 2));
+    CHECK(until(near, EventType::Rise, 300));
+    CHECK(!near.room_clear());
+}
+
+TEST(a_snag_root_cut_cold_grows_back_and_one_cut_burning_takes_the_snag) {
+    // Cold: Ben stays where he came in, and the lash does not pass the brazier.
+    World cold = arena(starting_at(18, 10, map_file("roots_1")), in_room(2, 2));
+    const Enemy *r = dodge_a_lash(cold);
+    CHECK(r && r->fire == 0);
+    if (!r) return;
+    CHECK(cut(cold, r->id));
+    CHECK(saw(cold, EventType::Sever, 0));
+    CHECK(snag(cold) && snag(cold)->health == 1);
+    CHECK(!cold.room_clear());
+
+    // Through the coals, by the bot: the snag dies, drops ore, and the quiet room is clear.
+    const RoomRun run = play_room(map_file("roots_1"), 5, in_room(2, 2));
+    CHECK(run.snag_killed);
+    CHECK(run.world.room_clear());
+    CHECK(snag(run.world) == nullptr);
+    CHECK(roots(run.world).empty());
+    CHECK(!run.world.pickups().empty() || run.world.setup().loot[static_cast<std::size_t>(Loot::Ore)] > 0);
+}
+
+TEST(braided_snags_lash_in_pairs_and_fall_to_a_burning_knot) {
+    World w = arena(map_file("roots_2"), in_room(3, 1));
+    const Enemy *s = snag(w);
+    CHECK(s && s->health == 2 && w.paired(*s));
+    CHECK_EQ(static_cast<int>(roots(w).size()), 2);
+    bool pinned = false, tangled = false;
+    RoomRun run;
+    CHECK(run.world.load_map(map_file("roots_2"), 2, in_room(3, 1)).empty());
+    for (; run.steps < 60 * 60 * 3 && !run.world.room_clear() && run.world.player().state != PlayerState::Dead; ++run.steps) {
+        run.world.step(bf_test::root_input(run.world, run.steps));
+        if (const Enemy *p = root_in(run.world, EnemyState::Pinned)) {
+            pinned = true;
+            CHECK(!run.world.vulnerable(*p)); // only the knot can be cut
+        }
+        tangled = tangled || saw(run.world, EventType::Tangle, 1);
+    }
+    CHECK(pinned && tangled);
+    CHECK(run.world.room_clear());
+}
+
+// Every room with roots can be cleared with both weapons from a full health bar.
+TEST(the_root_rooms_can_be_cleared_with_both_weapons) {
+    constexpr int kSeeds = 10;
+    for (const auto &[name, depth, room] : {std::tuple{"roots_1", 2, 2}, std::tuple{"roots_2", 3, 1}}) {
+        for (int weapon = 0; weapon < kWeaponCount; ++weapon) {
+            int won = 0, health = 0, seconds = 0;
+            for (std::uint64_t seed = 1; seed <= kSeeds; ++seed) {
+                Setup setup = in_room(depth, room);
+                setup.held = static_cast<Weapon>(weapon);
+                const RoomRun run = play_room(map_file(name), seed, setup);
+                if (!run.world.room_clear()) continue;
+                ++won;
+                health += run.world.player().health;
+                seconds += run.steps / kStepsPerSecond;
+            }
+            std::printf("  bot in %s with the %s: cleared %d of %d, health left %d, %d s\n", name,
+                        weapon == 0 ? "scythe" : "hammer", won, kSeeds, won ? health / won : 0, won ? seconds / won : 0);
+            CHECK(won * 10 >= kSeeds * 8);
+        }
+    }
+}
+
+TEST(the_rootmother_waits_on_the_last_floor_and_her_room_clears_with_her) {
+    const Setup down = in_room(kBossFloor, 1);
+    World w = arena(boss_map(), down);
+    CHECK(w.rootmother() != nullptr);
+    CHECK_EQ(w.level(), 0); // her numbers as tuned
+    CHECK_EQ(w.rootmother()->health, kRootCount);
+    steps(w, 300);
+    CHECK(!w.room_clear()); // no waves come
+    const BossRun run = [&] {
+        BossRun r;
+        CHECK(r.world.load_map(boss_map(), 1, down).empty());
+        for (; r.steps < 60 * 60 * 5 && !r.world.room_clear() && r.world.player().state != PlayerState::Dead; ++r.steps) {
+            r.world.step(boss_input(r.world, r.steps));
+        }
+        return r;
+    }();
+    CHECK(run.world.room_clear());
+    CHECK_EQ(run.world.setup().cleared, 1);
+}
+
+// --- Iwan's pepper oil (M5a) ---------------------------------------------------------------
+
+namespace {
+
+Setup with_oil(int depth, int room, int charges) {
+    Setup setup = in_room(depth, room);
+    setup.food[static_cast<std::size_t>(Food::Oil)] = charges;
+    return setup;
+}
+
+int oil_left(const World &w) { return w.setup().food[static_cast<std::size_t>(Food::Oil)]; }
+
+// Strikes at the root until an oiled strike set it alight or it stops lying there.
+bool strike_with_oil(World &w, int id) {
+    for (int i = 0; i < 300; ++i) {
+        const Enemy *r = nullptr;
+        for (const Enemy *e : roots(w)) r = e->id == id ? e : r;
+        if (!r) return false;
+        const Vec at = w.body_point(*r, w.player().pos());
+        Input in = towards(w.player().pos(), at, i % 2 == 0 ? kAttack : 0);
+        if (length(at - w.player().pos()) < px(20)) in.x = in.y = 0;
+        w.step(in);
+        if (saw(w, EventType::Ignite, 1)) return true;
+    }
+    return false;
+}
+
+} // namespace
+
+TEST(oil_goes_on_the_blade_one_charge_at_a_time_and_never_twice) {
+    World w = arena(map_file("roots_1"), with_oil(2, 2, 3));
+    w.step({0, 0, 0, 0, kOilBlade});
+    CHECK(w.setup().oiled);
+    CHECK(saw(w, EventType::Eat, static_cast<int>(Food::Oil)));
+    CHECK_EQ(oil_left(w), 2);
+    for (int i = 0; i < 100; ++i) w.step({0, 0, 0, 0, i % 2 ? kOilBlade : 0});
+    CHECK_EQ(oil_left(w), 2); // oil on oil would be wasted
+    World none = arena(map_file("roots_1"), in_room(2, 2));
+    none.step({0, 0, 0, 0, kOilBlade});
+    CHECK(!none.setup().oiled);
+    // It stays on the blade into the next room, and in a replay.
+    CHECK(next_room(w.setup()).oiled);
+    Replay replay;
+    replay.setup = w.setup();
+    replay.map = "#@#\n";
+    Replay read;
+    CHECK(parse_replay(format_replay(replay), read).empty());
+    CHECK(read.setup == replay.setup);
+}
+
+TEST(an_oiled_strike_sets_a_snag_root_alight_without_a_brazier) {
+    // Where Ben comes in, the lash does not pass the brazier: cut cold, it would grow back.
+    World w = arena(starting_at(18, 10, map_file("roots_1")), with_oil(2, 2, 1));
+    w.step({0, 0, 0, 0, kOilBlade});
+    const Enemy *r = dodge_a_lash(w);
+    CHECK(r && r->fire == 0);
+    if (!r) return;
+    const int id = r->id;
+    CHECK(strike_with_oil(w, id));
+    CHECK(!w.setup().oiled); // used up on the root
+    bool burned = saw(w, EventType::Sever, 1);
+    for (int i = 0; i < 300 && !burned && !w.room_clear(); ++i) {
+        const Enemy *now = nullptr;
+        for (const Enemy *e : roots(w)) now = e->id == id ? e : now;
+        if (!now || !w.vulnerable(*now)) break;
+        const Vec at = w.body_point(*now, w.player().pos());
+        w.step(towards(w.player().pos(), at, i % 2 == 0 ? kAttack : 0));
+        burned = saw(w, EventType::Sever, 1);
+    }
+    CHECK(burned);
+    CHECK(snag(w) == nullptr);
+    CHECK(w.room_clear());
+}
+
+TEST(an_oiled_strike_lights_a_pinned_root_but_the_roots_still_have_to_cross) {
+    // Left of the stumps, so that no lash passes the braziers between them.
+    World w = arena(starting_at(8, 10, map_file("roots_2")), with_oil(3, 1, 3));
+    w.step({0, 0, 0, 0, kOilBlade});
+    const Enemy *pinned = nullptr;
+    for (int i = 0; i < 900 && !pinned; ++i) {
+        const Enemy *r = root_in(w, EnemyState::Windup);
+        Input in;
+        if (r && r->timer > w.state_steps(*r) - kLashAim) in = {-r->dir.y * kAxisMax / kUnit, r->dir.x * kAxisMax / kUnit, 0, 0, 0};
+        w.step(in);
+        pinned = root_in(w, EnemyState::Pinned);
+    }
+    CHECK(pinned != nullptr);
+    if (!pinned) return;
+    const int id = pinned->id;
+    CHECK(pinned->fire == 0);
+    CHECK(strike_with_oil(w, id));
+    const Enemy *lit = nullptr;
+    for (const Enemy *e : roots(w)) lit = e->id == id ? e : lit;
+    CHECK(lit && lit->fire > 0 && lit->state == EnemyState::Pinned);
+    CHECK(lit && !w.vulnerable(*lit)); // only a knot can be cut
+    CHECK(snag(w) != nullptr);
 }

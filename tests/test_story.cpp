@@ -147,9 +147,9 @@ TEST(mistakes_in_a_story_are_found) {
 // --- The game's story -------------------------------------------------------------------------------
 
 TEST(the_story_fits_on_the_screen_and_uses_what_the_game_knows) {
-    std::set<std::string> events{"shop", "anvil", "skills"};
+    std::set<std::string> events{"shop", "anvil", "skills", "gate"};
     for (const PersonSpec &person : kPeople) events.insert(std::string("present_") + person.key);
-    const std::set<std::string> speakers{"", "Ben", "Iwan", "Marta", "Grete", "Lo", "Tobias", "Dr. Aas", "Quill", "Wick", "The letter", "The note"};
+    const std::set<std::string> speakers{"", "Ben", "Iwan", "Marta", "Grete", "Lo", "Tobias", "Dr. Aas", "Quill", "Wick", "The letter", "The note", "The list"};
     for (const auto &[id, body] : act1().nodes()) {
         int choices = 0;
         for (const Statement &st : body) {
@@ -161,9 +161,9 @@ TEST(the_story_fits_on_the_screen_and_uses_what_the_game_knows) {
         }
         CHECK(choices <= 7);
     }
-    const std::set<std::string> sounds{"clonk"}; // those of godot/scripts/sfx.gd that the story plays
+    const std::set<std::string> sounds{"clonk", "sizzle", "spoon_far", "rustle", "grow", "snip"}; // those of godot/scripts/sfx.gd that the story plays
     for (const std::string &sound : act1().sounds()) CHECK(sounds.contains(sound));
-    for (const char *node : {"morning", "town", "lunch", "well", "well_repaired", "first_descent", "skill_point", "board", "cat",
+    for (const char *node : {"morning", "town", "lunch", "well", "well_repaired", "first_descent", "skill_point", "basket", "fence", "board", "cat",
                              "house_stove", "house_table", "house_books"}) {
         CHECK(act1().node(node) != nullptr);
     }
@@ -705,4 +705,248 @@ TEST(the_skill_point_is_told_once_and_dr_aas_takes_a_skill_back) {
     CHECK_EQ(farm.money(), 0);
     CHECK_EQ(farm.skill_points(), 1);
     CHECK(farm.learn(Skill::Wild));
+}
+
+namespace {
+
+bool said(const std::vector<std::string> &lines, const std::string &words) {
+    return std::any_of(lines.begin(), lines.end(), [&](const std::string &l) { return l.find(words) != std::string::npos; });
+}
+
+bool has(const std::string &goal, const std::string &words) { return goal.find(words) != std::string::npos; }
+
+// Steps from one tile to another, walking round what is solid; -1 if there is no way.
+int walk(const TileMap &map, int from_x, int from_y, int to_x, int to_y) {
+    std::vector<int> steps(static_cast<std::size_t>(map.width() * map.height()), -1);
+    std::vector<std::pair<int, int>> queue{{from_x, from_y}};
+    steps[static_cast<std::size_t>(from_y * map.width() + from_x)] = 0;
+    for (std::size_t i = 0; i < queue.size(); ++i) {
+        const auto [x, y] = queue[i];
+        const int here = steps[static_cast<std::size_t>(y * map.width() + x)];
+        if (x == to_x && y == to_y) return here;
+        for (const auto [dx, dy] : {std::pair{1, 0}, {-1, 0}, {0, 1}, {0, -1}}) {
+            const int nx = x + dx;
+            const int ny = y + dy;
+            if (map.solid(nx, ny) || steps[static_cast<std::size_t>(ny * map.width() + nx)] >= 0) continue;
+            steps[static_cast<std::size_t>(ny * map.width() + nx)] = here + 1;
+            queue.emplace_back(nx, ny);
+        }
+    }
+    return -1;
+}
+
+// Home from her floor, with her beaten.
+void beat_her(Farm &farm) {
+    Setup left = farm.begin_run(kBossFloor);
+    left.depth = kBossFloor; // begin_run gives the deepest open floor
+    left.cleared = 1;
+    farm.end_run(left, false);
+}
+
+// The well is open, and the errands that lead to it are done.
+Farm after_act_one() {
+    Farm farm = new_farm();
+    for (const char *done : {"arrived", "footprints", "met_lunch", "asked_down", "winch_parts", "met_iwan", "met_grete",
+                             "met_marta", "met_wick", "soup_done", "bet_won", "well_done", "first_descent",
+                             "told_skill_point"}) {
+        farm.set_flag(done, true);
+    }
+    farm.add_money(kWellPrice);
+    CHECK(farm.repair_well(1));
+    return farm;
+}
+
+} // namespace
+
+TEST(the_morning_after_the_rootmother_grows_a_hedge_and_lunch_gets_a_gate) {
+    Farm farm = after_act_one();
+    CHECK(!starts(farm, "basket")); // not before she is beaten
+    beat_her(farm);
+    CHECK(farm.flag("beat_rootmother"));
+    talk(farm, "basket");
+    CHECK(farm.flag("living_wood") && farm.flag("supper_list"));
+    CHECK(!starts(farm, "basket")); // told once
+    CHECK(has(first_goal(farm), "Plant the living wood"));
+
+    // Sleeping before planting grows nothing, and beating her again brings no second piece of wood.
+    farm.sleep();
+    CHECK(!farm.flag("fence_grown") && farm.flag("living_wood"));
+    beat_her(farm);
+    CHECK(!starts(farm, "basket"));
+    talk(farm, "fence", {"Plant the living wood"});
+    CHECK(farm.flag("wood_planted") && !farm.flag("living_wood"));
+    CHECK(has(first_goal(farm), "Sleep"));
+    CHECK(said(lines_of(farm, "fence"), "waiting for the dark")); // nothing to do there now
+    beat_her(farm);
+    CHECK(!starts(farm, "basket") && !farm.flag("living_wood"));
+
+    // The night grows the hedge. Lunch is shut out in the morning, once.
+    farm.sleep();
+    CHECK(farm.flag("fence_grown"));
+    CHECK(said(lines_of(farm, "morning"), "personally betrayed"));
+    CHECK(!said(lines_of(farm, "morning"), "personally betrayed"));
+    CHECK(has(first_goal(farm), "gate"));
+    CHECK(talk(farm, "fence", {"Cut a little gate"}) == std::vector<std::string>{"gate"});
+    CHECK(farm.flag("gate"));
+    CHECK(!has(first_goal(farm), "gate"));
+    CHECK(said(lines_of(farm, "fence"), "half the time"));
+    farm.sleep();
+    CHECK(farm.flag("gate")); // and on later mornings
+
+    // A reload keeps the hedge and the gate.
+    TileMap map;
+    CHECK(map.load(read_file(BF_MAP_DIR "/farm.txt")).empty());
+    Farm loaded;
+    CHECK(loaded.load(farm.save(), map).empty());
+    const std::string text = read_file(BF_MAP_DIR "/farm.txt");
+    CHECK(shape_farm(loaded, text) == shape_farm(farm, text));
+}
+
+TEST(the_hedge_shuts_the_field_and_the_gate_is_the_short_way_to_the_pond) {
+    const std::string text = read_file(BF_MAP_DIR "/farm.txt");
+    Farm farm = new_farm();
+    const auto map_of = [&](const Farm &f) {
+        TileMap map;
+        CHECK(map.load(shape_farm(f, text)).empty());
+        return map;
+    };
+    TileMap before = map_of(farm);
+    std::vector<std::pair<int, int>> stretch;
+    for (int y = 0; y < before.height(); ++y) {
+        for (int x = 0; x < before.width(); ++x) {
+            if (before.at(x, y) == '-') stretch.emplace_back(x, y);
+        }
+    }
+    CHECK_EQ(stretch.size(), 3u);
+    const auto [gate_x, gate_y] = stretch[1];
+    CHECK(before.soil(gate_x - 1, gate_y)); // the field inside, the pond's side outside
+    CHECK(!before.soil(gate_x + 1, gate_y) && !before.solid(gate_x + 1, gate_y));
+    for (const auto &[x, y] : stretch) CHECK(before.solid(x, y) && !before.hookable(x, y));
+    const int pond_x = gate_x + 6; // beside the water
+    CHECK(before.at(pond_x + 1, gate_y) == '~' && !before.solid(pond_x, gate_y));
+    const int round = walk(before, gate_x - 1, gate_y, pond_x, gate_y);
+    CHECK(round > 0);
+
+    farm.set_flag("wood_planted", true);
+    CHECK(map_of(farm).at(gate_x, gate_y) == '-'); // planted, not grown yet
+    farm.sleep();
+    const TileMap hedge = map_of(farm);
+    for (const auto &[x, y] : stretch) CHECK(hedge.at(x, y) == ')' && hedge.solid(x, y) && hedge.hookable(x, y));
+    CHECK_EQ(walk(hedge, gate_x - 1, gate_y, pond_x, gate_y), round);
+
+    farm.set_flag("gate", true);
+    const TileMap gate = map_of(farm);
+    CHECK(gate.at(gate_x, gate_y) == '/' && !gate.solid(gate_x, gate_y));
+    CHECK(gate.at(gate_x, gate_y - 1) == ')' && gate.at(gate_x, gate_y + 1) == ')');
+    const int through = walk(gate, gate_x - 1, gate_y, pond_x, gate_y);
+    std::printf("  from the field to the pond: %d tiles round the field, %d through the gate\n", round, through);
+    CHECK(through == pond_x - gate_x + 1);
+    CHECK(through * 2 < round);
+    World w;
+    CHECK(w.load_map(shape_farm(farm, text)).empty()); // the game's own check of the map
+}
+
+TEST(iwan_knows_the_supper_list_and_wick_wrote_its_last_year) {
+    Farm farm = after_act_one();
+    for (const char *done : {"supper_list", "today_iwan", "today_wick", "iwan_one", "iwan_two", "wick_one", "wick_two"}) {
+        farm.set_flag(done, true);
+    }
+    CHECK(act1().news("iwan", farm) == News::Errand);
+    CHECK(has(first_goal(farm), "Show Iwan"));
+    for (const bool stew : {false, true}) {
+        Farm f = farm;
+        f.set_flag("stew_done", stew);
+        f.set_flag("stew_asked", stew);
+        const auto lines = lines_of(f, "iwan");
+        CHECK(said(lines, "over the stew") == stew); // he told Ben about the list then
+        CHECK(said(lines, "my father's hand") == !stew);
+        CHECK(said(lines, "Ask Wick"));
+        CHECK(f.flag("list_iwan"));
+        CHECK(has(first_goal(f), "Show Wick"));
+        CHECK(act1().news("wick", f) == News::Errand);
+        CHECK(!said(lines_of(f, "iwan"), "Suppers for the door")); // once
+    }
+    beat_her(farm); // not needed for the list, but it must not change it
+    talk(farm, "iwan");
+    const int points = farm.friendship(Person::Wick);
+    CHECK(said(lines_of(farm, "wick"), "Lunch can carry what I give him"));
+    CHECK(farm.flag("list_wick") && farm.friendship(Person::Wick) > points);
+    CHECK(!has(first_goal(farm), "Wick"));
+    CHECK(act1().news("wick", farm) == News::None);
+
+    // Shown to Wick first, Iwan does not send Ben to him again.
+    Farm other = after_act_one();
+    for (const char *done : {"supper_list", "today_iwan", "today_wick", "iwan_one", "iwan_two", "wick_one", "wick_two"}) {
+        other.set_flag(done, true);
+    }
+    lines_of(other, "wick");
+    CHECK(other.flag("list_wick"));
+    const auto lines = lines_of(other, "iwan");
+    CHECK(!said(lines, "Ask Wick") && said(lines, "Of course it was"));
+}
+
+namespace {
+
+// Comes home from the last room of each floor until `floor` (from 0) is open.
+void open_floor(Farm &farm, int floor) {
+    while (farm.depth() < floor) {
+        Setup left = farm.begin_run(farm.depth());
+        left.room = floor_spec(left.depth).rooms;
+        farm.end_run(left, false);
+    }
+}
+
+bool among_goals(const Farm &farm, const std::string &words) {
+    const auto goals = act1().goals(farm);
+    return std::any_of(goals.begin(), goals.end(), [&](const std::string &g) { return has(g, words); });
+}
+
+} // namespace
+
+TEST(iwan_shows_ben_the_pepper_oil_once_floor_three_is_open_and_the_stove_fills_the_flask) {
+    Farm farm = after_act_one();
+    for (const char *done : {"today_iwan", "iwan_one", "iwan_two", "stew_asked", "hammer"}) farm.set_flag(done, true);
+    open_floor(farm, 1);
+    CHECK(!said(lines_of(farm, "iwan"), "pepper oil"));
+    CHECK(!among_goals(farm, "Iwan has something"));
+    open_floor(farm, 2); // the floor with the roots that grow back
+    CHECK(act1().news("iwan", farm) == News::Errand);
+    CHECK(among_goals(farm, "Iwan has something for the roots"));
+    CHECK(said(lines_of(farm, "iwan"), "pepper oil"));
+    CHECK(farm.flag("oil_known"));
+    CHECK(!said(lines_of(farm, "iwan"), "pepper oil")); // once
+    CHECK(among_goals(farm, "Cook pepper oil"));
+
+    // The stove: without a pepper nothing; one pepper fills the flask; a full flask takes none.
+    CHECK(said(lines_of(farm, "house_stove"), "needs a pepper"));
+    CHECK_EQ(farm.count(Item::Oil), 0);
+    farm.add(Item::Pepper, 2);
+    CHECK(act1().need("pepper", farm).number >= 1); // the cart keeps one back
+    lines_of(farm, "house_stove"); // "Not now"
+    CHECK_EQ(farm.count(Item::Pepper), 2);
+    talk(farm, "house_stove", {"Cook pepper oil"});
+    CHECK_EQ(farm.count(Item::Oil), kOilCharges);
+    CHECK_EQ(farm.count(Item::Pepper), 1);
+    CHECK(!among_goals(farm, "Cook pepper oil"));
+    CHECK(said(lines_of(farm, "house_stove"), "is full"));
+    CHECK_EQ(farm.count(Item::Pepper), 1);
+    CHECK(!farm.can_give(Person::Iwan, Item::Oil)); // no present
+
+    // Down with the flask, two charges used, home: one pepper fills it up again.
+    Setup run = farm.begin_run(0);
+    CHECK_EQ(run.food[static_cast<std::size_t>(Food::Oil)], kOilCharges);
+    CHECK_EQ(farm.count(Item::Oil), 0);
+    run.food[static_cast<std::size_t>(Food::Oil)] = 1;
+    farm.end_run(run, true); // the flask is equipment: a defeat keeps it
+    CHECK_EQ(farm.count(Item::Oil), 1);
+    talk(farm, "house_stove", {"Cook pepper oil"});
+    CHECK_EQ(farm.count(Item::Oil), kOilCharges);
+    CHECK_EQ(farm.count(Item::Pepper), 0);
+
+    // It survives the save.
+    TileMap map;
+    CHECK(map.load(read_file(BF_MAP_DIR "/farm.txt")).empty());
+    Farm loaded;
+    CHECK(loaded.load(farm.save(), map).empty());
+    CHECK_EQ(loaded.count(Item::Oil), kOilCharges);
 }

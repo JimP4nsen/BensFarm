@@ -25,7 +25,7 @@ func _init() -> void:
 func place(tile: String, sprite: Sprite2D) -> void:
 	var feet := sprite.position
 	match tile:
-		"d":
+		"d", "k":  # the door, or the chest that stands in its place in a floor's last room
 			_door = feet
 			sprite.modulate = Color(0.96, 0.92, 0.95)
 		"h":

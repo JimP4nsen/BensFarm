@@ -111,7 +111,7 @@ TEST(farm_map_is_valid) {
 
 TEST(farm_scenery_uses_its_terrain_collision) {
     TileMap map;
-    CHECK(map.load("@XCBWu\nsclpmL\n").empty());
+    CHECK(map.load("@XCBWuT{\nsclpmL..\n").empty());
     for (int x = 1; x < map.width(); ++x) {
         CHECK(map.solid(x, 0));
         CHECK(!map.solid(x, 1));

@@ -10,8 +10,8 @@ const FARM := "farm"
 const TOWN := "town"
 const HOME := "house"
 const TRAINING := "training"
-const BOSS := "rootmother"  # her room; for now only from the training room
-const ROOM := "cellar_%d"
+const BOSS := "rootmother"  # her room: the last floor of the cellar, and from the training room in debug builds
+const FIRST_ROOM := "cellar_1"  # its fixtures are drawn into the wall
 ## Places to use with the interact button, by their letter on the map.
 const HOUSE := "C"
 const WELL := "W"
@@ -20,6 +20,9 @@ const ANVIL := "A"
 const ROAD := "E"  # and the door, from inside the house
 const BOARD := "N"
 const LUNCH := "L"
+const BROKEN_FENCE := "-"  # where the living wood is planted
+const HEDGE := ")"         # what grows there
+const GATE := "/"          # cut into the hedge
 const STOVE := "K"
 const POND := "~"
 const BED := "V"
@@ -28,11 +31,12 @@ const WAY_UP := "U"
 const RACK := "i"  # in the training room: the other weapon
 const BANNER := "n"  # in the training room: another skill to try
 const REACH := 24
-const FARM_PLACES := [WELL, HOUSE, LUNCH]
+const FARM_PLACES := [WELL, HOUSE, LUNCH, BROKEN_FENCE, HEDGE]
 const TOWN_PLACES := [CART, ANVIL, BOARD, "1", "2", "3", "4", "5", "6", "7", "8", MapView.CAT]
 const HOME_PLACES := {BED: "go to bed", "K": "look at the stove", "Q": "look at the table", "a": "look at the books"}
 const HOME_NODES := {"K": "house_stove", "Q": "house_table", "a": "house_books"}
 const DEAD_STEPS := 70  # until the question what to do next
+const ROOT_HINT := "A root cut cold grows back. Let it lash through a brazier, then cut it while it burns"
 ## By WorldSim.ENEMY_*: what finished Ben, and how to do better. Shown after a defeat.
 const CLUES := [
 	"A turnip's leap. It crouches first: roll sideways then",
@@ -42,10 +46,22 @@ const CLUES := [
 	"A spud. Its lid stops light swings: go behind it, or heavy",
 	"A root. When the red line stops following him, step out of it",
 	"The Rootmother's shove. Keep away from her basket",
+	"A snag. Only its roots can be cut",
 ]
-const KIND := ["turnip", "cask", "onion", "puffball", "spud", "root", "Rootmother"]
-const KINDS := ["turnips", "casks", "onions", "puffballs", "spuds", "roots", "Rootmothers"]
+const KIND := ["turnip", "cask", "onion", "puffball", "spud", "root in the floor", "the Rootmother", "snag"]
+const KINDS := ["turnips", "casks", "onions", "puffballs", "spuds", "roots in the floor", "Rootmothers", "snags"]
 const CROWD := 40
+## The music on the way down the well and up again: the farm's fades out, a silence, the cellar's fades in (Music).
+const CLIMB_FADE := 1.2
+## While the hedge shuts Lunch out, the farm is quiet; the gate brings its music back.
+const QUIET_FADE := 1.5
+const GATE_SWELL := 4.0
+## Spoons, by physics steps between two and how far they are heard (simulation pixels): somebody eats below the
+## well, and Lunch taps its spoon on its lid while it sits outside the hedge.
+const WELL_CLINKS := Vector2i(6 * 60, 13 * 60)
+const LUNCH_CLINKS := Vector2i(3 * 60, 6 * 60)
+const CLINK_REACH := 8.0 * MapView.TILE
+const CLINK_FAR_DB := -16.0  # at the edge of the reach
 const MEASURE_FRAMES := 120
 
 const DUST := Color("cfc3a5")
@@ -58,7 +74,7 @@ const ROOTS := Color("7a5a2e")
 const WARD := Color("9fd4ff")
 ## What flies off an enemy, by WorldSim.ENEMY_* kind.
 const PIECES := [Color("c98abb"), Color("a06a3c"), Color("e8a45c"), Color("cdb7a0"), Color("b98a52"), Color("7a5434"),
-	Color("bd8650")]
+	Color("bd8650"), Color("5e4128")]
 const EMBERS := Color("ffb547")
 const BARK := Color("7a5434")
 
@@ -97,7 +113,7 @@ var _player: PlayerView
 var _enemies := {}  # id -> EnemyView
 var _ground_fx: GroundFx
 var _fight_fx: FightFx
-var _boss: BossView  # in her room only
+var _boss: BossView  # where roots grow: her room, and rooms with snags
 var _lights: Lights
 var _shadows: Shadows
 var _cold_cuts := 0  # roots cut without fire in this fight: the first ones are explained
@@ -120,6 +136,7 @@ var _training_skill := WorldSim.SKILL_NONE      # what he has learned, unless he
 var _practice := 0         # 1 + ENEMY_*: training against the kind that finished him, 0: the usual waves
 var _sleep_after_training := false  # he practises after a defeat: leaving the training room ends the day
 var _defeat := []          # lines of what happened, shown while he lies there
+var _clink_in := 0         # physics steps to the next spoon on the farm
 
 
 func _ready() -> void:
@@ -177,7 +194,12 @@ func _wake_up() -> void:
 	enter(HOME)
 	sim.stand_below(BED)
 	_show()
-	tell("morning", tell.bind("skill_point"))  # after a defeat: what he learned before he fell
+	tell("morning", _tell_home)  # after a defeat: what he learned before he fell
+
+
+## What he brought home from the cellar: her basket's spoils, the first skill point.
+func _tell_home() -> void:
+	tell("basket", tell.bind("skill_point"))
 
 
 ## Along the road, from the farm to the town or back.
@@ -219,40 +241,52 @@ func enter(map_name: String, game_seed := -1) -> void:
 	if game_seed < 0:
 		game_seed = randi()
 	var text := _map_text(map_name)
+	if map_name == FARM:
+		text = farm.shape_map(text)  # the hedge and its gate
 	if map_name not in [TRAINING, BOSS]:
 		_training_weapon = farm.get_held_weapon()
 		_training_skill = farm.get_skill()
 		_practice = 0
 	var problem := sim.load_map(text, game_seed)
 	if map_name in [TRAINING, BOSS]:
+		# Her fight from training takes a full flask along if Ben has pepper oil; it costs him none.
 		problem = sim.load_training(text, game_seed, farm.get_weapon(), _training_weapon, _training_skill,
-				_practice if map_name == TRAINING else 0)
+				_practice if map_name == TRAINING else 0,
+				3 if map_name == BOSS and farm.get_count(FarmSim.OIL) > 0 else 0)
 	_build(map_name, problem)
 
 
-## Down the well, into the first room of the cellar. Depth 0 is the first level.
+## Down the well, into the first room of a floor of the cellar. Depth 0 is the first floor.
 func descend(depth := 0, game_seed := -1) -> void:
-	var map_name := ROOM % 1
+	var map_name := farm.get_first_map(depth)
 	_build(map_name, farm.begin_run(sim, _map_text(map_name), randi() if game_seed < 0 else game_seed, depth))
-	hud.say("Root Cellars, level %d" % (depth + 1))
+	hud.say(_floor_name(depth))
+	Music.play(_song_here(), area, CLIMB_FADE)
 
 
-## Asks which level, as soon as there is more than one.
+func _floor_name(depth: int) -> String:
+	return "The Rootmother's floor" if depth == sim.get_floor_count() - 1 else "Floor %d" % (depth + 1)
+
+
+## Asks which floor, as soon as there is more than one.
 func _choose_level() -> void:
 	if farm.get_depth() == 0:
 		descend()
 		return
 	var lines := []
 	for depth in range(farm.get_depth(), -1, -1):
-		lines.append(["Level %d" % (depth + 1), descend.bind(depth), true])
+		lines.append([_floor_name(depth), descend.bind(depth), true])
 	lines.append(["Not now", func() -> void: pass, true])
-	menu.open(lines, "Deeper down they hit harder,\nand there is more ore")
+	menu.open(lines, "Each floor holds something new,\nand there is more ore deeper down")
 
 
 func next_room() -> void:
-	var map_name := ROOM % (sim.get_room() + 1)
+	var map_name := sim.get_next_map()
+	var before := sim.get_depth()
 	_build(map_name, farm.next_room(sim, _map_text(map_name), randi()))
 	sfx.play("door")
+	if sim.get_depth() != before:
+		hud.say(_floor_name(sim.get_depth()))
 
 
 ## Up the rope with everything he found.
@@ -260,8 +294,9 @@ func climb_up() -> void:
 	var before := farm.get_depth()
 	farm.end_run(sim, false)
 	enter(FARM)
-	hud.say("Level %d is open now" % (farm.get_depth() + 1) if farm.get_depth() > before else "Home again")
-	tell("skill_point")
+	Music.play(_song_here(), area, CLIMB_FADE)
+	hud.say("%s is open now" % _floor_name(farm.get_depth()) if farm.get_depth() > before else "Home again")
+	_tell_home()
 
 
 ## The training room against the kind that finished him, before the day ends. What he kept is settled.
@@ -319,6 +354,8 @@ func _end_talk(events: PackedStringArray) -> void:
 			_open_anvil()
 		elif event == "skills":
 			open_skills()
+		elif event == "gate":
+			_cut_gate()
 		elif event.begins_with("present_"):
 			var who := event.trim_prefix("present_")
 			menu.open(People.presents(farm, who, _give.bind(who)), "A present for %s" % People.name_of(who))
@@ -337,9 +374,27 @@ func _give(item: int, who: String) -> void:
 		tell(("present_loved_" if loved else "present_") + who)
 
 
+## The hedge is cut: the farm with the gate, and Lunch comes in through it.
+func _cut_gate() -> void:
+	enter(FARM)
+	sim.come_from(GATE)
+	_show()
+	_map.lunch_through_gate(func() -> void: sfx.play("spoon"))
+	sfx.play("gate", 0.0)
+	Music.set_level(1.0, GATE_SWELL)  # the farm's music comes back, and lively
+	_drive = maxf(_drive, 0.7)
+
+
+## The hedge has grown over night and the gate is not cut yet.
+func _lunch_shut_out() -> bool:
+	return farm.has_flag("fence_grown") and not farm.has_flag("gate")
+
+
 ## What the story changes on the map.
 func _show_story() -> void:
 	_map.show_lunch(farm.has_flag("met_lunch"))
+	_map.show_hedge(farm.has_flag("wood_planted"))
+	_map.shut_out_lunch(_lunch_shut_out())
 	if _ground_fx:
 		_ground_fx.trails = _footprints()
 	for tile: String in People.TILES:
@@ -389,7 +444,7 @@ func _build(map_name: String, problem: String) -> void:
 		_map.queue_free()
 	_enemies.clear()
 	_map = MapView.new()
-	_map.build(sim, map_name == ROOM % 1)
+	_map.build(sim, map_name == FIRST_ROOM)
 	_map.scale = Vector2.ONE * WORLD_SCALE
 	add_child(_map)
 	_map.show_well(farm.has_well())
@@ -409,9 +464,10 @@ func _build(map_name: String, problem: String) -> void:
 		_field.show_plots(farm.get_plots())
 	_boss = null
 	_cold_cuts = 0
-	if sim.get_boss().y > 0:
+	if _has_roots():
 		_boss = BossView.new()
 		_boss.sim = sim
+		_boss.locked.connect(func(_at: Vector2) -> void: sfx.play("lock", 0.0))
 		_map.add_child(_boss)
 		_map.move_child(_boss, 1)  # over the ground and its marks, under everybody
 	_lights = Lights.new()
@@ -445,6 +501,20 @@ func _build(map_name: String, problem: String) -> void:
 		hud.say("The Rootmother")
 
 
+## Roots in this map: hers, or a snag's. BossView draws them.
+func _has_roots() -> bool:
+	var enemies := sim.get_enemies()
+	for i in range(0, enemies.size(), WorldSim.ENEMY_STRIDE):
+		if int(enemies[i + 1]) in [WorldSim.ENEMY_ROOT, WorldSim.ENEMY_SNAG]:
+			return true
+	return false
+
+
+## Her room, fought from the training room: no run, nothing to lose.
+func _training_boss() -> bool:
+	return area == BOSS and sim.get_room() == 0
+
+
 # --- The loop ---------------------------------------------------------------------
 
 func _physics_process(_delta: float) -> void:
@@ -473,6 +543,7 @@ func _physics_process(_delta: float) -> void:
 	sim.step(Input.get_vector("move_left", "move_right", "move_up", "move_down"), aim, buttons)
 	_react()
 	_direct_music()
+	_clink()
 	_fight_fx.advance()
 	if _boss:
 		_boss.advance()
@@ -513,7 +584,7 @@ func _show() -> void:
 	var enemies := sim.get_enemies()
 	for i in range(0, enemies.size(), WorldSim.ENEMY_STRIDE):
 		var id := int(enemies[i])
-		if int(enemies[i + 1]) == WorldSim.ENEMY_ROOT:  # drawn by BossView
+		if int(enemies[i + 1]) in [WorldSim.ENEMY_ROOT, WorldSim.ENEMY_SNAG]:  # drawn by BossView
 			continue
 		seen[id] = true
 		if not _enemies.has(id):
@@ -580,17 +651,23 @@ func _show_slots(controls: Node) -> void:
 		for item in Items.IN_HAND:
 			hud.slots.append([item, farm.get_count(item)])
 	elif sim.get_room() > 0:
+		_food = mini(_food, _food_kinds() - 1)
 		hud.slot = _food
-		hud.slot_hint = "%s: eat" % controls.label("potion")
-		for kind in Items.FOOD.size():
+		hud.slot_hint = "%s: %s" % [controls.label("potion"), "oil the blade" if _food == WorldSim.FOOD_OIL else "eat"]
+		for kind in _food_kinds():
 			hud.slots.append([Items.FOOD[kind], sim.get_food(kind)])
+
+
+## What there is to choose in the cellar: the oil only once Iwan has shown Ben how to cook it.
+func _food_kinds() -> int:
+	return Items.FOOD.size() if farm.has_flag("oil_known") or sim.get_food(WorldSim.FOOD_OIL) > 0 else WorldSim.FOOD_OIL
 
 
 func _choose(by: int) -> void:
 	if is_peaceful():
 		_in_hand = posmod(_in_hand + by, Items.IN_HAND.size())
 	else:
-		_food = posmod(_food + by, Items.FOOD.size())
+		_food = posmod(_food + by, _food_kinds())
 
 
 func _show_work(tile: Vector2i, work: int) -> void:
@@ -666,11 +743,12 @@ func _offer_defeat(controls: Node) -> void:
 		farm.end_run(sim, true)  # what he keeps is settled now, whatever he does next
 	hud.note = _defeat
 	hud.prompt = "%s: wake up at home" % controls.label("attack")
-	if kind >= 0:
+	var practice := kind >= 0 and kind < WorldSim.WAVE_KINDS  # roots do not come in waves
+	if practice:
 		hud.prompt += "     %s: practise first" % controls.label("interact")
 	if _pressed("attack"):
 		go_to_sleep()
-	elif kind >= 0 and _pressed("interact"):
+	elif practice and _pressed("interact"):
 		_mute_held()
 		practise(kind)
 
@@ -687,8 +765,12 @@ func _defeat_lines(kind: int) -> Array:
 		if had > keeps:
 			lost.append("%d %s" % [had - keeps, name])
 	var lines := ["He keeps %s" % (", ".join(kept) if kept else "nothing") + ("; lost %s" % ", ".join(lost) if lost else "")]
-	if kind >= 0:
+	if sim.get_boss().y > 0:
+		lines.append_array(_boss_lines())
+	elif kind >= 0:
 		lines.append(CLUES[kind])
+		if kind == WorldSim.ENEMY_ROOT:
+			lines.append(ROOT_HINT)
 	return lines
 
 
@@ -709,13 +791,17 @@ func _stake_lines() -> Array:
 	var next := sim.get_next_room()
 	if next.is_empty():
 		lines.append("The last room. Nothing more down here today")
+	elif next[WorldSim.ENEMY_ROOTMOTHER]:
+		lines.append("Behind the door, further down: the Rootmother")
 	else:
 		var foes := []
 		for kind in next.size():
-			if next[kind]:
-				foes.append("%d %s" % [next[kind], KIND[kind] if next[kind] == 1 else KINDS[kind]])
+			if next[kind] == 1:
+				foes.append(("a %s" if kind == WorldSim.ENEMY_ROOT else "1 %s") % KIND[kind])
+			elif next[kind]:
+				foes.append("%d %s" % [next[kind], KINDS[kind]])
 		var room := "Behind the door: %s" % ", ".join(foes)
-		if sim.get_room() + 1 == sim.get_room_count():
+		if sim.is_next_chest():
 			room += ", then the chest: %d ore" % sim.get_chest(WorldSim.LOOT_ORE)
 		lines.append(room)
 	var price := farm.get_upgrade_price()
@@ -735,6 +821,8 @@ func _offer_peaceful() -> Array:
 		if distance >= 0 and distance < nearest:
 			nearest = distance
 			place = tile
+	if place == HEDGE and farm.has_flag("gate"):
+		place = ""  # nothing more to do there: walk through the gate
 	match place:
 		WELL:
 			return _offer_well()
@@ -744,7 +832,13 @@ func _offer_peaceful() -> Array:
 			return [HOME_PLACES[BED], func() -> void: menu.open([["Sleep until morning", go_to_sleep, true],
 				["Not yet", func() -> void: pass, true]], "The game is saved every morning")]
 		LUNCH:
-			return ["talk to Lunch", tell.bind("lunch")] if farm.has_flag("met_lunch") else []
+			return ["talk to Lunch", tell.bind("lunch")] if farm.has_flag("met_lunch") and not _lunch_shut_out() else []
+		BROKEN_FENCE:
+			if farm.has_flag("wood_planted"):
+				return ["The living wood grows at night"]
+			return ["plant the living wood" if farm.has_flag("living_wood") else "look at the fence", tell.bind("fence")]
+		HEDGE:
+			return ["cut a little gate", tell.bind("fence")]
 		CART:
 			return ["trade", _open_cart] if People.is_met(farm, "grete") else []
 		ANVIL:
@@ -792,7 +886,7 @@ func _boss_lines() -> Array:
 
 func _offer_cellar() -> Array:
 	hud.note = _stake_lines() if sim.get_room() > 0 and sim.is_room_clear() else []
-	if area == BOSS and sim.is_room_clear():
+	if _training_boss() and sim.is_room_clear():
 		return ["fight her again", enter.bind(BOSS)]
 	if area == TRAINING and sim.near_tile(RACK, REACH):
 		return ["train with the %s" % Trade.WEAPONS[1 - _training_weapon].to_lower(), _swap_training_weapon]
@@ -852,6 +946,7 @@ func _song_here() -> String:
 ## talks, trades or lies beaten, busier the moment he walks, and in a fight with every enemy that is awake.
 func _direct_music() -> void:
 	Music.play(_song_here(), area)
+	Music.set_level(0.0 if area == FARM and _lunch_shut_out() else 1.0, QUIET_FADE)
 	var moving := sim.get_player_state() in [WorldSim.STATE_WALK, WorldSim.STATE_DODGE] \
 			and Input.get_vector("move_left", "move_right", "move_up", "move_down").length() > 0.3
 	var target := 0.3
@@ -866,9 +961,28 @@ func _direct_music() -> void:
 		target = 0.5 + 0.08 * minf(awake, 4.0) + (0.1 if moving else 0.0)
 		if sim.get_boss().y > 0:
 			target = maxf(target, 0.8)
-	# Per step: rises 0.4 a second, falls 0.15: no flicker when he stops for a moment.
-	_drive = move_toward(_drive, target, 0.007 if target > _drive else 0.0024)
+	# Per step: falls 0.15 a second, so it does not flicker when he stops for a moment. It rises 0.4 a second in a fight,
+	# but only 0.05 in peace: a walk builds the music over a few bars (0.25, 0.375, 0.5, 0.625).
+	var rise := 0.0008 if is_peaceful() else 0.007
+	_drive = move_toward(_drive, target, rise if target > _drive else 0.0024)
 	Music.energy = _drive
+
+
+## Spoons on the farm: below the well somebody eats, and Lunch outside the hedge taps its lid. Heard near them only,
+## fainter further away.
+func _clink() -> void:
+	if area != FARM or menu.visible or talk.visible or winch.visible:
+		return
+	_clink_in -= 1
+	if _clink_in > 0:
+		return
+	var shut_out := _lunch_shut_out()
+	var gaps: Vector2i = LUNCH_CLINKS if shut_out else WELL_CLINKS
+	_clink_in = randi_range(gaps.x, gaps.y)
+	var from := _map.lunch_position() if shut_out else _at(WELL, Vector2(0.5, 0.5))
+	var far := sim.get_player_position().distance_to(from) / CLINK_REACH
+	if far < 1.0:
+		sfx.play("spoon" if shut_out else "spoon_far", 0.0, CLINK_FAR_DB * far)
 
 
 func _react() -> void:
@@ -985,6 +1099,8 @@ func _react() -> void:
 				_jolt(7.0 if value == 1 else 5.0, 70, 0.8)
 			WorldSim.EVENT_IGNITE:
 				sfx.play("ignite")
+				if value == 1:  # the oiled blade did it
+					sfx.play("sizzle", 0.0)
 				_fight_fx.burst(at, EMBERS, 24, 110.0, 3.0)
 				_lights.flash(at, EMBERS, 0.9, 18)
 				_jolt(2.0, 40, 0.4)
@@ -1040,16 +1156,22 @@ func _react() -> void:
 					_lights.flash(opening + Vector2(0, -12), Lights.LAMP, 1.0, 40)
 				_jolt(4.0, 90, 0.5)
 				sfx.play("door")
-				hud.say("The way on is open" if value < sim.get_room_count() else "The chest springs open")
+				var way_on := sim.get_next_map() != ""
+				hud.say("The way on is open" if way_on else "The chest springs open")
 				if area == BOSS:
 					hud.say("The Rootmother falls")
 				elif sim.get_room() > 0 and not farm.has_flag("skill_point"):
-					hud.say("A skill point! " + ("The way on is open" if value < sim.get_room_count() else "And the chest"))
+					hud.say("A skill point! " + ("The way on is open" if way_on else "And the chest"))
 			WorldSim.EVENT_PICKUP:
 				sfx.play("pickup")
 			WorldSim.EVENT_EAT:
-				sfx.play("eat")
-				_fight_fx.burst(at, Color("7ad05e") if value == WorldSim.FOOD_CARROT else BLOOD, 14, 70.0, 3.0)
+				if value == WorldSim.FOOD_OIL:
+					sfx.play("ignite")
+					_fight_fx.burst(PlayerView.rope_hand(sim), EMBERS, 16, 60.0, 2.0)
+					_lights.flash(at, EMBERS, 0.6, 14)
+				else:
+					sfx.play("eat")
+					_fight_fx.burst(at, Color("7ad05e") if value == WorldSim.FOOD_CARROT else BLOOD, 14, 70.0, 3.0)
 
 
 func _jolt(shake: float, msec: int, strength: float) -> void:
@@ -1068,7 +1190,7 @@ func open_menu() -> void:
 		items.append(["Home to bed" if _sleep_after_training else "Back to the farm", leave_training, true])
 		if OS.is_debug_build() and not _sleep_after_training:
 			items.append(["Debug: fight the Rootmother", enter.bind(BOSS), true])
-	elif area == BOSS:
+	elif _training_boss():
 		items.append(["Fight her again", enter.bind(BOSS), true])
 		items.append(["Back to the training", enter.bind(TRAINING), true])
 		items.append(["Back to the farm", leave_training, true])

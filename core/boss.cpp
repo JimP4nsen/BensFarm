@@ -1,4 +1,5 @@
-// The Rootmother and her roots. The numbers are in combat.h, under "The Rootmother".
+// The Rootmother and her roots, and the snags: stumps in the cellar floor whose roots lash the same way. The
+// numbers are in combat.h, under "The Rootmother".
 
 #include <algorithm>
 #include <cstdlib>
@@ -38,6 +39,13 @@ Vec crossing(Vec a, Vec b, Vec c, Vec d) {
     return length(at - a) >= px(28) && length(at - c) >= px(28) ? at : Vec{};
 }
 
+// Which way a root rests: away from the middle of her basket, or of the snags it is braided with.
+Vec rest_dir(const Enemy &root, const Enemy &owner) {
+    const Vec middle = owner.kind == EnemyKind::Rootmother ? owner.pos() - Vec{0, kBasketMiddle} : owner.pos();
+    const Vec away = root.pos() - middle;
+    return length(away) < px(2) ? Vec{0, kUnit} : with_length(away, kUnit);
+}
+
 // One step of the sweep further; turn 1 is clockwise on the screen.
 Vec turned(Vec dir, int turn) {
     return with_length({(dir.x * kSweepCos - turn * dir.y * kSweepSin) / kUnit,
@@ -56,9 +64,64 @@ void World::spawn_rootmother(Vec feet) {
         const int id = spawn(EnemyKind::Root, feet.x + px(anchor.x), feet.y + px(anchor.y));
         Enemy *root = find_enemy(id);
         root->owner = mother;
-        root->dir = with_length(root->pos() - (feet - Vec{0, kBasketMiddle}), kUnit);
+        root->dir = rest_dir(*root, *find_enemy(mother));
         root->length = px(kRootRest);
     }
+}
+
+// One snag on each '^', each with a root; and one for all '=' together, with a root on each.
+void World::spawn_snags() {
+    const auto foot = [](int x, int y) { return Vec{x * kTile + kTile / 2, (y + 1) * kTile}; };
+    std::vector<Vec> braided;
+    for (int y = 0; y < map_.height(); ++y) {
+        for (int x = 0; x < map_.width(); ++x) {
+            if (map_.at(x, y) == '=') braided.push_back(foot(x, y));
+            if (map_.at(x, y) != '^') continue;
+            const Vec at = foot(x, y);
+            const int snag = spawn(EnemyKind::Snag, at.x, at.y);
+            find_enemy(snag)->pause = kMotherPause;
+            const int root = spawn(EnemyKind::Root, at.x, at.y);
+            find_enemy(root)->owner = snag;
+            rest_root(*find_enemy(root), *find_enemy(snag));
+            set_enemy_state(*find_enemy(root), EnemyState::Emerge);
+        }
+    }
+    if (braided.empty()) return;
+    Vec middle;
+    for (const Vec at : braided) middle = middle + at;
+    const int count = static_cast<int>(braided.size());
+    const int snag = spawn(EnemyKind::Snag, middle.x / count, middle.y / count);
+    Enemy *s = find_enemy(snag);
+    s->health = s->max_health = count;
+    s->pause = kMotherPause;
+    for (const Vec at : braided) {
+        const int root = spawn(EnemyKind::Root, at.x, at.y);
+        find_enemy(root)->owner = snag;
+        rest_root(*find_enemy(root), *find_enemy(snag));
+        set_enemy_state(*find_enemy(root), EnemyState::Emerge);
+    }
+}
+
+const Enemy *World::owner_of(const Enemy &root) const {
+    const auto it = std::find_if(enemies_.begin(), enemies_.end(),
+                                 [&root](const Enemy &e) { return e.id == root.owner && e.health > 0; });
+    return it == enemies_.end() ? nullptr : &*it;
+}
+
+bool World::paired(const Enemy &owner) const {
+    return owner.kind == EnemyKind::Rootmother ? fierce(owner) : owner.max_health >= 2;
+}
+
+void World::kill_snag(Enemy &snag) {
+    snag.health = 0;
+    for (Enemy &root : enemies_) {
+        if (root.kind == EnemyKind::Root && root.owner == snag.id) root.health = 0;
+    }
+    event(EventType::Kill, snag.pos(), static_cast<int>(EnemyKind::Snag));
+    freeze(12);
+    if (setup_.room == 0) return;
+    const Drop &loot = kDrops[static_cast<std::size_t>(EnemyKind::Snag)];
+    for (int i = 0; i < loot.count; ++i) drop(loot.kind, snag.pos() + Vec{px(i * 8 - loot.count * 4), px(6)});
 }
 
 const Enemy *World::rootmother() const {
@@ -74,8 +137,8 @@ bool World::fierce(const Enemy &mother) const { return mother.health == 2; }
 int World::state_steps(const Enemy &e) const {
     const EnemySpec &s = spec(e.kind);
     if (e.kind == EnemyKind::Root) {
-        const Enemy *mother = rootmother();
-        const bool hurry = mother && fierce(*mother);
+        const Enemy *owner = owner_of(e);
+        const bool hurry = owner && paired(*owner);
         switch (e.state) {
         case EnemyState::Emerge: return kEmergeSteps;
         case EnemyState::Windup: return hurry ? kPairWindup : s.windup;
@@ -129,10 +192,11 @@ Vec World::body_point(const Enemy &e, Vec from) const {
 bool World::vulnerable(const Enemy &e) const {
     if (e.state == EnemyState::Emerge || e.health <= 0) return false;
     if (e.kind == EnemyKind::Rootmother) return e.state == EnemyState::Uprooted;
+    if (e.kind == EnemyKind::Snag) return false;
     if (e.state == EnemyState::Tangled) return !e.knot.zero() && e.fire > 0;
     if (e.kind == EnemyKind::Root) {
-        const Enemy *mother = rootmother();
-        if (mother && fierce(*mother)) return false;
+        const Enemy *owner = owner_of(e);
+        if (owner && paired(*owner)) return false;
     }
     if (e.kind != EnemyKind::Root) return true;
     return e.state == EnemyState::Recover || (e.state == EnemyState::Sweep && e.timer <= state_steps(e));
@@ -186,10 +250,16 @@ void World::step_rootmother(Enemy &m) {
         set_enemy_state(m, EnemyState::Chase);
         break;
     }
+    step_owner(m);
+}
 
+void World::step_owner(Enemy &m) {
+    if (m.kind == EnemyKind::Snag && m.state == EnemyState::Emerge && m.timer >= kEmergeSteps) {
+        set_enemy_state(m, EnemyState::Chase);
+    }
     // The first root aims at Ben. Once it is pinned, the other can aim across it.
-    if (m.pause > 0 || !alive) return;
-    const bool paired = fierce(m);
+    if (m.pause > 0 || player_.state == PlayerState::Dead) return;
+    const bool pairs = paired(m);
     Enemy *pick = nullptr;
     int pinned = 0;
     int closest = px(kLashReach + kLashWatch) + 1;
@@ -207,7 +277,7 @@ void World::step_rootmother(Enemy &m) {
     if (!pick || pinned > 1) return;
     set_enemy_state(*pick, EnemyState::Windup);
     event(EventType::Rise, pick->pos());
-    m.pause = (paired ? kPairPause : kMotherPause) + static_cast<int>(rng_.uniform(0, 30));
+    m.pause = (pairs ? kPairPause : kMotherPause) + static_cast<int>(rng_.uniform(0, 30));
 }
 
 // --- Her roots ----------------------------------------------------------------------
@@ -220,8 +290,9 @@ int World::lash_reach(const Enemy &r) const {
         const int column = at.x / kTile;
         const int row = at.y / kTile;
         const char tile = map_.at(column, row);
-        // Over posts, braziers and her own basket; walls stop it.
-        if (at.x < 0 || at.y < 0 || (map_.solid(column, row) && tile != 'P' && tile != '*' && tile != '&')) {
+        // Over posts, braziers, her own basket and snags; walls stop it.
+        if (at.x < 0 || at.y < 0 ||
+            (map_.solid(column, row) && tile != 'P' && tile != '*' && tile != '&' && tile != '^' && tile != '=')) {
             return px(std::max(d - 2, kRootRest));
         }
     }
@@ -265,7 +336,7 @@ void World::rest_root(Enemy &r, const Enemy &mother) {
     r.fire = 0;
     r.fire_origin = {};
     r.knot = {};
-    r.dir = with_length(r.pos() - (mother.pos() - Vec{0, kBasketMiddle}), kUnit);
+    r.dir = rest_dir(r, mother);
     r.length = px(kRootRest);
     set_enemy_state(r, EnemyState::Chase);
 }
@@ -276,7 +347,7 @@ void World::step_root(Enemy &r) {
         r.health = 0;
         return;
     }
-    const bool paired = fierce(*m);
+    const bool pairs = paired(*m);
     switch (r.state) {
     case EnemyState::Emerge:
         if (r.timer >= kEmergeSteps) rest_root(r, *m);
@@ -304,7 +375,7 @@ void World::step_root(Enemy &r) {
             r.fire_origin = brazier;
             event(EventType::Ignite, brazier);
         }
-        if (!paired) {
+        if (!pairs) {
             set_enemy_state(r, EnemyState::Recover);
             break;
         }
@@ -378,7 +449,7 @@ void World::step_root(Enemy &r) {
     case EnemyState::Regrow: {
         const int steps = state_steps(r);
         const int grown = r.timer - (steps - kRegrowShow);
-        r.dir = with_length(r.pos() - (m->pos() - Vec{0, kBasketMiddle}), kUnit);
+        r.dir = rest_dir(r, *m);
         r.length = grown > 0 ? px(kRootRest) * grown / kRegrowShow : 0;
         if (grown == 1) event(EventType::Regrow, r.pos());
         if (r.timer >= steps) rest_root(r, *m);
@@ -388,6 +459,24 @@ void World::step_root(Enemy &r) {
         rest_root(r, *m);
         break;
     }
+}
+
+bool World::oil_root(Enemy &r) {
+    const bool lying = r.state == EnemyState::Recover || r.state == EnemyState::Pinned || r.state == EnemyState::Tangled ||
+                       (r.state == EnemyState::Sweep && r.timer <= state_steps(r));
+    if (!lying || r.fire > 0 || r.health <= 0) return false;
+    const Vec at = body_point(r, player_.pos());
+    if (r.state == EnemyState::Tangled) { // a cold knot: the fire runs through both roots
+        for (Enemy &other : enemies_) {
+            if (other.kind != EnemyKind::Root || other.owner != r.owner || other.state != EnemyState::Tangled) continue;
+            other.fire = 1;
+            other.fire_origin = at;
+        }
+    }
+    r.fire = 1;
+    r.fire_origin = at;
+    event(EventType::Ignite, at, 1);
+    return true;
 }
 
 void World::hit_root(Enemy &r, int damage) {
@@ -414,6 +503,14 @@ void World::hit_root(Enemy &r, int damage) {
     event(EventType::Sever, at, 1); // burned: gone for good
     freeze(8);
     if (!m) return;
+    if (m->kind == EnemyKind::Snag) {
+        if (r.state == EnemyState::Tangled || --m->health <= 0) {
+            kill_snag(*m);
+        } else {
+            r.health = 0;
+        }
+        return;
+    }
     if (r.state == EnemyState::Tangled) {
         m->health = 1;
         m->exposed_damage = 0;

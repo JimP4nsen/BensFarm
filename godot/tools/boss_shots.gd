@@ -3,7 +3,9 @@ extends SceneTree
 ## waits behind the left brazier, steps out of the line once the root no longer follows, cuts the burning root
 ## and gets away from the sweep. Needs a window.
 ##
-##   godot --path godot --script res://tools/boss_shots.gd -- <folder> [seconds] [seconds between pictures] [scythe|hammer]
+## With "oil" Ben brings a flask of pepper oil: he oils the blade and cuts the roots wherever they lie.
+##
+##   godot --path godot --script res://tools/boss_shots.gd -- <folder> [seconds] [seconds between pictures] [scythe|hammer] [oil]
 
 const BAIT := Vector2(104, 172)  # behind the left brazier, as the first root sees it
 
@@ -25,11 +27,17 @@ func _run() -> void:
 	main.tells_story = false
 	root.add_child(main)
 	main.sfx.enabled = false
-	if args.size() > 3 and args[3] == "hammer":
+	if "hammer" in args.slice(3):
 		main._training_weapon = WorldSim.WEAPON_HAMMER
+	var oil := "oil" in args.slice(3)
+	if oil:
+		main.farm.cheat()  # money and things, the oil among them
 	main.enter(main.BOSS, 5)
+	if oil:
+		main._choose(-1)  # the flask
 	for i in steps:
 		_play(main.sim, i)
+		_hold("potion", oil and not main.sim.is_oiled() and i % 2 == 0)
 		await physics_frame
 		if i % between == between - 1:
 			await process_frame
@@ -59,7 +67,7 @@ func _play(sim: WorldSim, step: int) -> void:
 			move = -dir.orthogonal() * enemies[i + 11]
 			dodge = enemies[i + 8] > 0.8
 			break
-		if state in [WorldSim.ENEMY_RECOVER, WorldSim.ENEMY_SWEEP] and enemies[i + 10] > 0.0:
+		if state in [WorldSim.ENEMY_RECOVER, WorldSim.ENEMY_SWEEP] and (enemies[i + 10] > 0.0 or sim.is_oiled()):
 			move = (on - me).normalized() if me.distance_to(on) > 18.0 else Vector2.ZERO
 			attack = me.distance_to(on) <= 24.0
 	_set_axis("move_left", "move_right", move.x)

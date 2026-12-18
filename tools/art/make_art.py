@@ -26,8 +26,11 @@ def generate_missing(pictures):
     if unknown:
         parser.error("unknown: " + ", ".join(sorted(unknown)))
 
-    output_dir = args.output_dir.resolve()
-    project_dir = ART.parent.resolve()
+    try:
+        output_dir = args.output_dir.resolve()
+        project_dir = ART.parent.resolve()
+    except (OSError, RuntimeError) as error:
+        parser.error(f"cannot resolve preview destination: {error}")
     if output_dir == project_dir or project_dir in output_dir.parents:
         parser.error("preview output must be outside the Godot project")
 
@@ -176,6 +179,94 @@ def fence():
     return image
 
 
+LEAF = "#5f8a3a"
+LEAF_LIGHT = "#8db552"
+LEAF_DARK = "#3d5f2c"
+BARK = "#6e4a2c"
+BRAMBLE = "#7a3f3a"
+
+
+def _leaves(d, rng, box, count):
+    """Round tufts of leaves inside box, dark ones first, so the light ones sit on top."""
+    left, top, right, bottom = box
+    for colour, size in ((LEAF_DARK, 7), (LEAF, 6), (LEAF_LIGHT, 3)):
+        for _ in range(count):
+            x = rng.randint(left, right)
+            y = rng.randint(top, bottom)
+            r = rng.randint(size - 2, size)
+            d.ellipse((x - r, y - r, x + r, y + r), colour)
+
+
+def hedge():
+    """The fence on the pond side, five 32 × 48 frames like fence.png, feet at the bottom:
+    broken, broken with living wood planted along it, the hedge it grows into, the little gate cut into
+    it (walkable, a vertical line of the fence seen from above), and Lunch's spoon (feet at 16, 44)."""
+    rng = random.Random(5)
+    image, _ = canvas(32 * 5, 48)
+    frames = []
+
+    # 0 and 1: a post snapped off, a rail fallen across, brambles holding the rest up.
+    for planted in (False, True):
+        tile, d = canvas(32, 48)
+        d.ellipse((4, 34, 28, 47), "#687446")
+        d.polygon([(11, 45), (11, 36), (13, 33), (15, 36), (17, 32), (20, 35), (21, 45)], "#9c683f",
+                  outline=WOOD_DARK, width=2)
+        d.line([(13, 43), (13, 37)], "#e1a95e", 1)
+        d.line([(4, 22), (28, 40)], WOOD_DARK, 6)
+        d.line([(5, 21), (27, 38)], WOOD, 3)
+        d.line([(6, 20), (26, 37)], "#e7b76c", 1)
+        d.line([(24, 8), (19, 30)], WOOD_DARK, 5)
+        d.line([(24, 9), (19, 29)], "#a87343", 2)
+        for _ in range(9):
+            x, y = rng.randint(3, 28), rng.randint(16, 44)
+            d.arc((x - 5, y - 4, x + 5, y + 4), rng.randint(0, 180), rng.randint(200, 340), BRAMBLE, 1)
+            d.point((x, y - 3), "#c86a52")
+        if planted:
+            for x, lean in ((8, -2), (16, 1), (24, -1)):
+                d.line([(x, 45), (x + lean, 24)], BARK, 3)
+                d.line([(x + 1, 45), (x + lean + 1, 26)], "#a2794c", 1)
+                d.ellipse((x + lean - 3, 19, x + lean + 3, 25), LEAF_LIGHT, outline=LEAF_DARK)
+                d.point((x + lean + 2, 32), LEAF_LIGHT)
+                d.point((x - 1, 38), LEAF_LIGHT)
+        frames.append(tile)
+
+    # 2: the hedge. Stems of living wood, a dense crown, rounded at the top.
+    tile, d = canvas(32, 48)
+    d.ellipse((3, 36, 29, 47), "#4f5e35")
+    for x in (10, 16, 22):
+        d.line([(x, 46), (x + rng.randint(-3, 3), 14)], BARK, 3)
+    _leaves(d, rng, (8, 12, 24, 40), 14)
+    d.line([(10, 45), (12, 38)], "#a2794c", 2)
+    d.line([(21, 46), (20, 39)], BARK, 3)
+    d.point([(12, 18), (20, 24), (14, 31)], "#d9e88e")
+    frames.append(tile)
+
+    # 3: the gate. A post of living wood at the north end, the little gate swung open towards the pond.
+    tile, d = canvas(32, 48)
+    g = 14  # down into its own tile: the hedge above covers the top of the frame
+    d.ellipse((8, 18 + g, 24, 26 + g), "#4f5e35")
+    d.rectangle((13, 4 + g, 18, 23 + g), BARK, outline=WOOD_DARK)
+    d.line([(14, 6 + g), (14, 21 + g)], "#a2794c", 1)
+    _leaves(d, rng, (12, 4 + g, 19, 9 + g), 3)
+    for y in (12, 18):
+        d.rectangle((18, y + g, 31, y + 3 + g), WOOD, outline=WOOD_DARK)
+        d.line([(19, y + g), (30, y + g)], "#e7b76c", 1)
+    d.line([(20, 13 + g), (29, 21 + g)], WOOD_DARK, 2)
+    d.rectangle((29, 10 + g, 31, 23 + g), "#a87343", outline=WOOD_DARK)
+    frames.append(tile)
+
+    # 4: Lunch's spoon, held upright.
+    tile, d = canvas(32, 48)
+    d.line([(16, 44), (16, 30)], "#9aa3ab", 2)
+    d.ellipse((13, 23, 19, 31), "#c9d2da", outline="#6f7880")
+    d.point((15, 25), "#ffffff")
+    frames.append(tile)
+
+    for i, frame in enumerate(frames):
+        image.paste(frame, (i * 32, 0))
+    return image
+
+
 def pondlife():
     image, d = canvas(32, 32)
     d.arc((1, 11, 30, 28), 5, 170, "#4b99a1")
@@ -227,7 +318,7 @@ def icon_monochrome():
 
 
 PICTURES = [
-    tiles, edges, fence, pondlife,
+    tiles, edges, fence, hedge, pondlife,
     icon, icon_foreground, icon_background, icon_monochrome,
 ]
 

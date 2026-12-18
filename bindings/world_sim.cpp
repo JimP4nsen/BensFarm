@@ -6,6 +6,7 @@
 #include <cmath>
 
 #include "convert.h"
+#include "farm.h"
 
 namespace godot {
 
@@ -29,12 +30,13 @@ float share(int part, int whole) {
 
 String WorldSim::load_map(const String &text, int64_t seed) { return load(text, seed, {}); }
 
-String WorldSim::load_training(const String &text, int64_t seed, int level, int held, int skill, int practice) {
+String WorldSim::load_training(const String &text, int64_t seed, int level, int held, int skill, int practice, int oil) {
     bf::Setup setup;
     setup.weapon = level;
     setup.held = static_cast<bf::Weapon>(std::clamp(held, 0, bf::kWeaponCount - 1));
     setup.skill = static_cast<bf::Skill>(std::clamp(skill, 0, bf::kSkillCount - 1));
     setup.practice = std::clamp(practice, 0, bf::kWaveKinds);
+    setup.food[static_cast<std::size_t>(bf::Food::Oil)] = std::clamp(oil, 0, bf::kOilCharges);
     return load(text, seed, setup);
 }
 
@@ -43,13 +45,40 @@ int WorldSim::get_chest(int kind) const {
     return bf::chest(static_cast<bf::Loot>(kind), world_.setup().depth);
 }
 
+int WorldSim::get_room_waves() const {
+    const bf::Room *room = world_.room();
+    return room ? room->waves : 0;
+}
+
+String WorldSim::get_room_map(int depth, int room) {
+    const bf::Room *spec = bf::room_spec(depth, room);
+    return spec ? String(spec->map) : String();
+}
+
+String WorldSim::get_next_map() const {
+    const bf::Setup setup = world_.setup();
+    if (setup.room < 1) return {};
+    return to_godot(bf::room_map(bf::next_room(setup)));
+}
+
+bool WorldSim::is_next_chest() const {
+    const bf::Setup next = bf::next_room(world_.setup());
+    const bf::Room *room = world_.setup().room > 0 ? bf::room_spec(next.depth, next.room) : nullptr;
+    return room && next.room == bf::floor_spec(next.depth).rooms && !room->boss;
+}
+
 PackedInt32Array WorldSim::get_next_room() const {
     const bf::Setup setup = world_.setup();
     PackedInt32Array out;
-    if (setup.room < 1 || setup.room >= bf::kRoomCount) return out;
-    out.resize(bf::kWaveKinds);
+    const bf::Setup next = bf::next_room(setup);
+    const bf::Room *room = setup.room > 0 ? bf::room_spec(next.depth, next.room) : nullptr;
+    if (!room) return out;
+    out.resize(bf::kEnemyKindCount);
     out.fill(0);
-    for (const bf::Wave &w : bf::kRooms[static_cast<std::size_t>(setup.depth)][static_cast<std::size_t>(setup.room)]) {
+    out[static_cast<int64_t>(bf::EnemyKind::Root)] = room->roots;
+    out[static_cast<int64_t>(bf::EnemyKind::Rootmother)] = room->boss ? 1 : 0;
+    for (int i = 0; i < room->waves; ++i) {
+        const bf::Wave &w = room->wave[static_cast<std::size_t>(i)];
         out[static_cast<int64_t>(bf::EnemyKind::Turnip)] += w.turnips;
         out[static_cast<int64_t>(bf::EnemyKind::Cask)] += w.casks;
         out[static_cast<int64_t>(bf::EnemyKind::Onion)] += w.onions;
@@ -228,7 +257,7 @@ PackedInt32Array WorldSim::get_pickups() const {
     int32_t *at = out.ptrw();
     for (const bf::Pickup &p : world_.pickups()) {
         *at++ = p.id;
-        *at++ = static_cast<int32_t>(p.kind);
+        *at++ = p.food >= 0 ? bf::kLootCount + p.food : static_cast<int32_t>(p.kind);
         *at++ = p.x / bf::kSub;
         *at++ = p.y / bf::kSub;
         *at++ = p.steps;
@@ -282,13 +311,17 @@ void WorldSim::spawn_crowd(int count) {
 
 void WorldSim::_bind_methods() {
     BIND(load_map, "text", "seed");
-    ClassDB::bind_method(D_METHOD("load_training", "text", "seed", "level", "held", "skill", "practice"),
-                         &WorldSim::load_training, DEFVAL(0), DEFVAL(0));
+    ClassDB::bind_method(D_METHOD("load_training", "text", "seed", "level", "held", "skill", "practice", "oil"),
+                         &WorldSim::load_training, DEFVAL(0), DEFVAL(0), DEFVAL(0));
     BIND(get_weapon);
     BIND(get_skill);
     BIND(is_guarding);
     BIND(get_last_hurt_by);
     BIND(get_next_room);
+    BIND(get_next_map);
+    BIND(is_next_chest);
+    BIND(get_floor_count);
+    ClassDB::bind_static_method(get_class_static(), D_METHOD("get_room_map", "depth", "room"), &WorldSim::get_room_map);
     BIND(get_chest, "kind");
     BIND(stand_below, "tile");
     BIND(come_from, "tile");
@@ -305,6 +338,7 @@ void WorldSim::_bind_methods() {
     BIND(get_food, "kind");
     BIND(get_loot, "kind");
     BIND(is_spiced);
+    BIND(is_oiled);
     BIND(check_replay, "text");
     BIND(step, "move", "aim", "buttons");
     BIND(get_map_size);
@@ -347,10 +381,13 @@ void WorldSim::_bind_methods() {
     BIND_NUMBER(PICKUP_STRIDE, kPickupStride);
     BIND_NUMBER(LOOT_ORE, bf::Loot::Ore);
     BIND_NUMBER(LOOT_COMPOST, bf::Loot::Compost);
+    BIND_NUMBER(LOOT_COUNT, bf::kLootCount);
     BIND_NUMBER(FOOD_CARROT, bf::Food::Carrot);
     BIND_NUMBER(FOOD_PEPPER, bf::Food::Pepper);
+    BIND_NUMBER(FOOD_OIL, bf::Food::Oil);
     BIND_NUMBER(BUTTON_EAT_CARROT, bf::kEatCarrot);
     BIND_NUMBER(BUTTON_EAT_PEPPER, bf::kEatPepper);
+    BIND_NUMBER(BUTTON_OIL_BLADE, bf::kOilBlade);
 
     BIND_NUMBER(BUTTON_ATTACK, bf::kAttack);
     BIND_NUMBER(BUTTON_DODGE, bf::kDodge);
@@ -377,6 +414,7 @@ void WorldSim::_bind_methods() {
     BIND_NUMBER(ENEMY_SPUD, bf::EnemyKind::Spud);
     BIND_NUMBER(ENEMY_ROOT, bf::EnemyKind::Root);
     BIND_NUMBER(ENEMY_ROOTMOTHER, bf::EnemyKind::Rootmother);
+    BIND_NUMBER(ENEMY_SNAG, bf::EnemyKind::Snag);
     BIND_NUMBER(WAVE_KINDS, bf::kWaveKinds);
 
     BIND_NUMBER(ENEMY_EMERGE, bf::EnemyState::Emerge);

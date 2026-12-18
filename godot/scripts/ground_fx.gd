@@ -26,6 +26,8 @@ func _draw() -> void:
 	var enemies := sim.get_enemies()
 	for i in range(0, enemies.size(), WorldSim.ENEMY_STRIDE):
 		var kind := int(enemies[i + 1])
+		if kind == WorldSim.ENEMY_SNAG:  # BossView draws the stumps with their shadows
+			continue
 		var at := Vector2(enemies[i + 2], enemies[i + 3])
 		var radius := float(sim.get_enemy_radius(kind))
 		_shadow(at, radius + 2.0)
@@ -43,7 +45,7 @@ func _draw() -> void:
 		var age := pickups[i + 4]
 		var lift := 3.0 + absf(sin(age * 0.2)) * maxf(2.0, 14.0 - age * 0.5)
 		draw_texture_rect_region(Items.ICONS, Rect2(at - Vector2(6, 9 + lift), Vector2(12, 12)),
-				Items.region(Items.LOOT[pickups[i + 1]]))
+				Items.region(Items.found(pickups[i + 1])))
 
 
 ## Short steps that waddle from side to side.

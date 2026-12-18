@@ -6,6 +6,12 @@ const TILE := 16
 const TILES := preload("res://art/tiles.png")
 const EDGES := preload("res://art/edges.png")
 const FENCE := preload("res://art/fence.png")
+## The broken stretch of the field's fence and what grows there, in 32 × 48 frames.
+const HEDGE := preload("res://art/hedge.png")
+const HEDGE_FRAMES := {"-": 0, ")": 2, "/": 3}
+const HEDGE_PLANTED := 1
+const SPOON := 4  # Lunch's, while the hedge shuts it out
+const HEDGE_TILES := "-)/"
 const GARDEN := preload("res://art/garden.png")
 const MEADOW := preload("res://art/meadow.png")
 const PONDLIFE := preload("res://art/pondlife.png")
@@ -14,7 +20,7 @@ const REEDS := preload("res://art/reeds.png")
 const CELLAR := preload("res://art/cellar.png")
 const CellarFixtures := preload("res://scripts/cellar_fixtures.gd")
 const CELLAR_WALLS := "Hbhwdknixg[]"  # the letters after H: something stands or hangs in front of it
-const CELLAR_COLUMNS := {":": 0, "P": 0, "o": 0, "U": 0, "Y": 0, "q": 0, "v": 0, "z": 0, "O": 0, "e": 3, "&": 0, "*": 0}  # the wall: 1 from above, 2 its front
+const CELLAR_COLUMNS := {":": 0, "P": 0, "o": 0, "U": 0, "Y": 0, "q": 0, "v": 0, "z": 0, "O": 0, "e": 3, "&": 0, "*": 0, "^": 0, "=": 0}  # the wall: 1 from above, 2 its front
 const HOUSE := preload("res://art/house.png")
 const HOUSE_WALLS := "jZaJ+}"
 const HOUSE_WALL_RISE := 12.0
@@ -38,11 +44,12 @@ const FURNITURE_SHADOWS := {
 const WINDOW := preload("res://art/window.png")
 const DETAIL_SCALE := 0.5
 const TERRAIN_FRAME := 32
-const APPLE_TREE := preload("res://art/tree.png")
 const TREES := [
-	APPLE_TREE, preload("res://art/tree_birch.png"),
-	preload("res://art/tree_spruce.png"), APPLE_TREE,
+	preload("res://art/tree.png"), preload("res://art/tree_birch.png"), preload("res://art/tree_spruce.png"),
 ]
+const WOODLAND := preload("res://art/woodland.png")
+const WOODLAND_FRAME := Vector2(128, 136)
+const FERN_RECT := Rect2(256, 136, 32, 24)
 const PROPS := {
 	"r": preload("res://art/rock.png"),
 	"C": preload("res://art/cottage.png"),
@@ -105,7 +112,7 @@ const WELL_BROKEN := preload("res://art/well_broken.png")
 ## Two frames side by side: closed and open.
 const OPENING := {"d": preload("res://art/door.png"), "k": preload("res://art/chest.png")}
 const COLUMNS := {
-	".": 0, "X": 0, "C": 0, "B": 0, "T": 0, "r": 0, "f": 0, "I": 0, "M": 0, "G": 0, "N": 0, "y": 0, "t": 0,
+	".": 0, "X": 0, "C": 0, "B": 0, "T": 0, "{": 0, "r": 0, "f": 0, "-": 0, ")": 0, "/": 0, "I": 0, "M": 0, "G": 0, "N": 0, "y": 0, "t": 0,
 	",": 1, "@": 1, "W": 1, "S": 1, "A": 1, "E": 1, "1": 1, "2": 1, "3": 1, "4": 1,
 	"5": 1, "6": 1, "7": 1, "8": 1, "9": 1,
 	"s": 2, "c": 2, "l": 2, "p": 2, "m": 2, "L": 2,
@@ -114,11 +121,11 @@ const COLUMNS := {
 const LUNCH_COLUMN := 4  # of garden.png
 const GARDEN_FRAME := Vector2(32, 36)
 const SHADOWS := {
-	"T": Vector2(19, 5), "r": Vector2(12, 4), "C": Vector2(64, 7),
+	"T": Vector2(18, 5), "{": Vector2(16, 4), "r": Vector2(12, 4), "C": Vector2(64, 7),
 	"B": Vector2(47, 6), "W": Vector2(27, 8), "S": Vector2(27, 5), "A": Vector2(12, 4),
 	"Y": Vector2(10, 4), "I": Vector2(64, 7), "M": Vector2(47, 6), "G": Vector2(64, 7), "N": Vector2(15, 4),
 	"y": Vector2(9, 3), "t": Vector2(7, 3), "1": Vector2(12, 4), "2": Vector2(12, 4), "3": Vector2(12, 4),
-	"4": Vector2(11, 4), "*": Vector2(10, 4),
+	"4": Vector2(11, 4), "*": Vector2(10, 4), "^": Vector2(11, 4), "=": Vector2(11, 4),
 }
 const SIDES := [Vector2i.UP, Vector2i.RIGHT, Vector2i.DOWN, Vector2i.LEFT]
 
@@ -132,6 +139,10 @@ var _opening: Array[Sprite2D] = []
 var _way: Array[WayLight] = []  # light from behind the door, once it is open
 var _well: Sprite2D
 var _lunch: Sprite2D
+var _lunch_home := Vector2()
+var _spoon: Sprite2D
+var _broken: Array[Sprite2D] = []  # the stretch of fence where living wood can be planted
+var _hedge_cells: Array[Vector2i] = []  # in the order of the map's text, as bf::shape_farm counts them
 var _people := {}  # tile -> Sprite2D
 var _walkers := {} # tile -> Sprite2D
 var _indoors := false
@@ -198,10 +209,8 @@ func build(sim: WorldSim, integrate_cellar_fixtures: bool) -> void:
 				var sprite := _add_prop(CELLAR_FURNITURE, feet, CELLAR_FURNITURE_REGIONS[tile])
 				sprite.set_meta("flat", true)
 				props[cell] = sprite
-			elif tile == "T":
-				var sprite := _add_prop(TREES[_variation(cell)], feet)
-				sprite.flip_h = (x + y) % 2 == 0
-				props[cell] = sprite
+			elif tile == "T" or tile == "{":
+				props[cell] = _add_woodland(tile, cell, feet)
 			elif PROPS.has(tile):
 				var sprite := _add_prop(SUPPLY_SHELF, feet, SUPPLY_SHELF_FRONT) if supply_shelf else _add_prop(PROPS[tile], feet)
 				props[cell] = sprite
@@ -214,7 +223,7 @@ func build(sim: WorldSim, integrate_cellar_fixtures: bool) -> void:
 			elif tile == "f":
 				var connections := 0
 				for side in SIDES.size():
-					if _tile(cell + SIDES[side]) == "f":
+					if _tile(cell + SIDES[side]) in ["f", ")"]:
 						connections |= 1 << side
 				var region := Rect2(connections * TERRAIN_FRAME, 0, TERRAIN_FRAME, FENCE.get_height())
 				_add_prop(FENCE, feet, region)
@@ -226,9 +235,23 @@ func build(sim: WorldSim, integrate_cellar_fixtures: bool) -> void:
 				sprite.set_meta("flat", true)  # in the wall
 				if _cellar_fixtures:
 					_cellar_fixtures.place(tile, sprite)
+			elif HEDGE_FRAMES.has(tile):
+				var sprite := _add_prop(HEDGE, feet, Rect2(HEDGE_FRAMES[tile] * TERRAIN_FRAME, 0, TERRAIN_FRAME, HEDGE.get_height()))
+				_hedge_cells.append(cell)
+				if tile == "-":
+					_broken.append(sprite)
 			elif tile == "L":
 				var region := Rect2(Vector2(LUNCH_COLUMN * GARDEN_FRAME.x, 0), GARDEN_FRAME)
 				_lunch = _add_prop(GARDEN, feet, region)
+				_lunch_home = feet
+				_spoon = Sprite2D.new()
+				_spoon.texture = HEDGE
+				_spoon.region_enabled = true
+				_spoon.region_rect = Rect2(SPOON * TERRAIN_FRAME, 0, TERRAIN_FRAME, HEDGE.get_height())
+				_spoon.centered = false
+				_spoon.offset = Vector2(-TERRAIN_FRAME / 2.0 + 9, -HEDGE.get_height() + 1)  # in its hand
+				_spoon.hide()
+				_lunch.add_child(_spoon)
 			elif PEOPLE.has(tile):
 				var frame: Vector2 = PEOPLE[tile].get_size() / Vector2(2, 1)
 				_people[tile] = _add_prop(PEOPLE[tile], feet - BACK, Rect2(Vector2.ZERO, frame))
@@ -276,6 +299,55 @@ func show_well(repaired: bool) -> void:
 func show_lunch(at_home: bool) -> void:
 	if _lunch:
 		_lunch.visible = at_home
+
+
+## Living wood planted along the broken stretch of the fence, before it has grown.
+func show_hedge(planted: bool) -> void:
+	for sprite in _broken:
+		sprite.region_rect.position.x = (HEDGE_PLANTED if planted else HEDGE_FRAMES["-"]) * TERRAIN_FRAME
+
+
+## Lunch on the far side of the hedge, spoon in hand, or back on the field.
+func shut_out_lunch(outside: bool) -> void:
+	if not _lunch or _hedge_cells.is_empty():
+		return
+	_lunch.position = _outside_hedge() if outside else _lunch_home
+	_lunch.flip_h = outside  # it looks back at the field
+	_spoon.visible = outside
+
+
+## Where Lunch sits now (or would, if there is none on this map).
+func lunch_position() -> Vector2:
+	return _lunch.position if _lunch else Vector2.ZERO
+
+
+## Lunch comes in through the gate that was just cut, and goes back to its place on the field. `arrived` runs
+## when it hops through the gate.
+func lunch_through_gate(arrived := Callable()) -> void:
+	if not _lunch or _hedge_cells.is_empty():
+		return
+	shut_out_lunch(true)
+	var gate := _feet(_hedge_cells[_hedge_cells.size() / 2])
+	var tween := create_tween()
+	tween.tween_interval(0.6)
+	tween.tween_callback(func() -> void: _spoon.hide())
+	for to: Vector2 in [gate, gate + Vector2(-TILE, 0), _lunch_home]:
+		var steps := maxi(2, int(_lunch.position.distance_to(to) / 6.0))  # small hops
+		tween.tween_property(_lunch, "position", to, steps * 0.12)
+		if to == gate and arrived.is_valid():
+			tween.tween_callback(arrived)
+	tween.tween_callback(func() -> void: _lunch.flip_h = false)
+
+
+## Beside the middle of the hedge, on the side away from the field.
+func _outside_hedge() -> Vector2:
+	var middle := _hedge_cells[_hedge_cells.size() / 2]
+	var side := Vector2i.RIGHT if _tile(middle + Vector2i.LEFT) in "sclpmL" else Vector2i.LEFT
+	return _feet(middle + side)
+
+
+func _feet(cell: Vector2i) -> Vector2:
+	return Vector2(cell.x * TILE + TILE / 2.0, (cell.y + 1) * TILE)
 
 
 ## Once per physics step. They breathe, and look at Ben when he is close.
@@ -456,8 +528,12 @@ func _draw() -> void:
 			_draw_region(TILES, area, terrain, variation, TERRAIN_FRAME)
 			if terrain == 1 or terrain == 3:
 				_draw_edges(cell, area, terrain)
-			if tile == "." and (x * 19 + y * 7) % 23 < 2:
-				_draw_detail(MEADOW, area.get_center())
+			if tile == ".":
+				if hash(cell) % 5 == 0 and SIDES.any(func(side: Vector2i) -> bool: return _tile(cell + side) in ["T", "{"]):
+					var fern_size := FERN_RECT.size * DETAIL_SCALE
+					draw_texture_rect_region(WOODLAND, Rect2(area.get_center() - fern_size * 0.5, fern_size), FERN_RECT)
+				elif (x * 19 + y * 7) % 23 < 2:
+					_draw_detail(MEADOW, area.get_center())
 			elif terrain == 3:
 				_draw_pondlife(cell, tile, area, variation)
 	for cell in cellar_faces:
@@ -473,6 +549,8 @@ func _draw() -> void:
 				_draw_detail(FLOOR_DETAILS[tile], Vector2(x + 0.5, y + 0.5) * TILE)
 			if SHADOWS.has(tile):
 				var center := Vector2(x * TILE + 10, (y + 1) * TILE - 3)
+				if tile == "T" or tile == "{":
+					center = props[Vector2i(x, y)].position - Vector2(0, 3)
 				draw_set_transform(center, 0.0, SHADOWS[tile])
 				draw_circle(Vector2.ZERO, 1.0, Color(0.13, 0.18, 0.14, 0.35))
 	draw_set_transform(Vector2.ZERO)
@@ -599,6 +677,28 @@ func _draw_pondlife(cell: Vector2i, tile: String, area: Rect2, variation: int) -
 		_draw_detail(REEDS, area.get_center())
 	elif (cell.x + 3 * cell.y) % 11 == 0:
 		_draw_detail(PONDLIFE, area.get_center())
+
+
+## Nearby trees tend to be the same species. A separate cell hash picks the silhouette and trunk position.
+func _add_woodland(tile: String, cell: Vector2i, feet: Vector2) -> Sprite2D:
+	var variation := hash(cell)
+	var offset := Vector2(variation % 9 - 4, -((variation >> 8) & 7))
+	var sprite: Sprite2D
+	if tile == "{":
+		var origin := Vector2(((variation >> 16) & 1) * WOODLAND_FRAME.x, WOODLAND_FRAME.y)
+		sprite = _add_prop(WOODLAND, feet + offset, Rect2(origin, WOODLAND_FRAME))
+	else:
+		var grove := Vector2i(Vector2(cell) / 5.0)
+		var species := hash(grove) % TREES.size()
+		if variation % 5 == 0:
+			species = (species + 1) % TREES.size()
+		if (variation >> 16) & 1:
+			var origin := Vector2(species * WOODLAND_FRAME.x, 0)
+			sprite = _add_prop(WOODLAND, feet + offset, Rect2(origin, WOODLAND_FRAME))
+		else:
+			sprite = _add_prop(TREES[species], feet + offset)
+	sprite.flip_h = bool((variation >> 24) & 1)
+	return sprite
 
 
 func _add_prop(texture: Texture2D, feet: Vector2, region := Rect2()) -> Sprite2D:

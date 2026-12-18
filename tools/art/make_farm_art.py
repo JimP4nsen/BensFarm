@@ -169,9 +169,26 @@ def seed_packet(d, row):
         d.point((20,15),HERB[1])
 
 
+def oil_flask(d):
+    """Iwan's pepper oil: a round glass flask, the oil glowing amber, a cork and a pepper on a string."""
+    GLASS = ("#2c3440", "#4f6470", "#8fb2b4", "#d8f0e4")
+    facet(d,[(13,6),(19,6),(19,11),(24,15),(26,21),(24,27),(19,30),(13,30),(8,27),(6,21),(8,15),(13,11)],GLASS[1])
+    d.polygon([(9,18),(23,18),(25,22),(23,27),(18,29),(14,29),(9,27),(7,22)],"#d9662c")
+    d.polygon([(18,24),(24,22),(23,27),(18,29)],"#a8402a")
+    d.polygon([(10,19),(22,19),(23,21),(9,21)],GOLD[4])
+    d.polygon([(10,22),(15,22),(14,27),(11,26)],"#ffa64a")
+    d.line([(9,16),(8,20),(9,24)],GLASS[3])
+    d.point((10,15),GLASS[3])
+    d.line([(14,12),(14,9)],GLASS[2])
+    facet(d,[(12,2),(20,2),(20,6),(12,6)],OAK[2],OAK[0])
+    d.line([(13,3),(18,3)],OAK[4])
+    d.line([(19,9),(23,10),(25,12)],CLOTH[3])
+    capsicum(d,23,12,0.6)
+
+
 def items():
-    sheet, _ = canvas(288,32)
-    for i in range(9):
+    sheet, _ = canvas(320,32)
+    for i in range(10):
         im,d = canvas(32,32)
         if i < 3:
             seed_packet(d,i)
@@ -197,6 +214,8 @@ def items():
             for x,y in [(11,13),(20,11),(18,19),(8,22),(23,22)]:
                 facet(d,[(x-2,y-1),(x+1,y-2),(x+3,y),(x,y+2)],GOLD[2],GOLD[1])
                 d.point((x,y-1),GOLD[4])
+        elif i == 8:
+            oil_flask(d)
         else:
             d.ellipse((5,5,26,27),fill=GOLD[1],outline=GOLD[0])
             d.ellipse((5,4,24,24),fill=GOLD[3],outline=GOLD[0])

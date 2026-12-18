@@ -34,8 +34,8 @@ std::string World::load_map(std::string_view text, std::uint64_t seed, const Set
     map_ = std::move(map);
     rng_ = Rng(seed);
     setup_ = setup;
-    setup_.room = std::clamp(setup.room, 0, kRoomCount);
-    setup_.depth = std::clamp(setup.depth, 0, kDepthCount - 1);
+    setup_.depth = std::clamp(setup.depth, 0, kFloorCount - 1);
+    setup_.room = std::clamp(setup.room, 0, floor_spec(setup_.depth).rooms);
     setup_.practice = std::clamp(setup.practice, 0, kWaveKinds);
     player_.health = std::clamp(setup.health, 1, kPlayerHealth);
     const Vec start = place_on(map_.spawn_x(), map_.spawn_y());
@@ -57,7 +57,8 @@ std::string World::load_map(std::string_view text, std::uint64_t seed, const Set
             }
         }
     }
-    waves_ = !gates_.empty();
+    // A room of the cellar counts its waves, also when it has none: then it is clear once its roots are gone.
+    waves_ = !gates_.empty() || setup_.room > 0;
     // The Rootmother stands on her tiles, her feet in the middle of their lower edge.
     int left = map_.width();
     int right = -1;
@@ -71,6 +72,7 @@ std::string World::load_map(std::string_view text, std::uint64_t seed, const Set
         }
     }
     if (right >= 0) spawn_rootmother({(left + right + 1) * kTile / 2, (bottom + 1) * kTile});
+    spawn_snags();
     return {};
 }
 
@@ -269,8 +271,14 @@ int World::distance_to(char tile, int pixels) const {
 // --- Loot ------------------------------------------------------------------------
 
 void World::drop(Loot kind, Vec at) {
-    pickups_.push_back({next_id_++, kind, at.x, at.y});
+    pickups_.push_back({next_id_++, kind, -1, at.x, at.y});
 }
+
+void World::drop_food(int food, Vec at) {
+    pickups_.push_back({next_id_++, Loot::Ore, food, at.x, at.y});
+}
+
+int World::level() const { return floor_spec(setup_.depth).level; }
 
 void World::step_pickups() {
     std::erase_if(pickups_, [this](Pickup &p) {
@@ -282,6 +290,11 @@ void World::step_pickups() {
         p.x += by.x;
         p.y += by.y;
         if (length(player_.pos() - p.pos()) > px(kPickupTaken)) return false;
+        if (p.food >= 0) {
+            ++setup_.food[static_cast<std::size_t>(p.food)];
+            event(EventType::Pickup, p.pos(), kLootCount + p.food);
+            return true;
+        }
         ++setup_.loot[static_cast<std::size_t>(p.kind)];
         event(EventType::Pickup, p.pos(), static_cast<int>(p.kind));
         return true;
@@ -297,10 +310,18 @@ void World::clear_room() {
         for (int x = 0; x < map_.width(); ++x) {
             if (map_.at(x, y) != 'k') continue;
             int place = 0;
+            const auto spot = [&] {
+                const Vec at = place_on(x, y + 1) + Vec{px(place % 6 * 7 - 17), px(place % 2 * 6 + place / 6 * 5)};
+                ++place;
+                return at;
+            };
             for (std::size_t kind = 0; kind < kChest.size(); ++kind) {
                 const int count = chest(static_cast<Loot>(kind), setup_.depth);
-                for (int i = 0; i < count; ++i, ++place) {
-                    drop(static_cast<Loot>(kind), place_on(x, y + 1) + Vec{px(place % 6 * 7 - 17), px(place % 2 * 6 + place / 6 * 5)});
+                for (int i = 0; i < count; ++i) drop(static_cast<Loot>(kind), spot());
+            }
+            if (const Room *here = room()) {
+                for (std::size_t food = 0; food < here->food.size(); ++food) {
+                    for (int i = 0; i < here->food[food]; ++i) drop_food(static_cast<int>(food), spot());
                 }
             }
         }
@@ -319,6 +340,7 @@ std::uint64_t World::checksum() const {
     add_int(player_.guard);
     add_int(wave_);
     for (const int count : setup_.food) add_int(count);
+    add_int(setup_.oiled);
     for (const int count : setup_.loot) add_int(count);
     add_int(static_cast<int>(pickups_.size()));
     for (const Enemy &e : enemies_) {
