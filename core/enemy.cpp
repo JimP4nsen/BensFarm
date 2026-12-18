@@ -164,6 +164,12 @@ void World::step_enemy(Enemy &e) {
     case EnemyState::Regrow:
         set_enemy_state(e, EnemyState::Chase);
         break;
+    case EnemyState::Pinned: // only the Rootmother and her roots, handled in step_rootmother()
+    case EnemyState::Tangled:
+    case EnemyState::Buried:
+    case EnemyState::Uprooting:
+    case EnemyState::Uprooted:
+        break;
     }
 }
 
