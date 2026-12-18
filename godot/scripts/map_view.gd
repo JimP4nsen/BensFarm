@@ -12,6 +12,7 @@ const PONDLIFE := preload("res://art/pondlife.png")
 const DUCK := preload("res://art/duck.png")
 const REEDS := preload("res://art/reeds.png")
 const CELLAR := preload("res://art/cellar.png")
+const CellarFixtures := preload("res://scripts/cellar_fixtures.gd")
 const CELLAR_WALLS := "Hbhwdknixg"  # the letters after H: something stands or hangs in front of it
 const CELLAR_COLUMNS := {":": 0, "P": 0, "o": 0, "U": 0, "Y": 0, "q": 0, "v": 0, "z": 0, "O": 0, "e": 3, "&": 0, "*": 0}  # the wall: 1 from above, 2 its front
 const HOUSE := preload("res://art/house.png")
@@ -101,8 +102,10 @@ const SHADOWS := {
 const SIDES := [Vector2i.UP, Vector2i.RIGHT, Vector2i.DOWN, Vector2i.LEFT]
 
 var things := Node2D.new()
+var props := {}  ## cell -> Sprite2D of what stands there, for Lights
 
 var _sim: WorldSim
+var _cellar_fixtures: CellarFixtures
 var _opening: Array[Sprite2D] = []
 var _well: Sprite2D
 var _lunch: Sprite2D
@@ -113,8 +116,10 @@ var _marks := {}   # tile -> Mark, over a person's head
 var _steps := 0
 
 
-func build(sim: WorldSim) -> void:
+func build(sim: WorldSim, integrate_cellar_fixtures: bool) -> void:
 	_sim = sim
+	if integrate_cellar_fixtures:
+		_cellar_fixtures = CellarFixtures.new()
 	things.y_sort_enabled = true
 	add_child(things)
 	_indoors = sim.find_tile("j").x >= 0
@@ -132,6 +137,11 @@ func build(sim: WorldSim) -> void:
 				feet.x += TILE / 2.0
 			if PROPS.has(tile):
 				var sprite := _add_prop(PROPS[tile], feet)
+				props[cell] = sprite
+				if tile in CELLAR_WALLS or tile in HOUSE_WALLS:
+					sprite.set_meta("flat", true)  # it hangs in the wall: no shadow on the floor
+				if _cellar_fixtures:
+					_cellar_fixtures.place(tile, sprite)
 				if tile == "W":
 					_well = sprite
 				if tile == "T":
@@ -147,7 +157,11 @@ func build(sim: WorldSim) -> void:
 				_add_prop(FENCE, feet, region)
 			elif OPENING.has(tile):
 				var frame: Vector2 = OPENING[tile].get_size() / Vector2(2, 1)
-				_opening.append(_add_prop(OPENING[tile], feet, Rect2(Vector2.ZERO, frame)))
+				var sprite := _add_prop(OPENING[tile], feet, Rect2(Vector2.ZERO, frame))
+				_opening.append(sprite)
+				sprite.set_meta("flat", true)  # in the wall
+				if _cellar_fixtures:
+					_cellar_fixtures.place(tile, sprite)
 			elif tile == "L":
 				var region := Rect2(Vector2(LUNCH_COLUMN * GARDEN_FRAME.x, 0), GARDEN_FRAME)
 				_lunch = _add_prop(GARDEN, feet, region)
@@ -236,6 +250,7 @@ func show_mark(tile: String, news: int) -> void:
 
 func _add_mark(head: Vector2) -> Mark:
 	var mark := Mark.new()
+	mark.material = Lights.unshaded()  # readable at night
 	mark.position = head - Vector2(0, 3)
 	mark.set_meta("y", mark.position.y)
 	mark.z_index = 1  # never behind a tree
@@ -288,6 +303,8 @@ func _draw() -> void:
 				_draw_detail(MEADOW, area.get_center())
 			elif terrain == 3:
 				_draw_pondlife(cell, tile, area, variation)
+	if _cellar_fixtures:
+		_cellar_fixtures.draw(self, CELLAR, size)
 	for y in size.y:
 		for x in size.x:
 			var tile := _tile(Vector2i(x, y))

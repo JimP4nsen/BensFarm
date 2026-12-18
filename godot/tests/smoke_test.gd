@@ -270,6 +270,10 @@ func check_menu(sim: WorldSim) -> void:
 	for i in 5:
 		await physics_frame
 	check(sim.get_player_timer() == before, "the game stands still")
+	for button: Button in main.menu._list.get_children():
+		if button.text == "Settings":
+			button.pressed.emit()
+	check(main.menu.visible and main.menu._title.text == "Settings", "the switches are in a list of their own")
 	var shake: bool = main.settings.shake
 	for button: Button in main.menu._list.get_children():
 		if button.text.begins_with("Screen shake"):

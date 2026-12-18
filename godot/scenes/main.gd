@@ -96,6 +96,8 @@ var _enemies := {}  # id -> EnemyView
 var _ground_fx: GroundFx
 var _fight_fx: FightFx
 var _boss: BossView  # in her room only
+var _lights: Lights
+var _shadows: Shadows
 var _cold_cuts := 0  # roots cut without fire in this fight: the first ones are explained
 var _field: FieldView
 var _work := FieldWork.new()
@@ -384,7 +386,7 @@ func _build(map_name: String, problem: String) -> void:
 		_map.queue_free()
 	_enemies.clear()
 	_map = MapView.new()
-	_map.build(sim)
+	_map.build(sim, map_name == ROOM % 1)
 	_map.scale = Vector2.ONE * WORLD_SCALE
 	add_child(_map)
 	_map.show_well(farm.has_well())
@@ -409,6 +411,15 @@ func _build(map_name: String, problem: String) -> void:
 		_boss.sim = sim
 		_map.add_child(_boss)
 		_map.move_child(_boss, 1)  # over the ground and its marks, under everybody
+	_lights = Lights.new()
+	_lights.build(sim, _map.props)
+	_map.add_child(_lights)
+	_shadows = Shadows.new()
+	_shadows.things = _map.things
+	_shadows.lights = _lights
+	_shadows.ben = _player
+	_map.add_child(_shadows)
+	_map.move_child(_shadows, _map.things.get_index())  # over the ground, under everybody
 	_fight_fx = FightFx.new()
 	_fight_fx.sim = sim
 	_map.add_child(_fight_fx)
@@ -507,11 +518,31 @@ func _show() -> void:
 			_enemies.erase(id)
 	_ground_fx.queue_redraw()
 	_map.show_people(sim.get_player_position())
-	_daylight.color = _light(farm.get_minute()) if is_outside() else Color.WHITE
+	_show_light()
 	_ground_fx.wet = lerpf(0.6, 0.25, clampf((farm.get_minute() - 6 * 60) / (12.0 * 60), 0.0, 1.0))
 	_shake = maxf(0.0, _shake * 0.86 - 0.05)
 	_camera.position = _player.position * WORLD_SCALE
 	_camera.offset = Vector2(randf_range(-1, 1), randf_range(-1, 1)) * _shake if settings.shake else Vector2.ZERO
+
+
+## The day's colour over everything, and the lights and shadows.
+func _show_light() -> void:
+	var day := _light(farm.get_minute())
+	var cellar := not is_peaceful()
+	var dark := 1.0 if cellar else Lights.darkness(day)
+	_lights.visible = settings.lights
+	_shadows.visible = settings.lights
+	if not settings.lights:
+		_daylight.color = day if is_outside() else Color.WHITE
+		return
+	if is_outside():
+		_daylight.color = day
+	elif area == HOME:
+		_daylight.color = Color.WHITE.lerp(Lights.HOUSE_AT_NIGHT, dark)
+	else:
+		_daylight.color = Lights.CELLAR
+	_lights.advance(sim, farm.get_minute(), dark, is_outside(), _player, cellar)
+	_shadows.advance()
 
 
 static func _light(minute: int) -> Color:
@@ -812,6 +843,7 @@ func _react() -> void:
 			WorldSim.EVENT_BRACE:
 				sfx.play("brace")
 				_fight_fx.burst(at, WARD, 14, 110.0, 3.0)
+				_lights.flash(at, WARD, 0.6, 10)
 				_jolt(3.0, 50, 0.6)
 			WorldSim.EVENT_GUARD:
 				sfx.play("guard")
@@ -827,12 +859,15 @@ func _react() -> void:
 				sfx.play("crash")
 				_fight_fx.burst(at, DUST, 12, 120.0, 4.0)
 				_fight_fx.burst(at, SPARK, 6, 100.0)
+				_lights.flash(at, SPARK, 0.5, 8)
 				_jolt(5.0, 60, 0.7)
 			WorldSim.EVENT_HIT:
 				var big := value >= 18
 				sfx.play("hit_heavy" if big else "hit")
 				_fight_fx.number(at, str(value), Color("ffd75a") if big else Color.WHITE, big)
 				_fight_fx.burst(at, SPARK, 10 if big else 5, 130.0 if big else 90.0)
+				if big:
+					_lights.flash(at + FightFx.HEIGHT, SPARK, 0.6, 8)
 				_jolt(5.0 if big else 2.0, 45 if big else 20, 0.7 if big else 0.3)
 			WorldSim.EVENT_KILL when value == WorldSim.ENEMY_ROOTMOTHER:
 				if _boss:
@@ -841,6 +876,7 @@ func _react() -> void:
 				sfx.play("kill")
 				_fight_fx.burst(at + Vector2(0, -24), PIECES[value], 60, 200.0, 5.0)
 				_fight_fx.burst(at + Vector2(0, -24), EMBERS, 30, 160.0, 3.0)
+				_lights.flash(at + Vector2(0, -24), EMBERS, 1.0, 40)
 				_jolt(12.0, 500, 1.0)
 			WorldSim.EVENT_KILL:
 				sfx.play("kill")
@@ -863,9 +899,11 @@ func _react() -> void:
 				_jolt(0.0, 25, 0.4)
 			WorldSim.EVENT_SHOOT:
 				sfx.play("shoot")
+			WorldSim.EVENT_SHOT_IMPACT:
+				_fight_fx.seed_impact(at, value == 1)
 			WorldSim.EVENT_REFLECT:
 				sfx.play("reflect")
-				_fight_fx.burst(at, Color.WHITE, 8, 120.0)
+				_fight_fx.seed_impact(at, true)
 				_jolt(2.0, 25, 0.5)
 			WorldSim.EVENT_SLAM:
 				sfx.play("slam")
@@ -898,6 +936,7 @@ func _react() -> void:
 			WorldSim.EVENT_IGNITE:
 				sfx.play("ignite")
 				_fight_fx.burst(at, EMBERS, 24, 110.0, 3.0)
+				_lights.flash(at, EMBERS, 0.9, 18)
 				_jolt(2.0, 40, 0.4)
 			WorldSim.EVENT_SEVER:
 				sfx.play("sever")
@@ -905,6 +944,7 @@ func _react() -> void:
 				if value == 1:
 					sfx.play("sizzle", 0.0)
 					_fight_fx.burst(at, EMBERS, 30, 150.0, 3.0)
+					_lights.flash(at, EMBERS, 1.0, 24)
 					_jolt(8.0, 160, 1.0)
 					if _boss and sim.get_boss().x > 1:
 						_boss.pat_embers(at)
@@ -982,11 +1022,7 @@ func open_menu() -> void:
 		items.append(["Journal", open_journal, true])
 		if area == FARM:
 			items.append(["Training room", enter.bind(TRAINING), true])
-	items.append(_switch("Sound", "sound"))
-	items.append(_switch("Vibration", "vibration"))
-	items.append(_switch("Screen shake", "shake"))
-	items.append([func() -> String: return "A button:  %s" % ("right" if settings.nintendo_labels else "bottom"),
-		_flip.bind("nintendo_labels"), false])
+	items.append(["Settings", open_settings, true])
 	if is_peaceful():
 		items.append(["Start a new game", _ask_start_over, true])
 	if OS.is_debug_build():
@@ -999,6 +1035,14 @@ func open_menu() -> void:
 		items.append(["Debug: show timing", func() -> void: _overlay.visible = not _overlay.visible, true])
 	items.append(["Quit", func() -> void: get_tree().quit(), true])
 	menu.open(items, "" if area in [TRAINING, BOSS] else "Saved every morning")
+
+
+## The switches, in a list of their own so that the pause menu fits on the screen.
+func open_settings() -> void:
+	menu.open([["Back", open_menu, true], _switch("Sound", "sound"), _switch("Vibration", "vibration"),
+		_switch("Screen shake", "shake"), _switch("Lights and shadows", "lights"),
+		[func() -> String: return "A button:  %s" % ("right" if settings.nintendo_labels else "bottom"),
+			_flip.bind("nintendo_labels"), false]], "Settings")
 
 
 func open_journal() -> void:

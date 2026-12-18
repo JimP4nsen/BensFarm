@@ -17,7 +17,7 @@ with CMake, for Windows and Android (Retroid Pocket 6). The plan is in `todo.md`
 - `tools/art/make_farm_art.py` - original M2 sprites for farming, trade, the cellar, and the winch
 - `tools/art/make_town_art.py` - first version of the town's people, houses and street furniture
 - `tools/art/make_home_art.py` - first version of the inside of the house, and the watering can
-- `godot/tools/` - scripts that save pictures of the fight, of the Rootmother's room (`boss_shots.gd`) and of the town
+- `godot/tools/` - scripts that save pictures of the fight, of the Rootmother's room (`boss_shots.gd`), of the town, and of light and shadows through the day (`light_shots.gd`)
 - `tools/art/make_training_art.py` - fallback sprites for the later waves and training room
 - `tools/art/make_boss_art.py` - fallback Rootmother sprite
 - `tools/audio/make_sounds.py` - the sound effects (`python tools/audio/make_sounds.py heave` makes only that one)

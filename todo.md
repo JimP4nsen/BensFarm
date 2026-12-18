@@ -382,6 +382,23 @@ Start with Ben's skill tree and second weapon. Use the same enemies and seed to 
 - [ ] Play from a new save and an upgraded one on Windows and Android. Check suspend, resume, backup recovery
       and frame times in the busiest fights. Back up the release key and test an upgrade before shipping both builds.
 
+## Light and shadows (built 2026-12-18)
+Only for the look; the core knows nothing of it. Settings (in the pause menu): "Lights and shadows".
+- `Lights` (`godot/scripts/lights.gd`): point lights by the letter of a prop (`SOURCES`): braziers, stove and forge
+  flicker; lamps and windows come on at dusk; daylight and moonlight fall through the house's windows. Moving lights:
+  a glow around Ben where it is dark, burning roots, short flashes on heavy hits and fire. The ground is dimmed by
+  the `CanvasModulate`: the day's colour outside, `CELLAR` in the cellar rooms, `HOUSE_AT_NIGHT` at night indoors.
+  The light fades smoothly: rings in steps looked banded on the Retroid (the owner liked the glow, not the steps).
+- `Shadows` (`godot/scripts/shadows.gd`): every sprite in `MapView.things` throws its own picture, black and slanted
+  from its feet. By day the sun (long to the left in the morning, short at noon, to the right in the evening), at
+  night and in the cellar the lights near it. Two `CanvasGroup`s, so overlapping shadows do not get darker twice.
+  Props in a wall have the meta `flat` and throw none. Pictures: `godot/tools/light_shots.gd`.
+- `FightFx` and the speech bubbles are unshaded: cuts, numbers and warnings stay as bright as by day.
+- Onion seeds have a pulsing glow and short orange trail. Batting them back turns them cyan. A flash and sparks
+  mark the point where a seed is deflected or hits its target. The projectile glow uses an additive layer in `FightFx`.
+- [ ] Owner checks on the Retroid: is the cellar too dark to read the enemies, are the sun's shadows too faint?
+- [ ] Not built: shadows end at the edge of the floor (in the house the bed's shadow reaches into the black outside).
+
 ## Decisions in M5
 - The Rootmother's four marks track two permanent cuts, the burning knot and the harvest. Her basket only thuds
   until Ben breaks the knot. Hitch does the pulling for either weapon.

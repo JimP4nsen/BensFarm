@@ -11,22 +11,53 @@ const CUT := Color("fff3c4")
 const WARD := Color("9fd4ff")
 const ROOT_DARK := Color("4a3218")
 const ROOT_LIGHT := Color("9a7440")
+const HOSTILE_SEED := Color("ff863d")
+const RETURNED_SEED := Color("6ce8ff")
+const FLASH_STEPS := 8
+const MAX_FLASHES := 12
 const HEIGHT := Vector2(0, -10)  # things fly this high above the ground
 const MAX_BITS := 240
 const NUMBER_STEPS := 40
 
 var sim: WorldSim
 
+var _glow_layer: Node2D
+var _shots := PackedFloat32Array()
+var _flashes: Array[Dictionary] = []  # {at, colour, start}
 var _bits: Array[Dictionary] = []     # {at, speed, age, life, colour, size}
 var _numbers: Array[Dictionary] = []  # {at, text, age, colour, size}
 var _ghosts: Array[Dictionary] = []   # {at, age}: the trail of a roll
 var _steps := 0
 
 
+func _ready() -> void:
+	material = Lights.unshaded()  # cuts, sparks and numbers stay as bright in the cellar as by day
+	var glow_material := Lights.unshaded()
+	glow_material.blend_mode = CanvasItemMaterial.BLEND_MODE_ADD
+	_glow_layer = Node2D.new()
+	_glow_layer.name = "Glow"
+	_glow_layer.material = glow_material
+	_glow_layer.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
+	_glow_layer.show_behind_parent = true
+	_glow_layer.draw.connect(_draw_seed_glow)
+	add_child(_glow_layer)
+
+
 func clear() -> void:
 	_bits.clear()
 	_numbers.clear()
 	_ghosts.clear()
+	_flashes.clear()
+
+
+## The same flash marks a seed shattering or changing direction when Ben bats it back.
+func seed_impact(at: Vector2, reflected: bool) -> void:
+	var colour := RETURNED_SEED if reflected else HOSTILE_SEED
+	if _flashes.size() == MAX_FLASHES:
+		_flashes.pop_front()
+	_flashes.append({at = at + HEIGHT, colour = colour, start = _steps})
+	burst(at, colour, 12, 180.0, 3.0)
+	burst(at, Color.WHITE, 5, 135.0, 2.0)
 
 
 func burst(at: Vector2, colour: Color, count: int, speed := 90.0, size := 2.0) -> void:
@@ -43,6 +74,10 @@ func number(at: Vector2, text: String, colour: Color, big := false) -> void:
 ## Called once per physics step.
 func advance() -> void:
 	_steps += 1
+	_shots = sim.get_shots()
+	if not _flashes.is_empty():
+		_flashes = _flashes.filter(func(flash: Dictionary) -> bool: return _steps - flash.start < FLASH_STEPS)
+	_glow_layer.queue_redraw()
 	for bit in _bits:
 		bit.age += 1
 		bit.at += bit.speed / Engine.physics_ticks_per_second
@@ -148,14 +183,33 @@ func _draw_rope() -> void:
 	draw_circle(to, 2.0, Color("d8dee8"))
 
 
+func _draw_seed_glow() -> void:
+	var glow := Lights.texture()
+	for i in range(0, _shots.size(), WorldSim.SHOT_STRIDE):
+		var at := Vector2(_shots[i + 1], _shots[i + 2]) + HEIGHT
+		var colour := RETURNED_SEED if _shots[i + 5] > 0.0 else HOSTILE_SEED
+		var pulse := 0.5 + 0.5 * sin(_steps * 0.28 + _shots[i] * 0.9)
+		var radius := Vector2.ONE * lerpf(11.0, 14.0, pulse)
+		_glow_layer.draw_texture_rect(glow, Rect2(at - radius, radius * 2.0), false, Color(colour, 0.65))
+	for flash in _flashes:
+		var progress := (_steps - int(flash.start)) / float(FLASH_STEPS)
+		var radius := Vector2.ONE * lerpf(9.0, 21.0, progress)
+		_glow_layer.draw_texture_rect(glow, Rect2(flash.at - radius, radius * 2.0), false,
+			Color(flash.colour, 0.95 * (1.0 - progress)))
+
+
 func _draw_seeds() -> void:
-	var shots := sim.get_shots()
-	for i in range(0, shots.size(), WorldSim.SHOT_STRIDE):
-		var at := Vector2(shots[i + 1], shots[i + 2]) + HEIGHT
-		var direction := Vector2(shots[i + 3], shots[i + 4])
-		var ours := shots[i + 5] > 0.0
-		draw_line(at, at - direction * (16.0 if ours else 8.0), Color(CUT if ours else Color("ff8a4a"), 0.5), 3.0)
-		draw_texture_rect(SEED, Rect2(at - Vector2(4, 4), Vector2(8, 8)), false, Color.WHITE if ours else Color("ffd0b0"))
+	for i in range(0, _shots.size(), WorldSim.SHOT_STRIDE):
+		var at := Vector2(_shots[i + 1], _shots[i + 2]) + HEIGHT
+		var direction := Vector2(_shots[i + 3], _shots[i + 4])
+		var reflected := _shots[i + 5] > 0.0
+		var colour := RETURNED_SEED if reflected else HOSTILE_SEED
+		var tail := direction * (16.0 if reflected else 11.0)
+		draw_line(at, at - tail, Color(colour, 0.5), 2.0)
+		draw_line(at, at - tail * 0.55, Color(colour, 0.85), 3.0)
+		draw_texture_rect(SEED, Rect2(at - Vector2(4, 4), Vector2(8, 8)), false,
+			Color("b8f5ff") if reflected else Color("ffd0b0"))
+		draw_rect(Rect2(at - Vector2(1.5, 1.5), Vector2(2.5, 2.5)), Color("fff3d4"))
 
 
 func _draw_enemies() -> void:
