@@ -271,10 +271,10 @@ func _burn(points: PackedVector2Array, fire: int, coals: Vector2) -> void:
 func _warn_line(at: Vector2, dir: Vector2, length: float, progress: float, locked: bool) -> void:
 	var half := dir.orthogonal() * sim.get_lash_width()
 	var end := at + dir * length
-	var colour := Color(GroundFx.LOCKED, 0.36) if locked else Color(GroundFx.WARN, 0.15 + 0.22 * progress)
+	var colour := Color(GroundFx.LOCKED, 0.42) if locked else Color(GroundFx.WARN, 0.15 + 0.22 * progress)
 	GroundFx.draw_lane(self, at, end, half, colour)
-	if locked:
-		draw_polyline([at + half, end + half, end - half, at - half], Color(GroundFx.LOCKED, 0.62), 0.75)
+	GroundFx.draw_flow(self, at, end, half, Color(GroundFx.LOCKED if locked else GroundFx.WARN, 0.7),
+			1.6 if locked else 0.7)
 
 
 ## The arc a sweep will go over.
@@ -284,7 +284,7 @@ func _warn_arc(at: Vector2, dir: Vector2, length: float, arc: float, progress: f
 	for k in PARTS + 1:
 		points.append(at + dir.rotated(arc * k / PARTS) * length)
 	draw_colored_polygon(points, Color(GroundFx.WARN, 0.08 + 0.16 * progress))
-	draw_polyline(points.slice(1), Color(GroundFx.WARN, 0.3 + 0.28 * progress), 1.0)
+	GroundFx.draw_glow_line(self, points.slice(1), Color(GroundFx.WARN, 0.3 + 0.28 * progress), 1.0)
 
 
 func _health(at: Vector2, health: float) -> void:

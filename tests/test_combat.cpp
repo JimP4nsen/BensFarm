@@ -31,6 +31,7 @@ std::string hall(char in_the_hall = ':') {
 World empty_hall(char in_the_hall = ':') {
     World w;
     CHECK(w.load_map(hall(in_the_hall)).empty());
+    w.no_crits(); // these count damage exactly
     return w;
 }
 
@@ -43,6 +44,7 @@ Setup holding(Weapon weapon) {
 World hammer_hall() {
     World w;
     CHECK(w.load_map(hall(), 1, holding(Weapon::Hammer)).empty());
+    w.no_crits(); // these count damage exactly
     return w;
 }
 
@@ -524,6 +526,7 @@ TEST(the_hammer_is_slower_but_fells_a_turnip_in_one_blow) {
     const auto first_hit = [](Weapon weapon) {
         World w;
         CHECK(w.load_map(hall(), 1, holding(weapon)).empty());
+        w.no_crits(); // these count damage exactly
         const int id = place(w, EnemyKind::Turnip, 26);
         steps(w, kEmergeSteps + 1);
         w.step(press(kAttack));
@@ -575,6 +578,7 @@ TEST(the_hammer_knocks_one_enemy_into_the_next) {
 TEST(what_the_hammer_sends_into_a_wall_gets_hurt) {
     World w;
     CHECK(w.load_map("HHHHHHH\nH@::::H\nHHHHHHH\n", 1, holding(Weapon::Hammer)).empty());
+    w.no_crits(); // these count damage exactly
     w.stop_waves();
     const int id = place(w, EnemyKind::Spud, 28);
     steps(w, kEmergeSteps + 1);
@@ -616,6 +620,7 @@ namespace {
 std::pair<World, int> facing(Weapon weapon, EnemyKind kind, int distance) {
     World w;
     CHECK(w.load_map(hall(), 1, holding(weapon)).empty());
+    w.no_crits(); // these count damage exactly
     w.stop_waves();
     const int id = place(w, kind, distance);
     steps(w, kEmergeSteps + 1);
@@ -706,6 +711,7 @@ TEST(the_spear_reaches_further_and_its_tip_hits_harder) {
 TEST(the_spear_is_narrow_but_hits_everything_along_its_line) {
     World w;
     CHECK(w.load_map(hall(), 1, holding(Weapon::Spear)).empty());
+    w.no_crits(); // these count damage exactly
     w.stop_waves();
     const int near = place(w, EnemyKind::Cask, 24);
     const int far = place(w, EnemyKind::Cask, 48);
@@ -754,6 +760,7 @@ World skilled_hall(Skill skill, Weapon weapon = Weapon::Scythe, char in_the_hall
     setup.skill = skill;
     World w;
     CHECK(w.load_map(hall(in_the_hall), 1, setup).empty());
+    w.no_crits(); // these count damage exactly
     return w;
 }
 
@@ -929,6 +936,7 @@ World active_hall(Active active, Weapon weapon = Weapon::Scythe) {
     setup.slots[0] = active;
     World w;
     CHECK(w.load_map(hall(), 1, setup).empty());
+    w.no_crits(); // these count damage exactly
     w.stop_waves();
     return w;
 }
@@ -1030,6 +1038,7 @@ World move_hall(Active move, Variant variant = Variant::None, char in_the_hall =
     setup.variants[static_cast<std::size_t>(move)] = variant;
     World w;
     CHECK(w.load_map(hall(in_the_hall), 1, setup).empty());
+    w.no_crits(); // these count damage exactly
     w.stop_waves();
     return w;
 }
@@ -1040,6 +1049,7 @@ World rope_hall(Skill skill, Variant variant, char in_the_hall = ':') {
     setup.skill_variant = variant;
     World w;
     CHECK(w.load_map(hall(in_the_hall), 1, setup).empty());
+    w.no_crits(); // these count damage exactly
     return w;
 }
 
@@ -1150,6 +1160,7 @@ TEST(three_buttons_each_with_its_own_pause) {
     setup.slots = {Active::Thorns, Active::Spores, Active::Seedling};
     World w;
     CHECK(w.load_map(hall(), 1, setup).empty());
+    w.no_crits(); // these count damage exactly
     w.stop_waves();
     w.step(press(kSlotButtons[1]));
     CHECK(saw(w, EventType::Spores));
@@ -1345,5 +1356,321 @@ TEST(every_r2_skill_helps_the_bot) {
             CHECK(waves[active] * 20 >= waves[0] * 19);
             for (int other = 1; other < kActiveCount; ++other) CHECK(waves[active] * 3 >= waves[other] * 2);
         }
+    }
+}
+
+// --- Special attacks: one for each weapon -----------------------------------------------------------
+
+namespace {
+
+// Ben with this weapon and its special learned, in the hall without waves.
+World special_hall(Weapon weapon, bool known = true) {
+    Setup setup = holding(weapon);
+    setup.special = known;
+    World w;
+    CHECK(w.load_map(hall(), 1, setup).empty());
+    w.no_crits(); // these count damage exactly
+    w.stop_waves();
+    return w;
+}
+
+// Fills the bar and holds the heavy attack, aimed right, until the special is ready.
+void hold_special(World &w) {
+    w.fill_power();
+    for (int i = 0; i < 200 && !w.special_held(); ++i) w.step(press(kAttack));
+    CHECK(w.special_held());
+}
+
+// Holds on for a while: enemies placed meanwhile come up.
+void hold_on(World &w, int count) {
+    for (int i = 0; i < count; ++i) w.step(press(kAttack));
+}
+
+// Lets go: the special begins.
+bool let_go(World &w) {
+    w.step(press(0));
+    return saw(w, EventType::Special);
+}
+
+} // namespace
+
+TEST(the_weapons_blows_fill_the_bar_and_count_as_mastery) {
+    auto [w, id] = facing(Weapon::Scythe, EnemyKind::Cask, 24);
+    w.step(press(kAttack));
+    CHECK(until(w, EventType::Hit, 12));
+    CHECK_EQ(w.setup().mastery, spec(Weapon::Scythe).swings[0].damage);
+    CHECK_EQ(w.player().power, 0); // the special is not learned: no bar
+    (void)id;
+
+    World known = special_hall(Weapon::Scythe);
+    place(known, EnemyKind::Cask, 24);
+    steps(known, kEmergeSteps + 1);
+    known.step(press(kAttack));
+    CHECK(until(known, EventType::Hit, 12));
+    CHECK_EQ(known.player().power, spec(Weapon::Scythe).swings[0].damage);
+    // The skills' cuts are not the weapon's: neither bar nor mastery.
+    Setup notch = holding(Weapon::Scythe);
+    notch.special = true;
+    notch.slots[0] = Active::Bleed;
+    World cut;
+    CHECK(cut.load_map(hall(), 1, notch).empty());
+    cut.no_crits(); // these count damage exactly
+    cut.stop_waves();
+    place(cut, EnemyKind::Cask, 24);
+    steps(cut, kEmergeSteps + 1);
+    cut.step(press(kActive));
+    CHECK(until(cut, EventType::Hit, 12));
+    CHECK_EQ(cut.setup().mastery, 0);
+    CHECK_EQ(cut.player().power, 0);
+}
+
+TEST(holding_on_past_the_charge_readies_the_special_only_with_a_full_bar) {
+    World w = special_hall(Weapon::Scythe);
+    for (int held = 0; held < spec(Weapon::Scythe).charge + kSpecialHold + 20; ++held) {
+        w.step(press(kAttack));
+        CHECK(!saw(w, EventType::SpecialReady));
+    }
+    w.step({});
+    CHECK(w.player().state == PlayerState::Swing && w.player().swing == kHeavy); // only the heavy swing
+
+    steps(w, 60);
+    w.fill_power();
+    bool ready = false;
+    for (int i = 0; i < 120 && !ready; ++i) {
+        w.step(press(kAttack));
+        ready = saw(w, EventType::SpecialReady);
+    }
+    CHECK(ready && w.special_held());
+    w.step({});
+    CHECK(saw(w, EventType::Special));
+    CHECK(w.player().state == PlayerState::Special);
+    CHECK_EQ(w.player().power, 0); // the bar empties
+
+    // Let go a little too early, and it is the heavy swing; the bar stays full.
+    World early = special_hall(Weapon::Scythe);
+    early.fill_power();
+    for (int i = 0; i < 200 && early.player().state != PlayerState::Charge; ++i) early.step(press(kAttack));
+    hold_on(early, spec(Weapon::Scythe).charge + kSpecialHold - 4);
+    early.step({});
+    CHECK(early.player().swing == kHeavy && early.special_ready());
+    // Not learned: a full bar does not count, and holding on is only the heavy swing.
+    World unknown = special_hall(Weapon::Scythe, false);
+    unknown.fill_power();
+    CHECK(!unknown.special_ready());
+}
+
+TEST(the_whirlwind_cuts_all_round_while_ben_walks) {
+    World w = special_hall(Weapon::Scythe);
+    hold_special(w);
+    const int right = place(w, EnemyKind::Turnip, 26);
+    const int left = place(w, EnemyKind::Turnip, -26);
+    const int below = w.spawn(EnemyKind::Turnip, w.player().x, w.player().y + px(24));
+    hold_on(w, kEmergeSteps + 1);
+    CHECK(let_go(w));
+    int turns = 0;
+    for (int i = 0; i < 300 && w.player().state == PlayerState::Special; ++i) {
+        w.step({});
+        turns += count(w, EventType::Swing, kSpecial);
+    }
+    CHECK_EQ(turns, kWhirlSteps / kWhirlEvery);
+    CHECK(!find(w, right) && !find(w, left) && !find(w, below)); // three turnips all round fell
+    CHECK(w.player().state == PlayerState::Walk);
+    CHECK(w.setup().mastery >= 3 * spec(EnemyKind::Turnip).health); // the special counts too
+
+    // He walks with it, slowly; a roll ends it at once.
+    World roll = special_hall(Weapon::Scythe);
+    hold_special(roll);
+    CHECK(let_go(roll));
+    const int from = roll.player().x;
+    steps(roll, 30, kRight);
+    CHECK(roll.player().state == PlayerState::Special);
+    CHECK(roll.player().x - from >= kWhirlSpeed * 28 && roll.player().x - from <= kWhirlSpeed * 30);
+    roll.step(press(kDodge));
+    CHECK(roll.player().state == PlayerState::Dodge);
+}
+
+TEST(the_earthquake_flings_what_stands_on_its_line) {
+    World w = special_hall(Weapon::Hammer);
+    hold_special(w);
+    const int near = place(w, EnemyKind::Spud, 40); // its lid faces him: the floor does not care
+    const int far = place(w, EnemyKind::Cask, 96);
+    const int beside = w.spawn(EnemyKind::Spud, w.player().x + px(40), w.player().y + px(44));
+    hold_on(w, kEmergeSteps + 1);
+    CHECK(let_go(w));
+    CHECK(until(w, EventType::Quake, kQuakeWindup + 2));
+    bool flung = false;
+    for (int i = 0; i < kQuakeSteps && w.player().state == PlayerState::Special; ++i) {
+        CHECK(!saw(w, EventType::Block));
+        w.step({});
+        if (const Enemy *e = find(w, near)) flung = flung || e->flung > 0;
+    }
+    const Swing &quake = kSpecialSwings[static_cast<std::size_t>(Weapon::Hammer)];
+    CHECK(flung);
+    CHECK(find(w, near)->health <= spec(EnemyKind::Spud).health - quake.damage);
+    CHECK_EQ(find(w, far)->health, spec(EnemyKind::Cask).health - quake.damage);
+    CHECK_EQ(find(w, beside)->health, spec(EnemyKind::Spud).health);
+}
+
+TEST(the_flurry_cuts_three_times_and_breaks_any_windup) {
+    World w = special_hall(Weapon::Sword);
+    hold_special(w);
+    const int spud = place(w, EnemyKind::Spud, 32);
+    // Holding on until it has just begun to wind up, when the sword's plain blow would only meet the lid.
+    for (int i = 0; i < 300; ++i) {
+        const Enemy *e = find(w, spud);
+        if (e->state == EnemyState::Windup && e->timer >= 2) break;
+        w.step(press(kAttack));
+    }
+    CHECK(find(w, spud)->state == EnemyState::Windup);
+    CHECK(find(w, spud)->timer < spec(EnemyKind::Spud).windup - kAimLockSteps);
+    CHECK(let_go(w));
+    int cuts = 0;
+    bool broke = false;
+    for (int i = 0; i < 60; ++i) {
+        cuts += count(w, EventType::Swing, kSpecial);
+        broke = broke || saw(w, EventType::Interrupt);
+        CHECK(!saw(w, EventType::Block) && !saw(w, EventType::PlayerHurt));
+        w.step({});
+    }
+    const Swing &flurry = kSpecialSwings[static_cast<std::size_t>(Weapon::Sword)];
+    CHECK_EQ(cuts, kFlurryCuts);
+    CHECK(broke);
+    CHECK_EQ(find(w, spud)->health, spec(EnemyKind::Spud).health - kFlurryCuts * flurry.damage);
+}
+
+TEST(the_vault_leaps_over_a_cask_and_thrusts_at_it_from_behind) {
+    World w = special_hall(Weapon::Spear);
+    hold_special(w);
+    const int cask = place(w, EnemyKind::Cask, 30);
+    hold_on(w, kEmergeSteps + 1);
+    CHECK(let_go(w));
+    CHECK(saw(w, EventType::Vault));
+    for (int i = 0; i < kVaultSteps + 1 && w.player().state == PlayerState::Special; ++i) {
+        w.step({});
+        CHECK(!saw(w, EventType::PlayerHurt));
+    }
+    CHECK(w.player().x > find(w, cask)->x + px(20));             // beyond it
+    CHECK(w.player().swing == kSpecial && w.player().dir.x < 0); // and thrusts back
+    CHECK(until(w, EventType::Hit, 12));
+    CHECK(find(w, cask)->health < spec(EnemyKind::Cask).health);
+
+    // Nobody in front: a plain leap.
+    World plain = special_hall(Weapon::Spear);
+    hold_special(plain);
+    const int from = plain.player().x;
+    CHECK(let_go(plain));
+    steps(plain, kVaultSteps);
+    CHECK(plain.player().x - from >= px(kVaultPlain - 4) && plain.player().x - from <= px(kVaultPlain + 4));
+
+    // Nothing hurts him in the air: a cask that has just begun to roll at him.
+    World air = special_hall(Weapon::Spear);
+    hold_special(air);
+    const int roller = place(air, EnemyKind::Cask, 60);
+    for (int i = 0; i < 400; ++i) {
+        const Enemy *e = find(air, roller);
+        if (e->state == EnemyState::Act) break;
+        air.step(press(kAttack));
+    }
+    CHECK(find(air, roller)->state == EnemyState::Act);
+    CHECK(let_go(air));
+    bool passed = false;
+    for (int i = 0; i < kVaultSteps + 30; ++i) {
+        CHECK(!saw(air, EventType::PlayerHurt));
+        passed = passed || find(air, roller)->x < air.player().x;
+        air.step({});
+    }
+    CHECK(passed);
+}
+
+TEST(specials_are_in_the_replay) {
+    Setup setup = holding(Weapon::Hammer);
+    setup.special = true;
+    setup.mastery = 330;
+    const BotRun run = play_bot(6, 12, 60 * 60, setup);
+    Replay read;
+    CHECK(parse_replay(format_replay(run.replay), read).empty());
+    CHECK(read.setup.special && read.setup.mastery == 330);
+    CHECK(run_replay(read).checksum() == read.expect);
+    CHECK(run.world.setup().mastery > 330);
+    // Recorded before the specials: none.
+    Replay old;
+    CHECK(parse_replay("setup 1 0 100 0 0 0 0 0 0 1 2 0 0 0 0 0 1 0 2 3 0 0 0 0 0 0 0\nrow #@#\n", old).empty());
+    CHECK(!old.setup.special && old.setup.mastery == 0);
+    CHECK(!parse_replay("setup 1 0 100 0 0 0 0 0 0 1 2 0 0 0 0 0 1 0 2 3 0 0 0 0 0 0 0 2\nrow #@#\n", old).empty());
+}
+
+// A learned special must not cost the bot more than a tenth (it does not play to them, as it does not to the variants),
+// and none may simply win. Printed for the playtest.
+TEST(no_special_costs_the_bot_much) {
+    constexpr int kSeeds = 16;
+    int with[kWeaponCount]{};
+    for (int weapon = 0; weapon < kWeaponCount; ++weapon) {
+        int waves[2]{};
+        int specials = 0;
+        for (int known = 0; known < 2; ++known) {
+            Setup setup = holding(static_cast<Weapon>(weapon));
+            setup.special = known == 1;
+            for (std::uint64_t seed = 1; seed <= kSeeds; ++seed) {
+                World w;
+                CHECK(w.load_map(training_map(), seed, setup).empty());
+                for (int i = 0; i < 60 * 60 * 5 && w.player().state != PlayerState::Dead; ++i) {
+                    w.step(bf_test::bot_input(w, i, 12));
+                    if (known) specials += saw(w, EventType::Special);
+                }
+                waves[known] += w.wave();
+            }
+        }
+        with[weapon] = waves[1];
+        std::printf("  bot, rolling, %s: wave %d.%d without its special, %d.%d with it (%.1f specials a run)\n",
+                    bf_test::weapon_name(weapon), waves[0] / kSeeds, waves[0] % kSeeds * 10 / kSeeds, waves[1] / kSeeds,
+                    waves[1] % kSeeds * 10 / kSeeds, specials / static_cast<double>(kSeeds));
+        CHECK(specials > 0);
+        CHECK(waves[1] * 10 >= waves[0] * 9);
+    }
+    for (int weapon = 0; weapon < kWeaponCount; ++weapon) {
+        for (int other = 0; other < kWeaponCount; ++other) CHECK(with[weapon] * 3 >= with[other] * 2);
+    }
+}
+
+// --- Critical hits -------------------------------------------------------------------------------------
+
+TEST(some_blows_are_critical_and_land_half_as_hard_again) {
+    World w;
+    CHECK(w.load_map(hall()).empty()); // crits as in the game
+    w.stop_waves();
+    int crits = 0;
+    int blows = 0;
+    for (int round = 0; round < 200; ++round) {
+        const int id = place(w, EnemyKind::Turnip, 24);
+        steps(w, kEmergeSteps + 1);
+        for (int i = 0; i < 400 && find(w, id); ++i) {
+            w.step(press(i % 2 ? 0 : kAttack));
+            int crit = -1;
+            for (const Event &e : w.events()) {
+                if (e.type == EventType::Crit) crit = e.value;
+                if (e.type != EventType::Hit) continue;
+                ++blows;
+                if (crit < 0) continue;
+                ++crits;
+                CHECK(e.value == crit || e.value == 2 * crit); // the Crit comes with its Hit (doubled when stunned)
+                CHECK(crit == swing_of(Weapon::Scythe, 0).damage * (100 + kCritDamage) / 100 ||
+                      crit == swing_of(Weapon::Scythe, 2).damage * (100 + kCritDamage) / 100);
+                crit = -1;
+            }
+        }
+    }
+    std::printf("  critical hits: %d of %d blows\n", crits, blows);
+    CHECK(blows > 300);
+    CHECK(crits * 100 >= blows * 5 && crits * 100 <= blows * 15); // about one in ten
+
+    // A lid that stops the blow, or a stump, is never critical.
+    World lid;
+    CHECK(lid.load_map(hall()).empty());
+    lid.stop_waves();
+    place(lid, EnemyKind::Spud, 30);
+    steps(lid, kEmergeSteps + 1);
+    for (int i = 0; i < 600; ++i) {
+        lid.step(press(i % 2 ? 0 : kAttack));
+        if (saw(lid, EventType::Block)) CHECK(!saw(lid, EventType::Crit));
     }
 }

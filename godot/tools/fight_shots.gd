@@ -5,6 +5,8 @@ extends SceneTree
 ##   godot --path godot --script res://tools/fight_shots.gd -- <folder> [seconds] [seconds between pictures] [scythe|hammer|sword|spear]
 ##       [blade|ward|wild|<moves>]
 ## <moves>: up to three of counter, bash, spores, bleed, thorns, seedling, with commas: on R2, L1, L2.
+##       [special]: the weapon's special every few seconds (the bar is filled for it); pictures at its moments
+##       instead of every few seconds: ready to let go, and three times while it lasts.
 
 
 func _initialize() -> void:
@@ -34,13 +36,39 @@ func _run() -> void:
 		for slot in mini(moves.size(), WorldSim.SLOTS):
 			main._training_slots[slot] = maxi(0, Trade.ACTIVES.map(func(a: Array) -> String: return a[0].to_lower()).find(moves[slot]))
 		main.enter("training", 5)
+	var special := args.size() > 5 and args[5] == "special"
+	var shots := 0
+	var since := 0  # steps since the special began, -1 while there is none
 	for i in steps:
-		_play(main.sim, i)
+		var sim: WorldSim = main.sim
+		var shoot := i % between == between - 1 and not special
+		if special:
+			if i % 360 == 180 and sim.get_power() < 1.0:
+				sim.fill_power()
+			var going := sim.get_player_state() == WorldSim.STATE_SPECIAL or sim.get_swing() == WorldSim.SPECIAL
+			since = since + 1 if going and since >= 0 else 0 if going else -1
+			shoot = since in [3, 14, 30] or (sim.is_special_ready() and i % 30 == 0)
+		if special and sim.get_power() >= 1.0 and sim.get_player_state() in [WorldSim.STATE_WALK, WorldSim.STATE_SWING,
+				WorldSim.STATE_CHARGE] and _closest(sim) < 70.0:
+			_hold("attack", not sim.is_special_ready())  # hold on until the gold glow, then let go
+		else:
+			_play(sim, i)
 		await physics_frame
-		if i % between == between - 1:
+		if shoot:
 			await process_frame
-			root.get_texture().get_image().save_png("%s/fight_%03d.png" % [args[0], i / between])
+			root.get_texture().get_image().save_png("%s/fight_%03d.png" % [args[0], shots])
+			shots += 1
 	quit()
+
+
+func _closest(sim: WorldSim) -> float:
+	var me := sim.get_player_position()
+	var enemies := sim.get_enemies()
+	var best := INF
+	for i in range(0, enemies.size(), WorldSim.ENEMY_STRIDE):
+		if int(enemies[i + 4]) != WorldSim.ENEMY_EMERGE:
+			best = minf(best, me.distance_to(Vector2(enemies[i + 2], enemies[i + 3])))
+	return best
 
 
 func _play(sim: WorldSim, step: int) -> void:

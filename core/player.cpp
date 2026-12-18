@@ -58,8 +58,13 @@ void World::step_player(const Input &input) {
     case PlayerState::Charge:
         if (try_dodge(move) || try_hitch(input, move) || try_active(input, move)) break;
         if (p.timer == weapon().charge) event(EventType::ChargeReady, p.pos());
+        if (special_ready() && p.timer == weapon().charge + kSpecialHold) {
+            event(EventType::SpecialReady, p.pos(), static_cast<int>(setup_.held));
+        }
         if (!(input.buttons & kAttack)) {
-            if (p.timer >= weapon().charge) {
+            if (special_held()) {
+                start_special(input, move);
+            } else if (p.timer >= weapon().charge) {
                 start_swing(kHeavy, input, move);
             } else {
                 set_player_state(PlayerState::Walk);
@@ -93,6 +98,9 @@ void World::step_player(const Input &input) {
         break;
     case PlayerState::Bash:
         step_bash();
+        break;
+    case PlayerState::Special:
+        step_special(move);
         break;
     case PlayerState::Dead:
         break;
@@ -173,10 +181,11 @@ void World::step_swing(const Input &input, Vec move) {
     if (p.timer <= active_end && swing.lunge > 0) move_player(with_length(p.dir, swing.lunge));
     if (p.timer == swing.windup + 1) event(EventType::Impact, p.pos() + with_length(p.dir, px(swing.reach * 2 / 3)), p.swing);
     if (p.timer > swing.windup && p.timer <= active_end) apply_swing(swing);
-    if (p.timer >= swing.chain && p.swing == kCut && p.cuts > 0) { // Double cut, Riposte: the next one at once
+    // Double cut, Riposte, the sword's flurry: the next cut at once.
+    if (p.timer >= swing.chain && (p.swing == kCut || p.swing == kSpecial) && p.cuts > 0) {
         --p.cuts;
-        p.dir = aim_help(p.dir, kCutSwing.reach + kAimHelpExtra, kAimHelpCos);
-        start_cut();
+        p.dir = aim_help(p.dir, swing.reach + kAimHelpExtra, kAimHelpCos);
+        start_cut(p.swing);
         return;
     }
     if (p.timer >= swing.chain) {
@@ -218,12 +227,18 @@ void World::apply_swing(const Swing &swing) {
         int poise = swing.poise;
         // The sword: in the last steps of a windup, when the enemy no longer turns after Ben, its attack is broken
         // off, also through a spud's lid. Earlier it is an ordinary blow.
-        if (swing.interrupt && e.state == EnemyState::Windup && !spec(e.kind).anchored &&
-            e.timer > spec(e.kind).windup - kAimLockSteps) {
+        // The flurry breaks it off at any time of the windup, and goes through a spud's lid.
+        const bool late = e.timer > spec(e.kind).windup - kAimLockSteps || swing.breaks;
+        if (swing.interrupt && e.state == EnemyState::Windup && !spec(e.kind).anchored && late) {
             poise = std::max(poise, spec(e.kind).poise - e.poise_lost);
             event(EventType::Interrupt, e.pos());
+        } else if (swing.breaks && e.kind == EnemyKind::Spud) {
+            poise = std::max(poise, spec(e.kind).poise - e.poise_lost);
         }
-        hit_enemy(e, strength(damage), poise, with_length(away.zero() ? player_.dir : away, swing.knock));
+        const Vec knock = with_length(away.zero() ? player_.dir : away, swing.knock);
+        damage = critical(damage, e, poise, knock);
+        hit_enemy(e, strength(damage), poise, knock);
+        landed(player_.swing, damage);
         if (player_.swing == kNotch && e.health > 0) {
             const Variant v = setup_.variant(Active::Bleed);
             bleed(e, v == Variant::A ? kDeepBleedSteps : kBleedSteps, v == Variant::B);
@@ -362,6 +377,124 @@ void World::step_bash() {
         }
     }
     if (p.timer >= kBashSteps) set_player_state(PlayerState::Walk); // the charge recovers faster
+}
+
+// --- Special attacks ------------------------------------------------------------
+
+bool World::special_ready() const { return setup_.special && player_.power >= kPowerFull; }
+
+bool World::special_held() const {
+    return player_.state == PlayerState::Charge && special_ready() && player_.timer >= weapon().charge + kSpecialHold;
+}
+
+int World::special_steps() const {
+    switch (setup_.held) {
+    case Weapon::Scythe: return kWhirlSteps;
+    case Weapon::Hammer: return kQuakeSteps;
+    case Weapon::Sword: return 0;
+    case Weapon::Spear: return kVaultSteps;
+    }
+    return 0;
+}
+
+// The damage of what lands is mastery of the weapon; the weapon's own blows fill the bar too. The skills' cuts are not
+// the weapon's.
+void World::landed(int swing, int damage) {
+    if (swing >= kCut && swing != kSpecial) return;
+    setup_.mastery += damage;
+    if (swing != kSpecial && setup_.special) player_.power = std::min(kPowerFull, player_.power + damage);
+}
+
+void World::start_special(const Input &input, Vec move) {
+    Player &p = player_;
+    p.power = 0;
+    attack_buffer_ = 0;
+    const Weapon held = setup_.held;
+    const int range = held == Weapon::Spear ? kVaultReach : swing_spec(kSpecial).reach + kAimHelpExtra;
+    p.dir = aim_help(aim(input, move), range, kAimHelpCos);
+    p.facing = facing_of(p.dir, p.facing);
+    event(EventType::Special, p.pos(), static_cast<int>(held));
+    if (held == Weapon::Sword) {
+        p.cuts = kFlurryCuts - 1;
+        start_cut(kSpecial);
+        return;
+    }
+    p.swing = kSpecial;
+    set_player_state(PlayerState::Special);
+    if (held != Weapon::Spear) return;
+    // Over the closest one in front, to land a little beyond it; with nobody there, a plain leap.
+    int far = px(kVaultPlain);
+    int closest = px(kVaultReach) + 1;
+    for (const Enemy &e : enemies_) {
+        if (e.health <= 0 || e.state == EnemyState::Emerge) continue;
+        const Vec to = e.pos() - p.pos();
+        const int edge = length(to) - px(spec(e.kind).radius);
+        if (edge >= closest || to.zero() || cosine(p.dir, to) < kAimHelpCos) continue;
+        closest = edge;
+        far = length(to) + px(kVaultPast);
+    }
+    p.leap = with_length(p.dir, far / kVaultSteps);
+    event(EventType::Vault, p.pos());
+}
+
+void World::step_special(Vec move) {
+    Player &p = player_;
+    switch (setup_.held) {
+    case Weapon::Scythe: // the whirlwind: a turn all round every so often, and he can walk with it
+        if (try_dodge(move)) return;
+        walk(move, kWhirlSpeed);
+        if ((p.timer - 1) % kWhirlEvery == 0) {
+            ++swings_;
+            event(EventType::Swing, p.pos(), kSpecial);
+            apply_swing(swing_spec(kSpecial));
+        }
+        break;
+    case Weapon::Hammer: // the earthquake: raised, then the crack runs
+        if (p.timer < kQuakeWindup) {
+            if (try_dodge(move)) return;
+        } else {
+            step_quake();
+        }
+        break;
+    case Weapon::Sword: // the flurry is made of cuts: never here
+        break;
+    case Weapon::Spear: // the vault: through the air, then the thrust back at what he leapt over
+        move_player(p.leap);
+        if (p.timer >= kVaultSteps) {
+            event(EventType::Vault, p.pos(), 1);
+            p.dir = aim_help(-p.dir, swing_spec(kSpecial).reach + kAimHelpExtra, kAimHelpCos);
+            start_cut(kSpecial);
+            return;
+        }
+        break;
+    }
+    if (p.state == PlayerState::Special && p.timer >= special_steps()) set_player_state(PlayerState::Walk);
+}
+
+void World::step_quake() {
+    Player &p = player_;
+    const Swing &swing = swing_spec(kSpecial);
+    if (p.timer == kQuakeWindup) {
+        ++swings_;
+        p.crack = length(ahead(kQuakeReach) - p.pos());
+        event(EventType::Impact, p.pos() + with_length(p.dir, px(12)), kSpecial);
+        event(EventType::Quake, p.pos() + with_length(p.dir, p.crack), p.crack / kSub);
+        freeze(swing.stop);
+    }
+    const int run = std::min(p.crack, px((p.timer - kQuakeWindup + 1) * kQuakeSpeed));
+    const Vec end = p.pos() + with_length(p.dir, run);
+    for (Enemy &e : enemies_) {
+        if (e.last_swing == swings_ || e.health <= 0 || e.state == EnemyState::Emerge) continue;
+        const Vec at = body_point(e, p.pos());
+        if (length(at - closest_on_line(p.pos(), end, at)) > px(kQuakeWidth + spec(e.kind).radius)) continue;
+        e.last_swing = swings_;
+        const Vec away = e.pos() - p.pos();
+        const Vec knock = with_length(away.zero() ? p.dir : away, swing.knock);
+        const int damage = critical(swing.damage, e, swing.poise, knock);
+        hit_enemy(e, strength(damage), swing.poise, knock);
+        landed(kSpecial, damage);
+        if (e.health > 0 && !spec(e.kind).heavy && !e.knock.zero()) e.flung = swing.fling;
+    }
 }
 
 // Thorns: they run out; Bramble pricks who stands close every so often.
@@ -519,6 +652,16 @@ void World::step_fly() {
 
 // --- Food ----------------------------------------------------------------------
 
+// Wood, stumps and lids take no damage, so they have nothing to be critical about: no dice for them.
+int World::critical(int damage, const Enemy &e, int poise, Vec knock) {
+    if (crit_chance_ == 0 || damage <= 0 || !vulnerable(e) || blocks(e, poise, knock) || !rng_.chance(crit_chance_)) {
+        return damage;
+    }
+    damage = damage * (100 + kCritDamage) / 100;
+    event(EventType::Crit, e.pos(), strength(damage));
+    return damage;
+}
+
 int World::strength(int damage) const { // with the level of the weapon and the pepper
     return damage * (100 + kLevelDamage * setup_.weapon + (setup_.spiced ? kPepperDamage : 0)) / 100;
 }
@@ -553,7 +696,8 @@ void World::eat(int pressed) {
 void World::hurt_player(int damage, Vec push, EnemyKind by, Enemy *who) {
     Player &p = player_;
     const bool rolls = p.state == PlayerState::Dodge && p.timer <= kDodgeSafeSteps;
-    if (p.safe > 0 || rolls || p.state == PlayerState::Fly || p.state == PlayerState::Dead) return;
+    const bool vaults = p.state == PlayerState::Special && setup_.held == Weapon::Spear;
+    if (p.safe > 0 || rolls || vaults || p.state == PlayerState::Fly || p.state == PlayerState::Dead) return;
     if (p.guard > 0) { // Ward: braced
         p.guard = 0;
         p.safe = kDodgeSafeSteps;

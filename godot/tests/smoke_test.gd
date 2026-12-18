@@ -262,6 +262,29 @@ func check_training(sim: WorldSim) -> void:
 	check(sim.get_thorns() > 0.0, "L2 makes thorns stand out")
 	fast(40)
 	check(sim.get_sprouts()[2] >= 1.0, "the sprout has grown")
+	# Each weapon's special can be tried in the training room: its bar, the gold glow, and letting go.
+	for weapon in WorldSim.WEAPON_COUNT:
+		sim.load_training(main._map_text(main.TRAINING), 1, 0, weapon)
+		fast(2)
+		var name: String = Trade.SPECIALS[weapon][0]
+		check(sim.has_special() and sim.get_power() == 0.0, "the %s's special has an empty bar" % name)
+		sim.fill_power()
+		fast(1)
+		check(sim.get_power() == 1.0, "a full bar for the %s" % name)
+		Input.action_press("attack")
+		var ready := false
+		for i in 120:
+			fast(1)
+			if sim.is_special_ready():
+				ready = true
+				break
+		Input.action_release("attack")
+		fast(1)
+		check(ready, "holding the heavy attack on readies the %s" % name)
+		check(sim.get_player_state() == WorldSim.STATE_SPECIAL or sim.get_swing() == WorldSim.SPECIAL,
+				"letting go makes the %s" % name)
+		check(sim.get_power() == 0.0, "and empties the bar")
+		fast(120)
 	main.enter("training", 1)
 
 	main.crowd()
@@ -769,8 +792,12 @@ func check_cellar() -> void:
 	line("Learn Bash").pressed.emit()
 	check(line("Learn it").disabled and line("Put it on L1").disabled, "a move he has not learned waits for a point")
 	check(farm.get_xp() > 0 and farm.get_level() == 0, "what fell is experience, and it came home")
+	var mastery := farm.get_mastery(farm.get_held_weapon())
+	check(mastery > 0 and not farm.knows_special(farm.get_held_weapon()), "so did the weapon's mastery")
 	main.menu.open(main.trade.bag(main.open_skills), main.trade.bag_title)
 	check(line("Rope: Ward").text != "", "the bag shows it")
+	check(main.trade.bag_title().contains("% learned"), "and how far its special is learned")
+	check(screen_fits(), "the bag fits on the screen")
 	main.menu.close()
 	check(farm.get_minute() >= FarmSim.EVENING, "it is evening")
 	sim.stand_below("W")

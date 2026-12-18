@@ -487,6 +487,61 @@ TEST(experience_comes_home_also_after_a_defeat_and_every_level_gives_a_point) {
     CHECK_EQ(loaded.xp(), farm.xp());
 }
 
+// The bot on the first floor with each weapon: its special should take a few runs to learn, with any weapon.
+TEST(a_special_takes_a_few_runs_on_the_first_floor_with_any_weapon) {
+    constexpr int kSeeds = 6;
+    for (int weapon = 0; weapon < kWeaponCount; ++weapon) {
+        int mastery = 0;
+        for (std::uint64_t seed = 1; seed <= kSeeds; ++seed) {
+            Setup setup;
+            setup.room = 1;
+            setup.held = static_cast<Weapon>(weapon);
+            setup.food = {3, 1};
+            mastery += bot_run(seed, setup, 12).left.mastery;
+        }
+        const double runs = kSpecialMastery * kSeeds / static_cast<double>(mastery);
+        std::printf("  bot, floor 1 with the %s: mastery %d a run, its special after %.1f runs\n", bf_test::weapon_name(weapon),
+                    mastery / kSeeds, runs);
+        CHECK(runs >= 2.0 && runs <= 5.0);
+    }
+}
+
+TEST(blows_of_a_weapon_teach_its_special_also_after_a_defeat) {
+    Farm farm = small_farm();
+    Setup left = farm.begin_run();
+    CHECK(!left.special && left.mastery == 0);
+    left.mastery = kSpecialMastery - 1;
+    farm.end_run(left, true); // counted after a defeat too
+    CHECK_EQ(farm.mastery(Weapon::Scythe), kSpecialMastery - 1);
+    CHECK(!farm.knows_special(Weapon::Scythe));
+    farm.sleep();
+    left = farm.begin_run();
+    CHECK_EQ(left.mastery, 0); // a run counts its own
+    left.mastery = 1;
+    farm.end_run(left, false);
+    CHECK(farm.knows_special(Weapon::Scythe));
+    farm.sleep();
+    CHECK(farm.begin_run().special);
+    // Each weapon counts its own: the hammer starts at the bottom.
+    farm.set_flag("hammer", true);
+    CHECK(farm.hold(Weapon::Hammer));
+    farm.sleep();
+    left = farm.begin_run();
+    CHECK(!left.special);
+    left.mastery = 5;
+    farm.end_run(left, false);
+    CHECK_EQ(farm.mastery(Weapon::Hammer), 5);
+    CHECK_EQ(farm.mastery(Weapon::Scythe), kSpecialMastery);
+    // Dr. Aas makes him forget skills, not what his hands have learned.
+    farm.forget_skills();
+    CHECK(farm.knows_special(Weapon::Scythe));
+
+    farm.sleep(); // saved in the morning
+    Farm loaded;
+    CHECK(loaded.load(farm.save(), small_map()).empty());
+    CHECK(loaded == farm);
+}
+
 TEST(points_buy_skills_for_both_buttons_and_the_bag_chooses_which_is_on_them) {
     Farm farm = small_farm();
     farm.set_flag("skill_point", true);
@@ -954,6 +1009,8 @@ TEST(bad_saves_are_rejected_and_change_nothing) {
     CHECK(!farm.load("bensfarm 1\nplot 1 1 melon 1 0\nend\n", map).empty());
     CHECK(!farm.load("bensfarm 2\nflag\nend\n", map).empty());
     CHECK(!farm.load("bensfarm 2\nfriend nobody 1\nend\n", map).empty());
+    CHECK(!farm.load("bensfarm 6\nmastery bow 10\nend\n", map).empty());
+    CHECK(!farm.load("bensfarm 6\nmastery scythe -1\nend\n", map).empty());
     for (std::size_t length = 0; length + 1 < good.size(); length += 7) {
         CHECK(!farm.load(good.substr(0, length), map).empty()); // cut off
     }
@@ -995,6 +1052,10 @@ TEST(old_saves_can_still_be_read) {
         CHECK_EQ(farm.skill_points(), version < 3 ? 0 : version < 5 ? 1 : 0);
         CHECK(farm.skill() == (version < 5 ? Skill::None : Skill::Ward));
         CHECK(farm.active() == (version < 5 ? Active::None : Active::Bash));
+        // Version 6 counts the blows of each weapon: the hammer's special is known, the scythe's not yet.
+        CHECK_EQ(farm.mastery(Weapon::Scythe), version < 6 ? 0 : 400);
+        CHECK(farm.knows_special(Weapon::Hammer) == (version >= 6));
+        CHECK(!farm.knows_special(Weapon::Scythe));
         CHECK(std::any_of(farm.plots().begin(), farm.plots().end(), [](const Plot &p) { return p.planted; }));
     }
 }

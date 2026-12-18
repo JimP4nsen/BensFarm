@@ -105,7 +105,9 @@ What must stay readable whatever the art: a root that lies on the floor can be c
 burning one is gone for good when cut, and the red band on the floor shows where the next lash comes down.
 
 ## Not yet
-Icons for skills. The list will follow here. Sword and spear use the swing poses of
+Icons for skills. The list will follow here. The four special attacks are drawn in code for now: the whirlwind spins Ben's
+frames round with the scythe, the hammer's earthquake is a zigzag crack on the floor, the vault lifts the charge pose. A
+spin pose, a crack decal and a vaulting pose would read better once the specials are kept; their sounds are borrowed. Sword and spear use the swing poses of
 `ben_fight.png` for now (the spear is pushed forward as it strikes); a thrust pose of its own would read better.
 For the hammer the game uses the columns 7-9 of `ben_fight.png` (the big swing) for every blow. Its own three poses (lifting it
 over the shoulder, bringing it down, the head on the floor) would make it read better; ask before drawing them.

@@ -66,6 +66,24 @@ inline bf::Input bot_input(const bf::World &world, int step, int reaction, bool 
     }
     if (!closest) return in;
     const Vec to = with_length(closest->pos() - p.pos(), kAxisMax);
+    // The special attack: in the whirlwind it walks at the closest one. With the bar full it waits for a crowd, two
+    // or more close by, holds the heavy attack at the closest until the special is ready, and lets go.
+    if (p.state == PlayerState::Special) {
+        in.x = to.x;
+        in.y = to.y;
+        return in;
+    }
+    const bool holds = p.state == PlayerState::Walk || p.state == PlayerState::Swing || p.state == PlayerState::Charge;
+    const auto crowd = std::count_if(world.enemies().begin(), world.enemies().end(), [&](const Enemy &e) {
+        return e.state != EnemyState::Emerge && length(e.pos() - p.pos()) < px(70);
+    });
+    if (world.special_ready() && holds && closest_distance < px(60) && (crowd >= 2 || p.state == PlayerState::Charge)) {
+        in.aim_x = to.x;
+        in.aim_y = to.y;
+        // A fresh press to start; then held through the swing and the charge.
+        in.buttons = world.special_held() || (p.state == PlayerState::Walk && step % 2 == 1) ? 0 : kAttack;
+        return in;
+    }
     const bool ready = p.state == PlayerState::Walk && p.hitch_pause == 0;
     if (rope && ready && closest_distance > px(50) && closest_distance < px(kHitchRange - 20)) {
         in.aim_x = to.x;

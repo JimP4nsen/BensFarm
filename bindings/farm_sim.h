@@ -81,6 +81,10 @@ public:
         return valid_active(active) && variant > 0 && variant < bf::kVariantCount &&
                farm_.choose(static_cast<bf::Active>(active), static_cast<bf::Variant>(variant));
     }
+    // Special attacks, by WorldSim.WEAPON_*: damage of that weapon's blows that landed, in all; how much teaches its special.
+    int get_mastery(int weapon) const { return valid_weapon(weapon) ? farm_.mastery(static_cast<bf::Weapon>(weapon)) : 0; }
+    bool knows_special(int weapon) const { return valid_weapon(weapon) && farm_.knows_special(static_cast<bf::Weapon>(weapon)); }
+    int get_special_mastery() const { return bf::kSpecialMastery; }
     // Experience: in all, the level (from 0), and of this level so far and needed (zero at the last).
     int get_xp() const { return farm_.xp(); }
     int get_level() const { return farm_.level(); }

@@ -353,7 +353,9 @@ std::uint64_t World::checksum() const {
     add_int(player_.guard);
     for (const int pause : player_.pauses) add_int(pause);
     add_int(player_.thorns);
+    add_int(player_.power);
     add_int(setup_.xp);
+    add_int(setup_.mastery);
     for (const Cloud &c : clouds_) add_int(c.steps);
     for (const Sprout &s : sprouts_) add_int(s.steps + s.bite * 1000);
     add_int(wave_);

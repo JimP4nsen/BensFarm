@@ -9,8 +9,8 @@ M5c's story is built: her basket's living wood and supper list come home; the wo
 and Ben cuts Lunch a gate. Its art pass is done (the owner, 2026-12-18), and so is its sound pass (2026-12-18).
 The owner treated the demo gate as passed (2026-12-18) and moved on; its playtests are still open below.
 Expanding M4 has begun: the sword and the spear are built (2026-12-18), and so are experience and a second skill per
-branch on R2 (2026-12-18), and the other slots with a third move per branch and rank 2 with variants (2026-12-18).
-Next are special attacks per weapon.
+branch on R2 (2026-12-18), the other slots with a third move per branch and rank 2 with variants (2026-12-18), and
+the first special attack per weapon and critical hits (2026-12-18). Next is each weapon's second special.
 
 ## What to do next
 
@@ -34,7 +34,10 @@ Next are special attacks per weapon.
    on R2; at home a level brings a skill point). See the questions under [After the demo passes](#after-the-demo-passes--expand-m4-in-small-batches).
 10. **Try L1, L2 and rank 2** (training room: the banner lists every skill, at rank 1 or either variant; a save with
    `xp 560` has five points for the bag). See the questions under [After the demo passes](#after-the-demo-passes--expand-m4-in-small-batches).
-11. **The demo playtest** of [M5c](#m5c--give-the-win-a-morning-of-its-own) is still worth doing, even though the gate counts as passed.
+11. **Try the special attacks** (training room: every weapon has its special there; fight until the bar under the moves
+   is gold, or "Debug: fill the special's bar" in the pause menu, then hold the heavy attack past its glow and let go). At
+   home a save with `mastery scythe 2400` knows the Whirlwind. See the questions under [After the demo passes](#after-the-demo-passes--expand-m4-in-small-batches).
+12. **The demo playtest** of [M5c](#m5c--give-the-win-a-morning-of-its-own) is still worth doing, even though the gate counts as passed.
 
 The plan from M3c onward is a proposal. The moment to aim for comes from [the concept](design/concept/README.md).
 Ben grows peppers to burn the Rootmother's roots, brings living wood home and grows a fence overnight.
@@ -491,7 +494,7 @@ Start with Ben's skill tree and second weapon. Use the same enemies and seed to 
 - [ ] Add experience, sword, spear, the rest of the three branches, eight skills with variants and four equipped
       slots. Test each addition against an existing room where it should change the player's approach.
       Batches: 1. sword and spear (built), 2. experience and more skill points (built), 3. a second skill per branch on R2 (built),
-      4. variants and the other slots (built), 5. special attacks per weapon (below).
+      4. variants and the other slots (built), 5. special attacks per weapon (the first of each built, below).
 - [x] **Sword and spear** (built 2026-12-18). Both are rows of `kWeapons` in `combat.h`, each with one thing of its own,
       as the hammer has its fling. **Sword** (`Swing::interrupt`): quick and narrow (2 steps wind-up, 60 degrees to each
       side, 10, 10, 15 damage, heavy a lunge of 30). A blow that lands in the last `kAimLockSteps` of an enemy's windup,
@@ -578,25 +581,60 @@ Start with Ben's skill tree and second weapon. Use the same enemies and seed to 
       is a sprout read as Ben's and not as an enemy? Should Charge go through enemies instead of stopping at them?
       Does the bag's page per skill feel quick enough, and should the banner remember the last skill tried?
       Sounds and art for the new moves are borrowed or drawn in code: add them to `design/art-wanted.md` once kept.
-- [ ] **Special attacks per weapon, learned over time** (owner's wish, 2026-12-18), e.g. a whirlwind. Proposal:
-      each weapon has its own mastery, which grows with what Ben does with *that* weapon (hits and kills with it,
-      counted in the save per weapon, e.g. `mastery scythe 140`). At steps of mastery he learns its specials, two per
-      weapon, so a player who sticks with one weapon grows into it, and switching starts that weapon at the bottom.
-      Ideas, each built on what the weapon already does:
-      - Scythe: **Whirlwind**: held after the charge, Ben spins and walks slowly, hitting all round every few steps
-        until he lets go or runs out of breath. Later: **Reaping arc**, a wide cut that pulls light enemies a step in.
-      - Hammer: **Earthquake**: the heavy blow cracks the ground in a line; what stands on it is flung. Later:
-        **Hammer throw**, it flies out and back like the rope, flinging what it meets.
-      - Sword: **Riposte**: after a parry (the `Interrupt`) the next blow within half a second strikes three times.
-        Later: **Dash cut**, a lunge through an enemy to its back (a spud's lid faces the wrong way then).
-      - Spear: **Vault**: hold attack and roll, and he pole-vaults over the enemy in front. Later: **Skewer**, a thrust
-        that carries a light enemy along and pins it to a wall or post.
-      Open for the owner: on which button (the heavy attack's variant with a direction, or a slot of their own on L1;
-      the plan keeps R2, L1, L2 for skills), how they are learned (mastery by use as above, or Marta and a trainer
-      teach them, or both: mastery unlocks, a person teaches), and whether they cost something in the fight (a bar
-      filled by hits, so they come once a fight and do not replace the combo).
-      Test each against the room it should change: the whirlwind against a swarm of turnips on floor 1, the vault
-      against casks, the riposte against spuds, the earthquake in the larder.
+- [x] **Special attacks, the first of each weapon** (built 2026-12-18; the owner chose: the heavy attack's variant,
+      mastery by use, a bar filled by hits, one special per weapon first). **Learning:** the damage a weapon's blows deal
+      is its mastery (`Setup::mastery` in a run, `Farm::mastery` at home, also after a defeat; save version 6, a line
+      `mastery scythe 1200` per weapon above 0, fixture `tests/saves/v6.txt`). At `kSpecialMastery` (2400) he knows its
+      special; Dr. Aas's forgetting does not touch it. Counted by damage, not by blows: by blows the hammer took three
+      times as many runs as the sword. Bot on floor 1: 813 a run with the scythe, 993 hammer, 814 sword, 964 spear, so
+      2.4 to 3.0 runs (`a_special_takes_a_few_runs_on_the_first_floor_with_any_weapon`). Home says "The scythe's
+      Whirlwind! See the bag"; the bag shows how far it is learned, or how to make it. **The bar:** the weapon's own blows
+      fill it by their damage before the weapon's level (`kPowerFull` = 160, about a room of floor 1); not the skills'
+      cuts, not the special. Empty in every room. **Making it:** with the bar full, the heavy attack held `kSpecialHold`
+      (6 steps) past its charge glows gold (`SpecialReady`); letting go makes the special (`Special`), and the bar
+      empties. Let go at the first glow, it is the plain heavy attack. In the training room every weapon's special can be
+      tried (`load_training(..., special)`), and the pause menu can fill the bar in debug builds.
+      **Whirlwind** (scythe): 96 steps of spinning, a turn all round every 12 (40 px, 10 damage, poise 24, little
+      knock so they stay close); he walks at half speed with it; a roll ends it. **Earthquake** (hammer): 16 steps
+      raised, then a crack runs 8 px a step up to 112 px or a wall; what is within 14 px of it takes 22, full poise (so a
+      spud's lid does not help, a cask reels) and is flung like the hammer's blows. **Flurry** (sword): three quick cuts
+      of 12 (`Swing::breaks`): each breaks off an attack at any time of its windup, and goes through a spud's lid.
+      **Vault** (spear): he leaps over the closest one in front (up to 80 px; 40 px beyond its middle, else 64 px), safe
+      in the air for 20 steps, and thrusts back as he lands (30, half as much again at the tip, poise 50). Effects: gold
+      glow and ring, a ring per turn, a zigzag crack (`GroundFx.crack`), dust at take-off and landing, the scythe spins
+      Ben's frames, the vault lifts him off his shadow; sounds borrowed.
+      Bot in training (16 seeds, rolling; it uses the special when two are close): scythe 12.5 waves without, 12.8 with
+      (9.8 specials a run), hammer 11.7 / 12.1 (3.3), sword 13.7 / 12.8 (12.2), spear 13.2 / 12.7 (5.8). With 24 steps of
+      holding all four cost it 10 to 25 %: it stood still in the crowd, so the hold is short now. The bot does not play to
+      them (it never saves the vault for a rolling cask), so these only say none costs more than 10 %.
+      Tests: `the_weapons_blows_fill_the_bar_and_count_as_mastery`,
+      `holding_on_past_the_charge_readies_the_special_only_with_a_full_bar`, `the_whirlwind_cuts_all_round_while_ben_walks`,
+      `the_earthquake_flings_what_stands_on_its_line`, `the_flurry_cuts_three_times_and_breaks_any_windup`,
+      `the_vault_leaps_over_a_cask_and_thrusts_at_it_from_behind`, `specials_are_in_the_replay`,
+      `no_special_costs_the_bot_much`, `blows_of_a_weapon_teach_its_special_also_after_a_defeat`; smoke test: each
+      weapon's special in training, mastery in the bag. `godot/tools/fight_shots.gd ... none special` takes pictures of them.
+- [ ] Owner checks the specials: can the gold glow be told from the white one on the Retroid, or should the hold be
+      longer (24 steps cost the bot a lot; 6 is the minimum to tell them apart)? Does about once a room feel right, and
+      should the bar keep what it had from one room to the next? Is the whirlwind fun to steer, or should it pull light
+      enemies in? Does the vault feel safe, and is landing behind a cask worth it? Is the flurry too plain beside the
+      sword's own parry? Are three runs right for the first special? Sounds and art are borrowed or drawn in code.
+- [x] **Critical hits** (built 2026-12-18, the owner's wish): one blow of Ben's in ten (`kCritChance`, drawn from the
+      world's dice, so replays keep them) lands half as hard again (`kCritDamage`), from every weapon, special and the
+      earthquake's crack. Not for bleeding, thorns, sprouts or a cask's crash, not on a blow a spud's lid stops, nor on
+      what cannot be hurt. The core sends `Crit` (its damage) just before the `Hit`; the game plays the heavy hit
+      sound, a gold "critical" over the number, a gold burst, ring and flash, and a small jolt.
+      Bot in training (16 seeds, rolling) moved by a few tenths: scythe 12.6 waves, hammer 12.0, sword 13.5, spear 13.2.
+      Tests: `some_blows_are_critical_and_land_half_as_hard_again` (35 of 400 blows); tests that count damage exactly
+      call `World::no_crits()`. The Rootmother's arena tests do too, so their numbers are without crits.
+- [ ] Owner checks the critical hits: is one in ten too often to feel special, or too rare to notice? Should the
+      hammer's slow blows crit more often than the scythe's quick ones? Is the gold too close to the special's gold?
+- [ ] **The second special of each weapon**, at a second step of mastery, as proposed: Scythe *Reaping arc* (a wide
+      cut that pulls light enemies a step in), Hammer *Hammer throw* (out and back like the rope, flinging what it
+      meets), Sword *Dash cut* (a lunge through an enemy to its back), Spear *Skewer* (a thrust that carries a light
+      enemy along and pins it to a wall or post). Open: which one a full bar makes when both are known (a direction on
+      the stick as he lets go, or the bag chooses).
+      Test each against the room it should change: the reaping arc against a swarm of turnips on floor 1, the throw
+      against onions, the dash cut against spuds, the skewer in a room with posts.
 - [ ] Extend upgrades to +10. Try one rune that changes the third swing before adding both slots and four loot
       rarities. Keep or swap should be a quick decision on a handheld. Check damage in whole hits after each change.
 
@@ -743,6 +781,12 @@ Only for the look; the core knows nothing of it. Settings (in the pause menu): "
   not changed for the snags. A player has to come closer to the other stump to make the roots cross.
 
 ## Decisions in M4
+- Critical hits are random, one in ten, half as hard again (2026-12-18, the owner's choices): no timing to learn, and
+  x1.5 keeps the counts of whole hits close (a turnip of 20 still takes two scythe blows). Only Ben's own blows crit.
+- Special attacks (2026-12-18, the owner's choices): the heavy attack's variant (no new button), learned by using the
+  weapon, a bar filled by hits so they come about once a fight, one per weapon first. Mastery and the bar count damage,
+  not blows, so a slow weapon learns as fast as a quick one. The bar empties in every room. The extra hold is 6 steps:
+  at 24 the bot lost 10 to 25 % of its waves standing still in the crowd.
 - Sword and spear come from Marta's anvil for ore and coins (2026-12-18), after she lent the hammer: ore from the
   cellar buys a new way to fight at home, and weapons stay flags, so the save needed no new version.
 - The sword's parry works only in the last steps of a windup, where the enemy stops turning after Ben (2026-12-18).
@@ -792,6 +836,8 @@ Only for the look; the core knows nothing of it. Settings (in the pause menu): "
   `every_level_of_the_scythe_saves_hits`.
 - The farm's letters `c l p m` are the field of a new game only; later the save says what grows. Saves find plots by their
   tile, so moving the field on the map empties it.
+- A test that counts damage or kills exactly needs `w.no_crits()` after `load_map`, else one blow in ten lands half
+  as hard again (a crit kill once made `find()` return null and crashed the tests). Bot runs keep them.
 - Owner rule: after every test on the device, switch the screen off: `adb shell input keyevent KEYCODE_SLEEP`.
 - A new event or sound for the hammer only: the core sends `Swing` and `Impact` for both weapons, the view decides
   by `WorldSim.get_weapon()` what to play.
@@ -820,6 +866,12 @@ Only for the look; the core knows nothing of it. Settings (in the pause menu): "
   `ACTIVE_VARIANTS`, the bot's choice in `bot.h`, the names in the balance tests' `kNames`.
 - The skills' cuts (`kCut`, `kNotch`, `kWideCut`) are swing indices above the weapon's: the views treat every index from
   `WorldSim.CUT` on as a quick cut. `WorldSim.ENEMY_STRIDE` is 17 now: the last value is how much it still bleeds.
+- `Setup::special` and `Setup::mastery` come after the variants in replays; older ones read as none. `World::fill_power`
+  (and `WorldSim.fill_power`, debug) is not an input: the replay loses its inputs, as with `spawn_crowd`.
+- The specials' blows are swing `kSpecial` (7) of the held weapon (`kSpecialSwings`): the views treat it as a quick cut
+  like `kCut`, except the scythe's (a turn of the whirlwind) and the hammer's (the quake, `EVENT_QUAKE`).
+- With the Godot editor open, the debug DLL in `godot/bin` is locked and the build cannot link it: rename the locked one
+  to `~libbensfarm...dll.old` (ignored by git; Windows allows renaming a loaded DLL), then build.
 - `Setup::oiled` is the last field of `Setup`, so the tests' brace lists (`{1, 2, 80, {2, 1}, ...}`) still fit;
   new fields go at the end. Replays write the oil after `cleared`; older replays read as no oil.
 - "Money and things" gives 10 of every item, the pepper oil too: the smoke test's cellar carries a full flask.

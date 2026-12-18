@@ -306,18 +306,28 @@ func next_room() -> void:
 func climb_up() -> void:
 	var before := farm.get_depth()
 	var level := farm.get_level()
+	var knew := farm.knows_special(farm.get_held_weapon())
 	farm.end_run(sim, false)
 	enter(FARM)
 	Music.play(_song_here(), area, CLIMB_FADE)
 	hud.say("%s is open now" % _floor_name(farm.get_depth()) if farm.get_depth() > before else "Home again")
 	_say_level(level)
+	_say_special(knew)
 	_tell_home()
 
 
 ## After a run: a level of experience gained is a skill point.
 func _say_level(before: int) -> void:
 	if farm.get_level() > before:
-		hud.say("Level %d! A skill point: choose it in the bag" % (farm.get_level() + 1))
+		hud.say_after("Level %d! A skill point: choose it in the bag" % (farm.get_level() + 1))
+		sfx.play("upgrade", 0.0)
+
+
+## After a run: the weapon he fought with has taught him its special attack. The bag says how to make it.
+func _say_special(knew: bool) -> void:
+	var weapon := farm.get_held_weapon()
+	if not knew and farm.knows_special(weapon):
+		hud.say_after("The %s's %s! See the bag" % [Trade.WEAPONS[weapon].to_lower(), Trade.SPECIALS[weapon][0]])
 		sfx.play("upgrade", 0.0)
 
 
@@ -740,6 +750,7 @@ func _repair_well(stars: int) -> void:
 func _offer(controls: Node) -> void:
 	hud.prompt = ""
 	hud.rope_button = controls.label("skill_1")
+	hud.attack_button = controls.label("attack")
 	hud.slot_buttons = [controls.label("skill_2"), controls.label("skill_3"), controls.label("skill_4")]
 	if sim.get_player_state() == WorldSim.STATE_DEAD:
 		if sim.get_player_timer() < DEAD_STEPS:
@@ -775,8 +786,10 @@ func _offer_defeat(controls: Node) -> void:
 	if _defeat.is_empty():
 		_defeat = _defeat_lines(kind)
 		var level := farm.get_level()
+		var knew := farm.knows_special(farm.get_held_weapon())
 		farm.end_run(sim, true)  # what he keeps is settled now, whatever he does next
 		_say_level(level)
+		_say_special(knew)
 	hud.note = _defeat
 	hud.prompt = "%s: wake up at home" % controls.label("attack")
 	var practice := kind >= 0 and kind < WorldSim.WAVE_KINDS  # roots do not come in waves
@@ -1055,7 +1068,10 @@ func _react() -> void:
 		var value := events[i + 3]
 		match events[i]:
 			WorldSim.EVENT_SWING:
-				if value >= WorldSim.CUT:  # the skills' quick cuts, whatever the weapon
+				if value == WorldSim.SPECIAL and sim.get_weapon() == WorldSim.WEAPON_SCYTHE:  # a turn of the whirlwind
+					sfx.play("swing_heavy")
+					_fight_fx.ring(sim.get_player_position(), FightFx.CUT, float(sim.get_swing_reach()) + 4.0, 10, 2.0)
+				elif value >= WorldSim.CUT:  # the skills' quick cuts and the specials' blows, whatever the weapon
 					sfx.play("swing")
 				elif sim.get_weapon() == WorldSim.WEAPON_HAMMER:
 					sfx.play("heave")
@@ -1099,7 +1115,7 @@ func _react() -> void:
 				sfx.play("hit_heavy" if big else "hit")
 				_fight_fx.number(at, str(value), Color("ffd75a") if big else Color.WHITE, big)
 				_fight_fx.burst(at, SPARK, 6 if big else 3, 130.0 if big else 90.0)
-				if sim.get_player_state() == WorldSim.STATE_SWING:  # Ben's blow: a cut across it, sparks flying on
+				if sim.get_player_state() in [WorldSim.STATE_SWING, WorldSim.STATE_SPECIAL]:  # Ben's blow: a cut across it, sparks flying on
 					var way := sim.get_player_direction().angle()
 					var thrust := sim.get_weapon() == WorldSim.WEAPON_SPEAR and sim.get_swing() < WorldSim.CUT
 					_fight_fx.slash(at, way if thrust else way + PI / 2.0 + randf_range(-0.5, 0.5),
@@ -1139,6 +1155,41 @@ func _react() -> void:
 			WorldSim.EVENT_DODGE:
 				sfx.play("dodge")
 				_fight_fx.burst(at - FightFx.HEIGHT, DUST, 6, 50.0, 3.0)
+			WorldSim.EVENT_SPECIAL_READY:  # letting go now makes the special
+				sfx.play("charged", 0.0, 3.0)
+				_fight_fx.burst(at, FightFx.SPECIAL, 14, 90.0)
+				_fight_fx.ring(at, FightFx.SPECIAL, 30.0, 16, 2.0)
+				_lights.flash(at, FightFx.SPECIAL, 0.6, 10)
+				_jolt(0.0, 40, 0.6)
+			WorldSim.EVENT_SPECIAL:
+				sfx.play(["swing_heavy", "heave", "swing_heavy", "dodge"][value])
+				_fight_fx.ring(at, FightFx.SPECIAL, 36.0, 14, 3.0)
+				_fight_fx.burst(at, FightFx.SPECIAL, 18, 140.0, 2.0)
+				_lights.flash(at, FightFx.SPECIAL, 0.8, 12)
+				_jolt(3.0, 70, 0.8)
+			WorldSim.EVENT_QUAKE:  # the crack runs from his feet to `at`
+				var from := sim.get_player_position()
+				sfx.play("smash")
+				sfx.play("slam", 0.0)
+				_ground_fx.crack(from, at)
+				for k in range(0, value + 1, 12):
+					var point := from.lerp(at, k / maxf(1.0, float(value)))
+					_fight_fx.burst(point, DUST, 6, 90.0, 3.0)
+				_fight_fx.ring(from, DUST, 40.0, 16, 3.0)
+				_jolt(9.0, 160, 1.0)
+			WorldSim.EVENT_VAULT:  # value 0: he takes off; 1: he lands behind it
+				sfx.play("thud" if value == 1 else "dodge")
+				_fight_fx.dust(at, 8 if value == 1 else 5, 60.0)
+				if value == 1:
+					_fight_fx.ring(at, DUST, 22.0, 12, 2.0)
+					_jolt(3.0, 50, 0.6)
+			WorldSim.EVENT_CRIT:  # half as hard again: its Hit shows the number
+				sfx.play("hit_heavy", 0.0, 2.0)
+				_fight_fx.number(at + Vector2(0, -12), "critical", FightFx.SPECIAL)
+				_fight_fx.burst(at, FightFx.SPECIAL, 10, 150.0)
+				_fight_fx.ring(at, FightFx.SPECIAL, 18.0, 10, 2.0)
+				_lights.flash(at + FightFx.HEIGHT, FightFx.SPECIAL, 0.7, 10)
+				_jolt(4.0, 60, 0.8)
 			WorldSim.EVENT_CHARGE_READY:
 				sfx.play("charged", 0.0)
 				_fight_fx.burst(at, SPARK, 8, 60.0)
@@ -1366,6 +1417,8 @@ func open_menu() -> void:
 			items.append(["Debug: save replay", save_replay, true])
 		if sim.get_room() == 0:
 			items.append(["Debug: %d enemies" % CROWD, crowd, true])
+		if not is_peaceful() and sim.has_special():
+			items.append(["Debug: fill the special's bar", sim.fill_power, true])
 		items.append(["Debug: show timing", func() -> void: _overlay.visible = not _overlay.visible, true])
 	items.append(["Quit", func() -> void: get_tree().quit(), true])
 	menu.open(items, "" if area in [TRAINING, BOSS] else "Saved every morning")

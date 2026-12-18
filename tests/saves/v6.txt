@@ -1,0 +1,36 @@
+bensfarm 6
+day 7
+money 123
+weapon 1
+held hammer
+well 1
+water 5
+depth 1
+xp 90
+mastery scythe 400
+mastery hammer 2600
+item carrot_seed 6
+item cabbage_seed 0
+item pepper_seed 2
+item compost 3
+item carrot 4
+item cabbage 1
+item pepper 0
+item ore 4
+plot 5 14 carrot 2 0
+plot 6 14 cabbage 1 0
+plot 7 15 pepper 3 0
+plot 8 15 - 0 1
+flag arrived
+flag asked_down
+flag footprints
+flag hammer
+flag met_lunch
+flag met_marta
+flag skill_bash
+flag skill_ward
+flag use_bash
+flag well_done
+flag winch_parts
+friend marta 7
+end

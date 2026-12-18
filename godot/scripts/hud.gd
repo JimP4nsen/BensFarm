@@ -12,6 +12,7 @@ const MESSAGE_STEPS := 100
 var sim: WorldSim
 var prompt := ""      ## a line at the bottom, e.g. what the interact button does here
 var rope_button := ""
+var attack_button := "" ## for the bar of the special attack
 var slot_buttons := ["R2", "L1", "L2"]  ## the buttons' names as the player knows them
 var fighting := false ## shows health and the wave instead of the day and the money
 var farm: FarmSim
@@ -24,6 +25,7 @@ var note: Array = []  ## lines above the prompt: what is at stake at the rope, o
 
 var _message := ""
 var _message_age := 0
+var _later: Array = []  # messages that wait for the one shown
 var _shown_health := 1.0  # follows the real one slowly, so a loss can be seen
 
 
@@ -35,11 +37,23 @@ func _init() -> void:
 func say(text: String) -> void:
 	_message = text
 	_message_age = 0
+	_later.clear()
+
+
+## After the message shown now, or at once if there is none.
+func say_after(text: String) -> void:
+	if _message == "" or _message_age >= MESSAGE_STEPS:
+		say(text)
+	else:
+		_later.append(text)
 
 
 ## Called once per physics step.
 func advance() -> void:
 	_message_age += 1
+	if _message_age >= MESSAGE_STEPS and _later:
+		_message = _later.pop_front()
+		_message_age = 0
 	_shown_health = move_toward(_shown_health, _health(), 0.008) if _shown_health > _health() else _health()
 	queue_redraw()
 
@@ -143,6 +157,16 @@ func _draw_fight(screen: Vector2) -> void:
 		draw_rect(Rect2(9, y + 1, 42 * ready_now, 3), Color("e0c060") if ready_now >= 1.0 else Color("6e6040"))
 		var name: String = Trade.ACTIVES[move][0] + Trade.RANK[sim.get_variant(move)]
 		_text(Vector2(56, y + 7), "%s  %s" % [slot_buttons[slot], name], Color.WHITE if ready_now >= 1.0 else Color(1, 1, 1, 0.5))
+		y += 12
+	if sim.has_special():  # the special attack: the bar fills with the weapon's blows
+		var power := sim.get_power()
+		var full := power >= 1.0
+		draw_rect(Rect2(8, y, 44, 5), DARK)
+		var glow := 0.75 + 0.25 * sin(_message_age * 0.25) if full else 1.0
+		draw_rect(Rect2(9, y + 1, 42 * power, 3), Color("ffd75a") * glow if full else Color("8a6a30"))
+		var name: String = Trade.SPECIALS[sim.get_weapon()][0]
+		_text(Vector2(56, y + 7), "%s  hold %s" % [name, attack_button] if full else name,
+				Color("ffe9a0") if full else Color(1, 1, 1, 0.5))
 		y += 12
 	if sim.get_thorns() > 0.0:  # a thin green bar under the rope's while the thorns last
 		draw_rect(Rect2(8, 28, 44 * sim.get_thorns(), 3), Color("8fa65a"))

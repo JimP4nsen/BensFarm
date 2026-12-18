@@ -41,16 +41,12 @@ void World::remove_dead() {
     std::erase_if(enemies_, [](const Enemy &e) { return e.health <= 0; });
 }
 
-namespace {
-
 // Whether the lid of a spud is between it and a blow that pushes it this way. It is down during and
 // after its own attack. A blow strong enough to unbalance it at once goes right through.
 bool blocks(const Enemy &e, int poise, Vec push) {
     return e.kind == EnemyKind::Spud && (e.state == EnemyState::Chase || e.state == EnemyState::Windup) &&
            poise < spec(e.kind).poise && cosine(e.dir, push) < 0;
 }
-
-} // namespace
 
 void World::hit_enemy(Enemy &e, int damage, int poise, Vec knock) {
     if (e.kind == EnemyKind::Root) {

@@ -12,6 +12,13 @@ const WEAPON_HINTS := [
 	"strike just before they do, and their attack breaks off",
 	"long and narrow: keep them at the tip, it hits harder",
 ]
+## The special attack of each weapon, by WorldSim.WEAPON_*: name, and what it does. Learned by fighting with it.
+const SPECIALS := [
+	["Whirlwind", "he spins, cutting all round, and can walk with it"],
+	["Earthquake", "the floor cracks in a line, and what stands on it is flung"],
+	["Flurry", "three quick cuts that break any attack, and any lid"],
+	["Vault", "a leap over what is in front, then a thrust at its back"],
+]
 ## By WorldSim.SKILL_*: name, and what happens when the rope lands.
 const SKILLS := [
 	["No skill", "the rope only pulls"],
@@ -161,11 +168,20 @@ func weapon_name(weapon: int) -> String:
 
 
 func bag_title() -> String:
-	var lines := [money(), weapon_name(farm.get_held_weapon()), level()]
+	var lines := [money(), weapon_name(farm.get_held_weapon()), special(farm.get_held_weapon()), level()]
 	for item in FarmSim.ITEM_COUNT:
 		if farm.get_count(item):
 			lines.append("%s: %d" % [Items.NAMES[item], farm.get_count(item)])
 	return "\n".join(lines)
+
+
+## The special of a weapon: how to make it once learned, else how far he has come with that weapon.
+func special(weapon: int) -> String:
+	var named: Array = SPECIALS[weapon]
+	if farm.knows_special(weapon):
+		return "%s: once the bar is full, hold the heavy attack a moment longer" % named[0]
+	var share := mini(99, farm.get_mastery(weapon) * 100 / farm.get_special_mastery())
+	return "%s: %d%% learned. Fight with the %s to learn it" % [named[0], share, WEAPONS[weapon].to_lower()]
 
 
 ## Ben's level of experience, and how far he is towards the next.

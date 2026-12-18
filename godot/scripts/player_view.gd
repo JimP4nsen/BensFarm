@@ -40,6 +40,11 @@ const POUR_SPOUTS := [
 ]
 const FALL_STEPS := 12  # from the last hit until he lies on the ground
 
+## The specials: how high the spear's vault lifts him, in pixels of the map; how often the whirlwind turns him.
+const VAULT_HEIGHT := 18.0
+const QUAKE_RAISED := 16.0 / 50.0  # the hammer is up for this share of the quake (kQuakeWindup of kQuakeSteps)
+const WHIRL_TURN_STEPS := 3
+const SPIN := [WorldSim.FACING_DOWN, WorldSim.FACING_RIGHT, WorldSim.FACING_UP, WorldSim.FACING_LEFT]
 ## Where the weapon is held, in pixels of the frame: per facing, columns 1 to 10.
 const HANDS := [
 	[Vector2(34, 65), Vector2(46, 58), Vector2(68, 55), Vector2(62, 64), Vector2(36, 60),
@@ -99,6 +104,11 @@ func show_state(sim: WorldSim) -> void:
 	position = sim.get_player_position().round()
 	var state := sim.get_player_state()
 	var facing := sim.get_player_facing()
+	if state == WorldSim.STATE_SPECIAL:
+		if sim.get_weapon() == WorldSim.WEAPON_SCYTHE:  # the whirlwind turns him round and round
+			facing = SPIN[(_steps / WHIRL_TURN_STEPS) % SPIN.size()]
+		elif sim.get_weapon() == WorldSim.WEAPON_SPEAR:  # up over it and down behind it
+			position.y -= roundf(VAULT_HEIGHT * sin(PI * sim.get_player_progress()))
 	_walked = _walked + WALK_FPS / Engine.physics_ticks_per_second if sim.is_player_moving() else 0.0
 	var pose := _pose(sim, state)
 	_pouring = maxi(0, _pouring - 1) if pose < 0 else 0
@@ -115,6 +125,8 @@ func show_state(sim: WorldSim) -> void:
 	modulate.a = 0.45 if blinks and _steps % 8 < 4 else 1.0
 	_weapon.texture = WEAPONS[sim.get_weapon()]
 	_show_weapon(sim, state, facing, pose)
+	if state == WorldSim.STATE_SPECIAL:
+		_show_special(sim, facing, pose)
 
 
 func _pour_frame() -> int:
@@ -163,6 +175,13 @@ static func _pose(sim: WorldSim, state: int) -> int:
 			return POSE_CHARGE
 		WorldSim.STATE_BASH:  # a shoulder first
 			return POSES_ROLL[0]
+		WorldSim.STATE_SPECIAL:  # the whirlwind and the quake swing big; the vault holds on to the spear
+			match sim.get_weapon():
+				WorldSim.WEAPON_SCYTHE:
+					return POSE_BIG_SWING + 1
+				WorldSim.WEAPON_HAMMER:
+					return POSE_CHARGE if sim.get_player_progress() < QUAKE_RAISED else POSE_BIG_SWING + 2
+			return POSE_CHARGE
 		WorldSim.STATE_DODGE:
 			return POSES_ROLL[mini(int(sim.get_player_progress() * POSES_ROLL.size()), POSES_ROLL.size() - 1)]
 		WorldSim.STATE_HURT:
@@ -193,8 +212,26 @@ static func rope_hand(sim: WorldSim) -> Vector2:
 	return sim.get_player_position() + _from_feet(hand - Vector2(_shift(state, facing), 0))
 
 
+## The weapon in a special: the scythe spins, the hammer is raised and comes down, the spear swings over as a pole.
+func _show_special(sim: WorldSim, facing: int, pose: int) -> void:
+	var progress := sim.get_player_progress()
+	_weapon.position = _from_feet(HANDS[facing][pose])
+	var way := sim.get_player_direction().angle()
+	_weapon.flip_v = false
+	match sim.get_weapon():
+		WorldSim.WEAPON_SCYTHE:
+			_weapon.rotation = _steps * TAU / (WHIRL_TURN_STEPS * SPIN.size())
+		WorldSim.WEAPON_HAMMER:
+			var side := _big_swing_side(sim)
+			_weapon.flip_v = side < 0.0
+			_weapon.rotation = way - side * 2.2 if progress < QUAKE_RAISED else way
+		WorldSim.WEAPON_SPEAR:
+			_weapon.rotation = way + PI / 2.0 - PI * progress  # planted ahead, then behind him
+	move_child(_weapon, 0 if sin(_weapon.rotation) < 0.0 else 1)
+
+
 func _show_weapon(sim: WorldSim, state: int, facing: int, pose: int) -> void:
-	_weapon.visible = state in [WorldSim.STATE_SWING, WorldSim.STATE_CHARGE, WorldSim.STATE_COUNTER]
+	_weapon.visible = state in [WorldSim.STATE_SWING, WorldSim.STATE_CHARGE, WorldSim.STATE_COUNTER, WorldSim.STATE_SPECIAL]
 	if not _weapon.visible:
 		return
 	_weapon.position = _from_feet(HANDS[facing][pose])

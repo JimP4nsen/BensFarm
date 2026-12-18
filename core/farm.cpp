@@ -8,6 +8,7 @@
 //   water 7                    left in the can
 //   depth 1                    open floors of the cellar after the first (before M5b: levels, the same numbers)
 //   xp 140                     experience
+//   mastery scythe 1200        damage of a weapon's blows that landed (only those above 0)
 //   item carrot_seed 8
 //   plot 5 14 carrot 1 0       x, y, what grows there (or -), days grown, wet
 //   flag met_marta             what the story remembers
@@ -20,6 +21,7 @@
 //   3: water, depth
 //   4: held (before: the scythe)
 //   5: xp (before: none)
+//   6: mastery (before: none)
 // When the format changes, raise Farm::kSaveVersion, keep reading the older versions, and keep
 // a save of each version in tests/saves.
 
@@ -478,6 +480,7 @@ Setup Farm::begin_run(int depth) {
     setup.slots = slots();
     setup.skill_variant = variant(skill());
     for (std::size_t i = 1; i < kActiveCount; ++i) setup.variants[i] = variant(static_cast<Active>(i));
+    setup.special = knows_special(held_);
     setup.food = {std::min(carry(), count(Item::Carrot)), std::min(carry(), count(Item::Pepper)),
                   std::min(kOilCharges, count(Item::Oil))};
     add(Item::Carrot, -setup.food[0]);
@@ -496,6 +499,7 @@ void Farm::end_run(const Setup &left, bool died) {
     add(Item::Pepper, left.food[1]);
     add(Item::Oil, left.food[2]);
     xp_ += std::max(0, left.xp); // learned is learned, also in a defeat
+    mastery_[static_cast<std::size_t>(left.held)] += std::max(0, left.mastery);
     const auto kept = [=, this](int number) { return died ? kept_after_defeat(number) : number; };
     add(Item::Ore, kept(left.loot[static_cast<std::size_t>(Loot::Ore)]));
     add(Item::Compost, kept(left.loot[static_cast<std::size_t>(Loot::Compost)]));
@@ -567,6 +571,9 @@ std::string Farm::save() const {
     out << "bensfarm " << kSaveVersion << "\nday " << day_ << "\nmoney " << money_ << "\nweapon " << weapon_
         << "\nheld " << kWeaponKeys[static_cast<std::size_t>(held_)] << "\nwell " << well_ << "\nwater " << water_
         << "\ndepth " << depth_ << "\nxp " << xp_ << '\n';
+    for (std::size_t i = 0; i < kWeaponCount; ++i) {
+        if (mastery_[i] > 0) out << "mastery " << kWeaponKeys[i] << ' ' << mastery_[i] << '\n';
+    }
     for (std::size_t i = 0; i < kItems.size(); ++i) out << "item " << kItems[i].key << ' ' << items_[i] << '\n';
     for (const Plot &p : plots_) {
         if (!p.planted && !p.wet) continue;
@@ -620,6 +627,12 @@ std::string Farm::load(std::string_view text, const TileMap &map) {
             read(farm.depth_, 0, kFloorCount - 1);
         } else if (first == "xp") {
             read(farm.xp_, 0, kMaxNumber);
+        } else if (first == "mastery") {
+            std::string key;
+            words >> key;
+            const auto it = std::find(kWeaponKeys.begin(), kWeaponKeys.end(), key);
+            if (it == kWeaponKeys.end()) return problem + "unknown weapon " + key;
+            read(farm.mastery_[static_cast<std::size_t>(it - kWeaponKeys.begin())], 0, kMaxNumber);
         } else if (first == "item") {
             std::string key;
             words >> key;

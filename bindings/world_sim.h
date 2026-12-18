@@ -29,8 +29,9 @@ public:
     // Training with Ben's weapon at this level. held: WEAPON_*, skill: SKILL_*, practice: 0 or 1 + ENEMY_*
     // for waves of that kind alone; oil: charges of pepper oil in the flask (the Rootmother from training).
     // slots: ACTIVE_* on R2, L1, L2; variants: VARIANT_* of the rope's skill, then of each ACTIVE_* from 1.
+    // special: the weapon's special attack can be tried (in the training room it always can).
     String load_training(const String &text, int64_t seed, int level, int held, int skill = 0, int practice = 0, int oil = 0,
-                         const PackedInt32Array &slots = {}, const PackedInt32Array &variants = {});
+                         const PackedInt32Array &slots = {}, const PackedInt32Array &variants = {}, bool special = true);
     int get_weapon() const { return static_cast<int>(world_.setup().held); } // WEAPON_*
     int get_skill() const { return static_cast<int>(world_.setup().skill); }  // SKILL_*
     int get_active() const { return get_slot(0); } // ACTIVE_* on R2
@@ -40,6 +41,12 @@ public:
     int get_variant(int active) const; // VARIANT_* of a move
     int get_skill_variant() const { return static_cast<int>(world_.setup().skill_variant); }
     float get_thorns() const; // 0 to 1 of the Thorns' time left
+    // The special attack: whether he knows the held weapon's, the bar (0 to 1, full at 1), and whether letting go of
+    // the heavy attack now makes it.
+    bool has_special() const { return world_.setup().special; }
+    float get_power() const;
+    bool is_special_ready() const { return world_.special_held(); }
+    int get_run_mastery() const { return world_.setup().mastery; } // damage the held weapon dealt in this run
     // x, y, share grown (1 once it bites), share of its life left, 1 for a step after a bite; per sprout.
     PackedFloat32Array get_sprouts() const;
     int get_run_xp() const { return world_.setup().xp; } // experience gathered in this run
@@ -72,7 +79,7 @@ public:
     int get_player_health() const;
     int get_player_max_health() const { return bf::kPlayerHealth; }
     bool is_player_safe() const;         // was just hit and cannot be hit again yet
-    float get_player_progress() const;   // 0 to 1 through a roll, the Counter stance or the Bash
+    float get_player_progress() const;   // 0 to 1 through a roll, the Counter stance, the Bash or a special
     float get_charge() const;            // 0 to 1
     float get_hitch_ready() const;       // 0 to 1
     Vector2 get_hook_position() const;
@@ -121,6 +128,7 @@ public:
     int get_wave() const { return world_.wave(); }
     int get_enemies_left() const { return world_.enemies_left(); }
     void spawn_crowd(int count); // for measuring; ends the waves
+    void fill_power();           // debug: the special's bar is full
 
     String get_replay() const; // everything since load_map
 

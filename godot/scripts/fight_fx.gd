@@ -28,6 +28,7 @@ const SPORES := Color("b9c46a")
 const BLOOD := Color("c83c3c")
 const THORNS := Color("8fa65a")
 const THORN_TIPS := Color("d8e0a0")
+const SPECIAL := Color("ffd75a")  ## the special attack: its bar, its readiness, its start
 
 var sim: WorldSim
 
@@ -196,9 +197,15 @@ func _advance_ben() -> void:
 	var me := sim.get_player_position()
 	if state == WorldSim.STATE_CHARGE and _steps % 2 == 0 and _bits.size() < MAX_BITS:
 		var ready := sim.get_charge() >= 1.0
-		var from := Vector2.from_angle(randf() * TAU) * randf_range(16.0, 24.0)
+		var special := sim.is_special_ready()
+		var from := Vector2.from_angle(randf() * TAU) * randf_range(16.0, 24.0) * (1.4 if special else 1.0)
 		_bits.append({at = me + HEIGHT + from, speed = -from * (5.0 if ready else 3.5), age = 0, life = 8,
-			colour = Color.WHITE if ready else CUT, size = 1.5, streak = true})
+			colour = SPECIAL if special else Color.WHITE if ready else CUT, size = 2.0 if special else 1.5, streak = true})
+	if state == WorldSim.STATE_SPECIAL and sim.get_weapon() == WorldSim.WEAPON_SCYTHE and _bits.size() < MAX_BITS:
+		var angle := _steps * 0.5  # the blade's edge leaves a trail all round
+		var edge := me + HEIGHT + Vector2.from_angle(angle) * Vector2(30.0, 18.0)
+		_bits.append({at = edge, speed = Vector2.from_angle(angle + PI / 2.0) * 40.0, age = 0, life = 10,
+			colour = CUT, size = 1.5, streak = true})
 	if state == WorldSim.STATE_DODGE and _steps % 3 == 0:
 		dust(me, 2, 30.0)
 
@@ -335,8 +342,12 @@ func _draw_seed_glow() -> void:
 	if sim.get_player_state() == WorldSim.STATE_CHARGE:  # strength gathers in his hands
 		var hand := PlayerView.rope_hand(sim)
 		var full := sim.get_charge() >= 1.0
+		var special := sim.is_special_ready()  # bigger, and gold
 		var size := Vector2.ONE * (lerpf(3.0, 10.0, minf(1.0, sim.get_charge())) + (1.5 * sin(_steps * 0.6) if full else 0.0))
-		_glow_layer.draw_texture_rect(glow, Rect2(hand - size, size * 2.0), false, Color(CUT, 0.9 if full else 0.6))
+		if special:
+			size *= 1.6
+		_glow_layer.draw_texture_rect(glow, Rect2(hand - size, size * 2.0), false,
+				Color(SPECIAL, 0.95) if special else Color(CUT, 0.9 if full else 0.6))
 	if sim.is_oiled():  # a small flame in Ben's hand
 		var hand := PlayerView.rope_hand(sim)
 		var flicker := Vector2.ONE * (6.0 + 1.5 * sin(_steps * 0.7) + 0.8 * sin(_steps * 1.9))

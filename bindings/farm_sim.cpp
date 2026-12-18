@@ -196,6 +196,9 @@ void FarmSim::_bind_methods() {
     BIND(choose_skill_variant, "skill", "variant");
     BIND(choose_active_variant, "active", "variant");
     BIND(get_xp);
+    BIND(get_mastery, "weapon");
+    BIND(knows_special, "weapon");
+    BIND(get_special_mastery);
     BIND(get_level);
     BIND(get_level_progress);
     BIND(learn_skill, "skill");

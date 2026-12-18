@@ -144,7 +144,7 @@ enum class Work : std::uint8_t { None, Plant, Water, Feed, Harvest };
 
 class Farm {
 public:
-    static constexpr int kSaveVersion = 5;
+    static constexpr int kSaveVersion = 6;
 
     // A new game. The field is the soil on the map with what grows there.
     void start(const TileMap &map);
@@ -206,6 +206,10 @@ public:
     bool use(Active active); // puts it on R2
     void forget_skills();    // all of them, their ranks and buttons: the points are free again
 
+    // Special attacks: damage of each weapon's blows that landed, in all; at kSpecialMastery he knows its special.
+    int mastery(Weapon weapon) const { return mastery_[static_cast<std::size_t>(weapon)]; }
+    bool knows_special(Weapon weapon) const { return mastery(weapon) >= kSpecialMastery; }
+
     int xp() const { return xp_; }
     int level() const; // from 0
     // Experience of this level so far and needed for the next; at the last level both are 0.
@@ -234,7 +238,7 @@ public:
     // Puts everything back. With a death half of the loot is lost, for friends of Dr. Aas a quarter. Coming
     // back from the last room of floors 1 to 3 opens the next one; clearing floor 4 opens the Rootmother's, also
     // with a death afterwards. A cleared room gives the first skill point, also after a death. Beating her sets
-    // the flag beat_rootmother.
+    // the flag beat_rootmother. Experience and the held weapon's mastery count also after a death.
     void end_run(const Setup &left, bool died);
     int depth() const { return depth_; } // the deepest floor of the cellar that is open
     int kept_after_defeat(int number) const; // of the loot he had on him
@@ -270,6 +274,7 @@ private:
     int weapon_ = 0;
     Weapon held_ = Weapon::Scythe;
     int xp_ = 0;
+    std::array<int, kWeaponCount> mastery_{};
     bool well_ = false;
     int water_ = kCan;
     int depth_ = 0;

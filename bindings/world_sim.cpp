@@ -31,7 +31,7 @@ float share(int part, int whole) {
 String WorldSim::load_map(const String &text, int64_t seed) { return load(text, seed, {}); }
 
 String WorldSim::load_training(const String &text, int64_t seed, int level, int held, int skill, int practice, int oil,
-                               const PackedInt32Array &slots, const PackedInt32Array &variants) {
+                               const PackedInt32Array &slots, const PackedInt32Array &variants, bool special) {
     bf::Setup setup;
     setup.weapon = level;
     setup.held = static_cast<bf::Weapon>(std::clamp(held, 0, bf::kWeaponCount - 1));
@@ -46,6 +46,7 @@ String WorldSim::load_training(const String &text, int64_t seed, int level, int 
     };
     setup.skill_variant = variant(0);
     for (int i = 1; i < bf::kActiveCount; ++i) setup.variants[static_cast<std::size_t>(i)] = variant(i);
+    setup.special = special;
     return load(text, seed, setup);
 }
 
@@ -64,6 +65,8 @@ int WorldSim::get_variant(int active) const {
 }
 
 float WorldSim::get_thorns() const { return share(world_.player().thorns, bf::kThornSteps); }
+
+float WorldSim::get_power() const { return has_special() ? share(world_.player().power, bf::kPowerFull) : 0.0f; }
 
 PackedFloat32Array WorldSim::get_sprouts() const {
     PackedFloat32Array out;
@@ -221,9 +224,10 @@ Vector2 WorldSim::get_hook_position() const { return pixels(world_.player().hook
 
 float WorldSim::get_player_progress() const {
     const bf::Player &p = world_.player();
-    const int steps = p.state == bf::PlayerState::Counter ? world_.counter_steps()
-                    : p.state == bf::PlayerState::Bash    ? bf::kBashSteps
-                                                          : bf::kDodgeSteps;
+    const int steps = p.state == bf::PlayerState::Counter   ? world_.counter_steps()
+                    : p.state == bf::PlayerState::Bash      ? bf::kBashSteps
+                    : p.state == bf::PlayerState::Special   ? world_.special_steps()
+                                                            : bf::kDodgeSteps;
     return share(p.timer, steps);
 }
 
@@ -364,14 +368,20 @@ void WorldSim::spawn_crowd(int count) {
     recording_.inputs.clear();
 }
 
+void WorldSim::fill_power() {
+    world_.fill_power();
+    recording_.inputs.clear(); // not an input either
+}
+
 #define BIND(method, ...) ClassDB::bind_method(D_METHOD(#method, ##__VA_ARGS__), &WorldSim::method)
 #define BIND_NUMBER(name, value) ClassDB::bind_integer_constant(get_class_static(), StringName(), #name, static_cast<int64_t>(value))
 
 void WorldSim::_bind_methods() {
     BIND(load_map, "text", "seed");
-    ClassDB::bind_method(D_METHOD("load_training", "text", "seed", "level", "held", "skill", "practice", "oil", "slots", "variants"),
+    ClassDB::bind_method(D_METHOD("load_training", "text", "seed", "level", "held", "skill", "practice", "oil", "slots", "variants",
+                                  "special"),
                          &WorldSim::load_training, DEFVAL(0), DEFVAL(0), DEFVAL(0), DEFVAL(PackedInt32Array()),
-                         DEFVAL(PackedInt32Array()));
+                         DEFVAL(PackedInt32Array()), DEFVAL(true));
     BIND(get_weapon);
     BIND(get_skill);
     BIND(get_active);
@@ -381,6 +391,10 @@ void WorldSim::_bind_methods() {
     BIND(get_variant, "active");
     BIND(get_skill_variant);
     BIND(get_thorns);
+    BIND(has_special);
+    BIND(get_power);
+    BIND(is_special_ready);
+    BIND(get_run_mastery);
     BIND(get_sprouts);
     BIND(get_run_xp);
     BIND(get_clouds);
@@ -442,6 +456,7 @@ void WorldSim::_bind_methods() {
     BIND(get_wave);
     BIND(get_enemies_left);
     BIND(spawn_crowd, "count");
+    BIND(fill_power);
     BIND(get_replay);
 
     BIND_NUMBER(ENEMY_STRIDE, kEnemyStride);
@@ -478,6 +493,7 @@ void WorldSim::_bind_methods() {
     BIND_NUMBER(STATE_DEAD, bf::PlayerState::Dead);
     BIND_NUMBER(STATE_COUNTER, bf::PlayerState::Counter);
     BIND_NUMBER(STATE_BASH, bf::PlayerState::Bash);
+    BIND_NUMBER(STATE_SPECIAL, bf::PlayerState::Special);
     BIND_NUMBER(BUTTON_ACTIVE, bf::kActive);
     BIND_NUMBER(ACTIVE_NONE, bf::Active::None);
     BIND_NUMBER(ACTIVE_COUNTER, bf::Active::Counter);
@@ -568,6 +584,11 @@ void WorldSim::_bind_methods() {
     BIND_NUMBER(EVENT_THORNS, bf::EventType::Thorns);
     BIND_NUMBER(EVENT_SPROUT, bf::EventType::Sprout);
     BIND_NUMBER(EVENT_BITE, bf::EventType::Bite);
+    BIND_NUMBER(EVENT_SPECIAL_READY, bf::EventType::SpecialReady);
+    BIND_NUMBER(EVENT_SPECIAL, bf::EventType::Special);
+    BIND_NUMBER(EVENT_QUAKE, bf::EventType::Quake);
+    BIND_NUMBER(EVENT_VAULT, bf::EventType::Vault);
+    BIND_NUMBER(EVENT_CRIT, bf::EventType::Crit);
 
     BIND_NUMBER(SKILL_NONE, bf::Skill::None);
     BIND_NUMBER(SKILL_BLADE, bf::Skill::Blade);
@@ -577,6 +598,7 @@ void WorldSim::_bind_methods() {
     BIND_NUMBER(CUT, bf::kCut);
     BIND_NUMBER(NOTCH, bf::kNotch);
     BIND_NUMBER(WIDE_CUT, bf::kWideCut);
+    BIND_NUMBER(SPECIAL, bf::kSpecial);
 
     BIND_NUMBER(WEAPON_SCYTHE, bf::Weapon::Scythe);
     BIND_NUMBER(WEAPON_HAMMER, bf::Weapon::Hammer);

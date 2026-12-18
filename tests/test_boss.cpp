@@ -36,6 +36,7 @@ std::string starting_at(int x, int y, std::string text = boss_map()) {
 World arena(const std::string &map, Setup setup = {}) {
     World w;
     CHECK(w.load_map(map, 3, setup).empty());
+    w.no_crits(); // these count damage exactly
     return w;
 }
 

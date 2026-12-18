@@ -63,13 +63,15 @@ struct Setup {
     int xp = 0;                   // experience gathered in this run (kXp), counted at home
     Variant skill_variant = Variant::None;          // of the rope's skill: rank 1, or rank 2 with A or B
     std::array<Variant, kActiveCount> variants{};   // of each move, by Active
+    bool special = false; // he knows the special attack of the weapon he holds
+    int mastery = 0;      // damage of that weapon's blows that landed in this run, counted at home
 
     Variant variant(Active move) const { return variants[static_cast<std::size_t>(move)]; }
 
     bool operator==(const Setup &) const = default;
 };
 
-enum class PlayerState : std::uint8_t { Walk, Swing, Charge, Dodge, Hurt, Hitch, Fly, Dead, Counter, Bash };
+enum class PlayerState : std::uint8_t { Walk, Swing, Charge, Dodge, Hurt, Hitch, Fly, Dead, Counter, Bash, Special };
 
 struct Player {
     int x = 0; // feet, in sub-pixels
@@ -95,6 +97,9 @@ struct Player {
     int cuts = 0;      // quick cuts still to follow the one he is making (Double cut, Riposte)
     int thorns = 0;    // steps in which whoever strikes him is pricked (Thorns)
     Variant thorn_variant = Variant::None;
+    int power = 0;     // the bar of the special attack: damage of the weapon's blows, up to kPowerFull
+    Vec leap;          // Vault: how far each step of the leap goes
+    int crack = 0;     // Earthquake: how far the crack can run before a wall, in sub-pixels
 
     bool operator==(const Player &) const = default;
     Vec pos() const { return {x, y}; }
@@ -198,6 +203,9 @@ struct Walker {
 
     Vec pos() const { return {x, y}; }
 };
+// Whether a spud's lid stops a blow of this poise that pushes it this way.
+bool blocks(const Enemy &enemy, int poise, Vec push);
+
 inline constexpr int kWalkerSpeed = speed(26);
 inline constexpr int kWalkerRange = 7; // tiles from home
 inline constexpr int kWalkerStops = 30; // pixels from Ben
@@ -249,6 +257,11 @@ enum class EventType : std::uint8_t {
     Thorns,     // Ward: Ben bristles (value 0, at him); value 1: they prick somebody, at them
     Sprout,     // Wild: a seed is planted, where it will grow
     Bite,       // and the sprout bites, at what it bit
+    Crit,       // a blow of Ben's landed as a critical hit, at the enemy; value: its damage. Comes before its Hit
+    SpecialReady, // held long enough with the bar full: letting go makes the special; value: Weapon
+    Special,    // the special attack begins; value: Weapon
+    Quake,      // the hammer's special strikes the floor; at the far end of the crack, value: its length in pixels
+    Vault,      // the spear's special: he lands behind what he leapt over (value 1; value 0: he takes off)
 };
 
 struct Event {
@@ -283,6 +296,10 @@ public:
     const Swing &swing_spec(int index) const { return swing_of(setup_.held, index); }
     int counter_steps() const; // how long the Counter stance lasts
     bool room_clear() const { return room_clear_; }
+    // The special attack: whether the bar is full and he knows it, and whether holding on now makes it.
+    bool special_ready() const;
+    bool special_held() const;
+    int special_steps() const; // how long the state Special lasts with the weapon he holds; 0 for the flurry
     // What he has now; also what he enters the next room with.
     Setup setup() const;
     int wave() const { return wave_; }
@@ -322,6 +339,8 @@ public:
     int spawn(EnemyKind kind, int x, int y); // sub-pixels; returns the id
     void spawn_crowd(int count);             // for measuring: at the gates, all kinds
     void stop_waves() { waves_ = false; }
+    void fill_power() { player_.power = kPowerFull; } // for tests and debugging: the special's bar is full. Not part of a replay
+    void no_crits() { crit_chance_ = 0; } // for tests that count damage exactly; the dice are not rolled then
     void drop(Loot kind, Vec at);
     void drop_food(int food, Vec at);
 
@@ -335,6 +354,10 @@ private:
     bool try_active(const Input &input, Vec move); // R2, L1, L2
     void use_move(Active move, Vec at);
     void step_bash();
+    void start_special(const Input &input, Vec move);
+    void step_special(Vec move);
+    void step_quake();
+    void landed(int swing, int damage); // a blow of Ben's landed (swing: its index): mastery and the bar
     void step_clouds();
     void step_sprouts();
     void step_thorns();
@@ -358,6 +381,8 @@ private:
     void hurt_player(int damage, Vec push, EnemyKind by, Enemy *who = nullptr);
     void eat(int pressed);
     int strength(int damage) const; // with the level of the scythe and the pepper
+    // By chance half as much again; rolls the dice unless nothing would be hurt (wood, a lid in the way).
+    int critical(int damage, const Enemy &enemy, int poise, Vec knock);
 
     // enemy.cpp
     void step_enemies();
@@ -427,6 +452,7 @@ private:
     std::vector<Cloud> clouds_;
     std::vector<Sprout> sprouts_;
 
+    int crit_chance_ = kCritChance;
     int eat_pause_ = 0;
     int last_hurt_by_ = -1;
     bool room_clear_ = false;

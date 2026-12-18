@@ -47,14 +47,14 @@ If Windows blocks the script: `powershell -ExecutionPolicy Bypass -File build.ps
 Gamepad buttons go by their printed label. On Android the Nintendo layout of the Retroid is assumed (A on the right).
 The button names on the screen follow what was used last. The training room is in the pause menu.
 The game is saved every morning, in `user://farm.save` (on Windows `%APPDATA%\Godot\app_userdata\Bens Farm`).
-Debug builds: F3 timing, F5 training room, F6 the Rootmother, F9 40 enemies (also in the pause menu, with "save replay" and
-"money and things"; the Rootmother is in the pause menu of the training room).
+Debug builds: F3 timing, F5 training room, F6 the Rootmother, F9 40 enemies (also in the pause menu, with "save replay",
+"money and things" and, in a fight, "fill the special's bar"; the Rootmother is in the pause menu of the training room).
 
 | | Gamepad | Keyboard | In menus |
 |---|---|---|---|
 | Move | left stick | WASD, arrows | D-pad, stick, arrows |
 | Aim | right stick, otherwise where Ben looks | mouse, otherwise where Ben looks | |
-| Attack; hold, then release: heavy attack. On the field: plant, water, harvest (hold to go on) | A | J, left click | confirm |
+| Attack; hold, then release: heavy attack. With the special's bar full, hold a moment longer (gold glow), then release: the weapon's special (Whirlwind, Earthquake, Flurry, Vault; each learned by fighting with that weapon). On the field: plant, water, harvest (hold to go on) | A | J, left click | confirm |
 | Dodge roll | B | Space | back |
 | Use: well, house, bed, pond (fills the can), market cart, anvil (upgrades; once Marta lent the hammer she forges a sword and a spear), door, rope, weapon rack (the next of the four weapons) and banner (any one skill, at rank 1 or as a variant, or his own) in training; talk; after a defeat: practise | X | E | go on |
 | Bag (not in the cellar): what he has and his level; which weapon he takes along; skills (a point per level) and which is on each button | Y | Tab | |

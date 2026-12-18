@@ -44,6 +44,7 @@ struct Swing {
     int fling = 0; // steps in which a light enemy it knocked away hurts what it crashes into
     bool interrupt = false; // an enemy in the last kAimLockSteps of its windup is thrown off balance: its attack never comes
     int tip = 0;   // percent more damage for what is hit by the outer kTipDepth of the reach
+    bool breaks = false; // like interrupt, but at any time of a windup, and a spud's lid does not stop it either
 };
 inline constexpr int kTipDepth = 20;
 
@@ -210,12 +211,56 @@ inline constexpr int kQuickSproutEvery = 22;
 inline constexpr int kSproutDamage = 8;
 inline constexpr int kSproutPoise = 12; // a turnip reels
 
+// --- Special attacks: one for each weapon, learned by using it -----------------------------------------
+// The damage of a weapon's blows that land is its mastery, counted at home for each weapon apart (by damage, so a slow
+// heavy weapon learns as fast as a quick one); at kSpecialMastery Ben knows its special. In a fight, the same blows fill
+// a bar (not the skills' cuts, nor the special itself); it starts empty in every room. With the bar full, holding the heavy attack on
+// for kSpecialHold steps past its charge readies the special, and letting go then makes it: the bar empties. So it
+// comes about once a fight and does not replace the combo.
+inline constexpr int kSpecialMastery = 2400; // some three runs on the first floor with one weapon
+inline constexpr int kPowerFull = 160;      // damage, before the weapon's level: a room of the first floor
+inline constexpr int kSpecialHold = 6;
+inline constexpr int kSpecial = 7; // its blow among the swings: a turn of the whirlwind, the quake, a cut of the flurry, the vault's thrust
+
+// Scythe, Whirlwind: he spins and can walk slowly; every kWhirlEvery steps the blade goes all round. A roll ends it.
+inline constexpr int kWhirlSteps = 96;
+inline constexpr int kWhirlEvery = 12;
+inline constexpr int kWhirlSpeed = kWalkSpeed / 2;
+// Hammer, Earthquake: the blow cracks the floor in a line ahead, up to a wall. What stands on it is thrown off
+// balance and flung (a heavy one only reels), and it crashes into what is beside it as the hammer's blows make it.
+inline constexpr int kQuakeWindup = 16;
+inline constexpr int kQuakeReach = 112;
+inline constexpr int kQuakeWidth = 14; // from the line, beyond the enemy's radius
+inline constexpr int kQuakeSpeed = 8;  // pixels per step that the crack runs
+inline constexpr int kQuakeSteps = 50; // all of it, the windup too
+inline constexpr int kQuakeKnock = speed(320);
+// Sword, Flurry: three quick cuts. Each breaks off any attack being wound up, and goes through a spud's lid.
+inline constexpr int kFlurryCuts = 3;
+// Spear, Vault: he plants the spear and leaps over what is in front of him, safe in the air, then thrusts back at it
+// as he lands. Over a cask that winds up, he is behind it when it rolls.
+inline constexpr int kVaultSteps = 20;
+inline constexpr int kVaultReach = 80; // looks this far ahead for something to leap over
+inline constexpr int kVaultPast = 40;  // and lands this far beyond its middle
+inline constexpr int kVaultPlain = 64; // with nothing in front
+inline constexpr std::array<Swing, kWeaponCount> kSpecialSwings{{
+    {0, 1, 0, 0, 40, -kUnit, 10, 24, speed(70), 0, 2},                                 // a turn of the whirlwind: keeps them close
+    {kQuakeWindup, 1, 33, 0, kQuakeReach, 236, 22, 100, kQuakeKnock, 0, 8, 20},         // the crack (numbers for the views)
+    {2, 4, 8, 10, 34, 128, 12, 12, speed(140), speed(90), 3, 0, true, 0, true},         // a cut of the flurry
+    {3, 5, 14, 22, 54, 236, 30, 50, speed(280), 0, 8, 0, false, 50},                    // the thrust after the vault
+}};
+
 constexpr const Swing &swing_of(Weapon weapon, int index) {
     return index == kCut       ? kCutSwing
            : index == kNotch   ? kNotchSwing
            : index == kWideCut ? kWideCutSwing
+           : index == kSpecial ? kSpecialSwings[static_cast<std::size_t>(weapon)]
                                : spec(weapon).swings[static_cast<std::size_t>(index)];
 }
+
+// Critical hits: any blow of Ben's (the weapon's, the skills' cuts, the specials) may land half as hard again, by
+// chance. Not what hurts over time or by itself: bleeding, thorns, sprouts, crashes.
+inline constexpr int kCritChance = 1000; // basis points: one blow in ten
+inline constexpr int kCritDamage = 50;   // percent more
 
 // An enemy that the hammer sent flying.
 inline constexpr int kFlingDamage = 14; // to what it crashes into, and to itself against a wall
