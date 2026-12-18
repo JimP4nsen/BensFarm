@@ -3,7 +3,8 @@ extends Node2D
 ## Light from fire and lamps over the dimmed ground, and which way it throws the shadows (see Shadows).
 ## Braziers, the stove and the forge flicker; the town's lamps and windows come on at dusk; daylight falls through
 ## the house's windows by day and moonlight at night. Roots on fire, heavy hits and a glow around Ben where it is
-## dark give light that moves. By day outside the sun throws the shadows instead.
+## dark (at night or in the cellar, and not near other lights) give light that moves. By day outside the sun throws
+## the shadows instead.
 ## Only for the look: nothing here changes the game. The menu can switch it off.
 
 const TEXTURE_SIZE := 256  # fine enough that its steps cannot be seen; the radius at texture_scale 1 is half of it
@@ -21,6 +22,10 @@ const FLICKER_STEPS := 3  # the flicker changes this often, so that it looks dra
 const FLASHES := 4
 const FIRES := 4  # roots on fire at the same time
 const SHADOW_REACH := 1.3  # shadows reach a little further than the light can be seen
+## Ben's glow fades out where the other lights add up to this much energy at his spot: he gives no light where it
+## is bright already.
+const GLOW_FADE_FROM := 0.1
+const GLOW_FADE_TO := 0.35
 
 ## By the letter of a prop on the map: its lights. `at` is counted from the prop's feet; `day` and `night` say how
 ## much of the light is on by day and at night. The shadows fall away from the point on the ground below `at`.
@@ -133,7 +138,8 @@ func _add(radius: float, colour: Color) -> Dictionary:
 	light.energy = 0.0
 	light.enabled = false
 	add_child(light)
-	return {light = light, ground = Vector2.ZERO, reach = radius * SHADOW_REACH, owner = null, weight = 0.0}
+	return {light = light, ground = Vector2.ZERO, radius = radius, reach = radius * SHADOW_REACH, owner = null,
+		weight = 0.0}
 
 
 ## A short flash, of a heavy hit or of fire.
@@ -163,16 +169,36 @@ func advance(sim: WorldSim, minute: int, dark_now: float, outdoors: bool, ben: N
 		var flicker := _flicker(tick, i) if spec.flickers else 1.0
 		_light(source, spec.energy * source.weight * flicker)
 		source.light.color = spec.day_colour.lerp(spec.night_colour, dark)
-	# Ben's glow: in the cellar always, elsewhere only once it gets dark.
+	_show_fires(sim, tick)
+	# Ben's glow: in the cellar always, elsewhere only once it gets dark; and never where other lights make it bright.
 	_glow.owner = ben
 	_glow.ground = sim.get_player_position()
 	_glow.light.position = (_glow.ground + Vector2(0, -8)).round()
-	_glow.weight = 0.5 if cellar else 0.5 * dark
-	_light(_glow, 0.38 if cellar else (0.3 if outdoors else 0.22) * dark)
-	_show_fires(sim, tick)
+	var dim := 1.0 - smoothstep(GLOW_FADE_FROM, GLOW_FADE_TO, _lit_at(_glow.light.position))
+	_glow.weight = (0.5 if cellar else 0.5 * dark) * dim
+	_light(_glow, (0.38 if cellar else (0.3 if outdoors else 0.22) * dark) * dim)
 	for one in _flashes:
 		one.age += 1
 		_light(one, one.energy * (1.0 - one.age / float(maxi(1, one.life))) if one.age < one.life else 0.0)
+
+
+## How brightly the props' lights and burning roots light the spot `at`, as the sum of their energies there.
+## Without the flicker, so that Ben's glow does not flicker with them.
+func _lit_at(at: Vector2) -> float:
+	var lit := 0.0
+	for source in _sources:
+		var spec: Dictionary = source.spec
+		lit += spec.energy * source.weight * _falloff(source, at)
+	for fire in _fires:
+		lit += 0.7 * fire.weight * _falloff(fire, at)
+	return lit
+
+
+## The light texture's fade, (1 - d²)², at `at`.
+static func _falloff(source: Dictionary, at: Vector2) -> float:
+	var light: PointLight2D = source.light
+	var d := light.position.distance_to(at) / float(source.radius)
+	return pow(1.0 - d * d, 2.0) if d < 1.0 else 0.0
 
 
 func _light(source: Dictionary, energy: float) -> void:

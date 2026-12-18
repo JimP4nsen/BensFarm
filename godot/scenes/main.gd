@@ -1029,6 +1029,10 @@ func _react() -> void:
 				hud.say("Cleared")
 			WorldSim.EVENT_ROOM_CLEAR:
 				_map.open_up()
+				for opening in _map.openings():
+					_fight_fx.burst(opening + Vector2(0, -2), DUST, 22, 80.0, 3.0)
+					_lights.flash(opening + Vector2(0, -12), Lights.LAMP, 1.0, 40)
+				_jolt(4.0, 90, 0.5)
 				sfx.play("door")
 				hud.say("The way on is open" if value < sim.get_room_count() else "The chest springs open")
 				if area == BOSS:

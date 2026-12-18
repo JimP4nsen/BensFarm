@@ -122,6 +122,7 @@ var house_frame := Rect2()  ## The visible room, in simulation coordinates.
 var _sim: WorldSim
 var _cellar_fixtures: CellarFixtures
 var _opening: Array[Sprite2D] = []
+var _way: Array[WayLight] = []  # light from behind the door, once it is open
 var _well: Sprite2D
 var _lunch: Sprite2D
 var _people := {}  # tile -> Sprite2D
@@ -208,6 +209,7 @@ func build(sim: WorldSim, integrate_cellar_fixtures: bool) -> void:
 				var frame: Vector2 = OPENING[tile].get_size() / Vector2(2, 1)
 				var sprite := _add_prop(OPENING[tile], feet, Rect2(Vector2.ZERO, frame))
 				_opening.append(sprite)
+				sprite.set_meta("tile", tile)
 				sprite.set_meta("flat", true)  # in the wall
 				if _cellar_fixtures:
 					_cellar_fixtures.place(tile, sprite)
@@ -227,10 +229,30 @@ func build(sim: WorldSim, integrate_cellar_fixtures: bool) -> void:
 	queue_redraw()
 
 
-## Opens the door and the chest of a cellar room.
+## Opens the door and the chest of a cellar room. Light falls out of an open door, and sparks drift out with it.
 func open_up() -> void:
 	for sprite in _opening:
 		sprite.region_rect.position.x = sprite.region_rect.size.x
+		if sprite.get_meta("tile") != "d":
+			continue
+		# On the ground under everybody, and in the doorway over the door.
+		for in_doorway in [false, true]:
+			var way := WayLight.new()
+			way.in_doorway = in_doorway
+			way.position = sprite.position
+			way.z_index = 1 if in_doorway else 0
+			add_child(way)
+			if not in_doorway:
+				move_child(way, things.get_index())
+			_way.append(way)
+
+
+## Where the door and the chest stand, for the dust when they open.
+func openings() -> Array[Vector2]:
+	var at: Array[Vector2] = []
+	for sprite in _opening:
+		at.append(sprite.position)
+	return at
 
 
 func show_well(repaired: bool) -> void:
@@ -256,6 +278,8 @@ func show_people(ben: Vector2) -> void:
 		if to.length() < 60.0 and absf(to.x) > 4.0:
 			sprite.flip_h = to.x < 0.0
 		_marks[tile].position.y = _marks[tile].get_meta("y") - bob
+	for way in _way:
+		way.advance()
 
 
 func _show_walkers(ben: Vector2, bob: float) -> void:
@@ -326,6 +350,69 @@ class Mark extends Node2D:
 		draw_rect(Rect2(-4, -12, 8, 11), Color("fff4d8"))
 		draw_rect(Rect2(-1, -10, 2, 5), Color("c8382c"))
 		draw_rect(Rect2(-1, -4, 2, 2), Color("c8382c"))
+
+
+## Warm light from behind an open door: a bright flash as it swings open, then a slow pulse. On the ground it falls
+## out across the floor; in the doorway it fills the dark arch, and sparks drift out of it. Its position is the
+## door's feet. Unshaded, so it shows in the dark cellar, and added to what is below.
+class WayLight extends Node2D:
+	const COLOUR := Color("ffc46a")
+	const SPARK := Color("ffe9a0")
+	const OPEN_STEPS := 50  # from the flash down to the pulse
+	const SPARKS := 10
+	const LAYERS := 7  # of the light on the floor
+
+	var in_doorway := false
+	var _steps := 0
+	var _sparks: Array[Dictionary] = []  # {at, speed, age, life}
+
+	func _ready() -> void:
+		var glow := CanvasItemMaterial.new()
+		glow.light_mode = CanvasItemMaterial.LIGHT_MODE_UNSHADED
+		glow.blend_mode = CanvasItemMaterial.BLEND_MODE_ADD
+		material = glow
+
+	func advance() -> void:
+		_steps += 1
+		if in_doorway:
+			if _sparks.size() < SPARKS and _steps % 9 == 0:
+				_sparks.append({at = Vector2(randf_range(-5, 5), randf_range(-20, -4)),
+					speed = Vector2(randf_range(-0.15, 0.15), randf_range(0.12, 0.3)), age = 0,
+					life = randi_range(60, 110)})
+			for spark in _sparks:
+				spark.age += 1
+				spark.at += spark.speed
+				spark.at.x += sin((_steps + spark.life) * 0.07) * 0.08
+			_sparks = _sparks.filter(func(spark: Dictionary) -> bool: return spark.age < spark.life)
+		queue_redraw()
+
+	## 0..1: full at the moment the door opens, then a pulse around 0.45.
+	func _strength() -> float:
+		var opening := 1.0 - minf(1.0, _steps / float(OPEN_STEPS))
+		return lerpf(0.45 + 0.12 * sin(_steps * 0.06), 1.0, opening * opening)
+
+	func _draw() -> void:
+		var strength := _strength()
+		if not in_doorway:
+			# The light falls out of the doorway and spreads over the floor.
+			# Many faint layers, each a little narrower and shorter, so that it fades towards its edges and its end.
+			for layer in LAYERS:
+				var inner := layer / float(LAYERS - 1)
+				var half := lerpf(7.0, 3.0, inner)
+				var spread := lerpf(30.0, 8.0, inner)
+				var reach := lerpf(52.0, 16.0, inner)
+				draw_colored_polygon(PackedVector2Array([
+					Vector2(-half, 0), Vector2(half, 0), Vector2(spread, reach), Vector2(-spread, reach),
+				]), Color(COLOUR, 0.07 * strength))
+			return
+		# The dark arch behind the open door glows: brighter at the bottom, where the light comes through.
+		for band in 5:
+			var top := -26.0 + band * 5.0
+			var half := 4.0 if band == 0 else 6.0
+			draw_rect(Rect2(-half, top, half * 2.0, -top), Color(COLOUR, 0.14 * strength))
+		for spark in _sparks:
+			var fade: float = 1.0 - spark.age / float(spark.life)
+			draw_rect(Rect2(spark.at.round(), Vector2.ONE), Color(SPARK, 0.9 * fade * minf(1.0, spark.age / 10.0)))
 
 
 func _draw() -> void:
