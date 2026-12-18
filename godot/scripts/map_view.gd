@@ -20,6 +20,8 @@ const HOUSE_WALLS := "jZaJ+}"
 const HOUSE_WALL_RISE := 12.0
 const HOUSE_FURNITURE := preload("res://art/house_furniture.png")
 const CELLAR_FURNITURE := preload("res://art/cellar_furniture.png")
+const SUPPLY_SHELF := preload("res://art/supply_shelf.png")
+const WALL_ROOTS := preload("res://art/roots.png")
 const HOUSE_FURNITURE_REGIONS := {
 	"J": Rect2(0, 0, 40, 56), "+": Rect2(40, 0, 48, 56), "}": Rect2(88, 0, 36, 76),
 	"!": Rect2(124, 0, 32, 48), ";": Rect2(156, 0, 36, 38),
@@ -27,6 +29,8 @@ const HOUSE_FURNITURE_REGIONS := {
 const RUG := Rect2(0, 80, 148, 88)
 const CELLAR_FURNITURE_REGIONS := {"[": Rect2(0, 0, 40, 68), "]": Rect2(40, 0, 46, 68)}
 const SIDE_SHELF := Rect2(86, 0, 40, 76)
+const SUPPLY_SHELF_FRONT := Rect2(0, 0, 96, 80)
+const SUPPLY_SHELF_SIDE := Rect2(96, 0, 40, 76)
 const FURNITURE_SHADOWS := {
 	"a": Vector2(34, 8), "V": Vector2(37, 10), "K": Vector2(34, 10), "Q": Vector2(56, 13),
 	"!": Vector2(19, 8), ";": Vector2(19, 8), "h": Vector2(46, 10), "x": Vector2(34, 10),
@@ -34,8 +38,12 @@ const FURNITURE_SHADOWS := {
 const WINDOW := preload("res://art/window.png")
 const DETAIL_SCALE := 0.5
 const TERRAIN_FRAME := 32
+const APPLE_TREE := preload("res://art/tree.png")
+const TREES := [
+	APPLE_TREE, preload("res://art/tree_birch.png"),
+	preload("res://art/tree_spruce.png"), APPLE_TREE,
+]
 const PROPS := {
-	"T": preload("res://art/tree.png"),
 	"r": preload("res://art/rock.png"),
 	"C": preload("res://art/cottage.png"),
 	"B": preload("res://art/barn.png"),
@@ -44,7 +52,6 @@ const PROPS := {
 	"b": preload("res://art/brazier.png"),
 	"*": preload("res://art/brazier.png"),  # the same, standing on the floor
 	"h": preload("res://art/shelf.png"),
-	"w": preload("res://art/roots.png"),
 	"o": preload("res://art/mushrooms.png"),
 	"U": preload("res://art/rope.png"),
 	"S": preload("res://art/stall.png"),
@@ -145,6 +152,7 @@ func build(sim: WorldSim, integrate_cellar_fixtures: bool) -> void:
 		for x in size.x:
 			var cell := Vector2i(x, y)
 			var tile := _tile(cell)
+			var supply_shelf := tile == "h" and x * 2 >= size.x
 			if _indoors and tile not in HOUSE_WALLS:
 				var area := Rect2(Vector2(cell * TILE), Vector2.ONE * TILE)
 				floor_bounds = floor_bounds.merge(area) if floor_bounds.has_area() else area
@@ -161,12 +169,16 @@ func build(sim: WorldSim, integrate_cellar_fixtures: bool) -> void:
 				if inward != 0:
 					var texture := HOUSE_FURNITURE if _indoors else CELLAR_FURNITURE
 					var region: Rect2 = HOUSE_FURNITURE_REGIONS["}"] if _indoors else SIDE_SHELF
+					if supply_shelf:
+						texture = SUPPLY_SHELF
+						region = SUPPLY_SHELF_SIDE
 					# The profile faces right on the left wall. Mirror it across to face into the room.
 					var edge := feet + Vector2(inward * (TILE / 2.0 - 5.0), 0)
 					if _indoors:
 						edge.x += inward * (TILE - 3.0)  # the cabinet stands on the adjacent solid floor
 					var sprite := _add_prop(texture, edge, region)
 					sprite.flip_h = inward < 0
+					sprite.set_meta("furniture", true)
 					if not _indoors:
 						sprite.set_meta("flat", true)
 					sprite.set_meta("contact_size", Vector2(18, 12))
@@ -176,6 +188,7 @@ func build(sim: WorldSim, integrate_cellar_fixtures: bool) -> void:
 					continue
 			if _indoors and HOUSE_FURNITURE_REGIONS.has(tile):
 				var sprite := _add_prop(HOUSE_FURNITURE, feet, HOUSE_FURNITURE_REGIONS[tile])
+				sprite.set_meta("furniture", true)
 				if tile == "!":
 					sprite.flip_h = x % 2 == 0
 				if tile in HOUSE_WALLS:
@@ -185,8 +198,12 @@ func build(sim: WorldSim, integrate_cellar_fixtures: bool) -> void:
 				var sprite := _add_prop(CELLAR_FURNITURE, feet, CELLAR_FURNITURE_REGIONS[tile])
 				sprite.set_meta("flat", true)
 				props[cell] = sprite
+			elif tile == "T":
+				var sprite := _add_prop(TREES[_variation(cell)], feet)
+				sprite.flip_h = (x + y) % 2 == 0
+				props[cell] = sprite
 			elif PROPS.has(tile):
-				var sprite := _add_prop(PROPS[tile], feet)
+				var sprite := _add_prop(SUPPLY_SHELF, feet, SUPPLY_SHELF_FRONT) if supply_shelf else _add_prop(PROPS[tile], feet)
 				props[cell] = sprite
 				if tile in CELLAR_WALLS or (tile in HOUSE_WALLS and tile != "a"):
 					sprite.set_meta("flat", true)  # it hangs in the wall: no shadow on the floor
@@ -194,10 +211,6 @@ func build(sim: WorldSim, integrate_cellar_fixtures: bool) -> void:
 					_cellar_fixtures.place(tile, sprite)
 				if tile == "W":
 					_well = sprite
-				if tile == "T":
-					sprite.flip_h = (x + y) % 2 == 0
-					if _variation(cell) == 1:
-						sprite.modulate = Color(0.86, 0.94, 0.93)
 			elif tile == "f":
 				var connections := 0
 				for side in SIDES.size():
@@ -428,11 +441,14 @@ func _draw() -> void:
 			var cell := Vector2i(x, y)
 			var tile := _tile(cell)
 			if tile in CELLAR_WALLS or CELLAR_COLUMNS.has(tile):
-				var front := tile in CELLAR_WALLS and y + 1 < size.y and _tile(cell + Vector2i.DOWN) not in CELLAR_WALLS
+				var front := _is_cellar_face(cell, size.y)
 				var column: int = CELLAR_COLUMNS.get(tile, 2 if front else 1)
 				_draw_region(CELLAR, Rect2(x * TILE, y * TILE, TILE, TILE), column, _variation(cell), TERRAIN_FRAME)
 				if front:
 					cellar_faces.append(cell)
+				elif tile == "w":
+					# Side-wall roots tuck into the masonry of their own tile.
+					draw_texture_rect(WALL_ROOTS, Rect2(x * TILE + 2, y * TILE + 1, 12, 14), false)
 				continue
 			var terrain: int = COLUMNS[tile]
 			var area := Rect2(x * TILE, y * TILE, TILE, TILE)
@@ -444,11 +460,11 @@ func _draw() -> void:
 				_draw_detail(MEADOW, area.get_center())
 			elif terrain == 3:
 				_draw_pondlife(cell, tile, area, variation)
+	for cell in cellar_faces:
+		CellarFixtures.draw_wall_segment(self, CELLAR, cell.x, (cell.y + 1) * TILE)
+		_draw_wall_roots(cell, size.y)
 	if _cellar_fixtures:
 		_cellar_fixtures.draw(self, CELLAR, size)
-	else:
-		for cell in cellar_faces:
-			CellarFixtures.draw_wall_segment(self, CELLAR, cell.x, (cell.y + 1) * TILE)
 	for y in size.y:
 		for x in size.x:
 			var tile := _tile(Vector2i(x, y))
@@ -461,6 +477,25 @@ func _draw() -> void:
 				draw_circle(Vector2.ZERO, 1.0, Color(0.13, 0.18, 0.14, 0.35))
 	draw_set_transform(Vector2.ZERO)
 	_draw_furniture_shadows()
+
+
+func _is_cellar_face(cell: Vector2i, height: int) -> bool:
+	return _tile(cell) in CELLAR_WALLS and cell.y + 1 < height and _tile(cell + Vector2i.DOWN) not in CELLAR_WALLS
+
+
+func _draw_wall_roots(cell: Vector2i, height: int) -> void:
+	# Fit the whole root to the available segments at its anchor's depth.
+	# Draw it one segment at a time so nearer walls can cover it with their own stone.
+	for dx in [-1, 0, 1]:
+		var anchor := cell + Vector2i(dx, 0)
+		if _tile(anchor) != "w" or not _is_cellar_face(anchor, height):
+			continue
+		var left := int(_is_cellar_face(anchor + Vector2i.LEFT, height))
+		var right := int(_is_cellar_face(anchor + Vector2i.RIGHT, height))
+		var strip_width := WALL_ROOTS.get_width() / float(1 + left + right)
+		var area := Rect2(cell.x * TILE, (cell.y + 1) * TILE - 32, TILE, 32)
+		var source := Rect2((left - dx) * strip_width, 0, strip_width, WALL_ROOTS.get_height())
+		draw_texture_rect_region(WALL_ROOTS, area, source)
 
 
 func _draw_house(size: Vector2i) -> void:

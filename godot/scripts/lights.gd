@@ -250,7 +250,8 @@ func shadow(ground: Vector2, owner: Node) -> Vector2:
 	var away := Vector2.ZERO
 	for source in _sources:
 		away += _away(source, ground, owner)
-	away += _away(_glow, ground, owner)
+	if not owner.has_meta("furniture"):  # Ben's glow never makes furniture cast a shadow
+		away += _away(_glow, ground, owner)
 	for fire in _fires:
 		away += _away(fire, ground, owner)
 	return away

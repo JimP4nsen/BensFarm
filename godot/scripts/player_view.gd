@@ -62,6 +62,7 @@ var _weapon := Sprite2D.new()
 var _water := Node2D.new()
 var _pouring := 0  # steps left
 var _pour_facing := 0
+var _pour_at := Vector2.ZERO
 
 
 func _init(in_cellar := false) -> void:
@@ -78,8 +79,14 @@ func _init(in_cellar := false) -> void:
 	add_child(_water)
 
 
-## Ben waters the plot in front of him. Again and again it goes on without a break.
-func pour() -> void:
+## Ben pours toward the chosen plot, even when it is off to one side.
+func pour(at: Vector2) -> void:
+	_pour_at = at
+	var direction := at - position
+	if absf(direction.x) > absf(direction.y):
+		_pour_facing = WorldSim.FACING_LEFT if direction.x < 0 else WorldSim.FACING_RIGHT
+	else:
+		_pour_facing = WorldSim.FACING_UP if direction.y < 0 else WorldSim.FACING_DOWN
 	_pouring = POUR_STEPS - POUR_LIFT_STEPS if _pouring > 0 else POUR_STEPS
 
 
@@ -92,10 +99,9 @@ func show_state(sim: WorldSim) -> void:
 	_walked = _walked + WALK_FPS / Engine.physics_ticks_per_second if sim.is_player_moving() else 0.0
 	var pose := _pose(sim, state)
 	_pouring = maxi(0, _pouring - 1) if pose < 0 else 0
-	_pour_facing = facing
 	_water.queue_redraw()
 	if _pouring > 0:
-		_show_frame(POUR, POUR_FRAMES, Vector2i(_pour_frame(), facing))
+		_show_frame(POUR, POUR_FRAMES, Vector2i(_pour_frame(), _pour_facing))
 	elif pose < 0:
 		_show_frame(EMPTY_HANDS if _in_cellar else BODY, WALK_FRAMES, Vector2i(int(_walked) % WALK_FRAMES.x, facing))
 	else:
@@ -120,11 +126,11 @@ func _draw_water() -> void:
 	if _pouring == 0 or frame == 0:
 		return
 	var spout := _from_feet(POUR_SPOUTS[_pour_facing][frame - 1])
-	var side := signf(spout.x)
-	for i in 7:
-		var fall := fposmod(_steps * 0.09 + i / 7.0, 1.0)
-		var at := spout + Vector2(side * fall * (3.0 + i % 3 * 2.0), fall * fall * (1.0 - spout.y))
-		_water.draw_rect(Rect2(at.round(), Vector2(1, 2)), Color("a9e2f2") if i % 2 else Color("5aaed8"))
+	for i in 5:
+		var fall := fposmod(_steps * 0.09 + i / 5.0, 1.0)
+		var landing := _pour_at - position + Vector2(i % 3 - 1, 0)
+		var at := spout.lerp(landing, fall) + Vector2(0, -16.0 * fall * (1.0 - fall))
+		_water.draw_rect(Rect2(at.round(), Vector2(0.5, 1.0)), Color(0.63, 0.82, 0.86, 0.8))
 
 
 func _show_frame(sheet: Texture2D, frames: Vector2i, at: Vector2i) -> void:

@@ -195,6 +195,8 @@ The owner wanted more people and portraits; Ben sent a list of ten wishes. Where
 
 ### M3c: The first three days
 
+- [x] Let the right stick or mouse select a neighboring plot without moving Ben. Mark the selection with
+      corner brackets and tint watered ground with soft edges so the soil texture shows through.
 - [ ] **First playtest, before changing anything.** Give the player the pad and no directions. Note real minutes
       to first harvest, Lunch, first fight and first return. Write down the first time they ask for help and what
       they think will happen if they sleep. Cover the outstanding M2, M3 and M3b hand checks above.
@@ -444,6 +446,8 @@ Only for the look; the core knows nothing of it. Settings (in the pause menu): "
   bookcase against the plaster. The room has a side cabinet, stool, rug, plants, a picture and a pan rack.
 - Cellar shelves run parallel to the back wall or use a mirrored profile on the side walls. Chains, grates
   and worn floor details dress the cellar rooms. The new cellar scenery uses the existing wall and floor footprints.
+- Tree tiles choose between apple, birch and spruce by position. Cellar shelves on the right hold crates and
+  casks. Wall roots draw on the brickwork at the depth of their map tile and end where that wall steps away.
 - Furniture has soft shadows at its base. The house table candle also lights nearby furniture.
 - The door to the next room is always in the middle of the back wall: the cellar rooms have an odd width
   (31, 35) so that one tile is the exact middle. Four tiles to each side of it the wall stays bare, and the floor

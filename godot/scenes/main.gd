@@ -451,9 +451,14 @@ func _physics_process(_delta: float) -> void:
 	var controls := _controls()
 	var buttons := 0
 	var attack := _pressed("attack")
+	var aim := Input.get_vector("aim_left", "aim_right", "aim_up", "aim_down")
+	var pointer := _map.get_local_mouse_position() if controls.mouse_aims else Vector2.INF
 	if area == FARM:
-		_work.advance(farm, sim, Items.IN_HAND[_in_hand], attack)
-		_field.target = _work.target
+		# A firmer push selects a plot, so a resting stick cannot override Ben's facing.
+		var field_aim := aim if aim.length_squared() >= 0.04 else Vector2.ZERO
+		_work.advance(farm, sim, Items.IN_HAND[_in_hand], attack, field_aim,
+				pointer if field_aim.is_zero_approx() else Vector2.INF)
+		_field.show_target(_work.target, _work.available)
 		attack = attack and not _work.busy
 	if attack and area not in [TOWN, HOME]:  # not among people
 		buttons |= WorldSim.BUTTON_ATTACK
@@ -463,9 +468,8 @@ func _physics_process(_delta: float) -> void:
 		buttons |= WorldSim.BUTTON_HITCH
 	if _pressed("potion"):
 		buttons |= Items.FOOD_BUTTONS[_food]
-	var aim := Input.get_vector("aim_left", "aim_right", "aim_up", "aim_down")
-	if aim.is_zero_approx() and controls.mouse_aims:
-		aim = (_map.get_local_mouse_position() - sim.get_player_position()).normalized()
+	if aim.is_zero_approx() and pointer.is_finite():
+		aim = (pointer - sim.get_player_position()).normalized()
 	sim.step(Input.get_vector("move_left", "move_right", "move_up", "move_down"), aim, buttons)
 	_react()
 	_direct_music()
@@ -567,7 +571,7 @@ func _show_slots(controls: Node) -> void:
 	if area == FARM:
 		hud.slot = _in_hand
 		hud.slot_hint = "%s: choose" % controls.label("tools")
-		if _work.target != FieldView.NOWHERE:
+		if _work.available:
 			var work := farm.work_at(_work.target.x, _work.target.y, Items.IN_HAND[_in_hand])
 			if work != FarmSim.WORK_NONE:
 				hud.slot_hint = "%s: %s" % [controls.label("attack"), WORK_NAMES[work]]
@@ -591,10 +595,12 @@ func _choose(by: int) -> void:
 
 func _show_work(tile: Vector2i, work: int) -> void:
 	_field.show_plots(farm.get_plots())
-	_fight_fx.burst(Vector2(tile.x + 0.5, tile.y + 1) * MapView.TILE, WORK_COLOURS[work], 6, 45.0, 2.0)
+	var center := (Vector2(tile) + Vector2(0.5, 0.5)) * MapView.TILE
+	if work != FarmSim.WORK_WATER:
+		_fight_fx.burst(center + Vector2(0, MapView.TILE / 2.0), WORK_COLOURS[work], 6, 45.0, 2.0)
 	sfx.play(WORK_SOUNDS[work])
 	if work == FarmSim.WORK_WATER:
-		_player.pour()
+		_player.pour(center)
 		if farm.get_water() == 0:
 			hud.say("The can is empty")
 

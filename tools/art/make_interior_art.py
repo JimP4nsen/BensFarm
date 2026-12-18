@@ -16,23 +16,29 @@ def _jar(d, x, y, w, h, palette):
     d.line([(x + 3, y + 1), (x + w - 4, y + 1)], palette[3])
 
 
-def shelf():
+def shelf(supplies=False):
     """A cellar shelf viewed square on. The boards follow the brick courses."""
     im, d = canvas(96, 80)
     d.rectangle((11, 12, 84, 70), fill="#302430", outline=INK)
     for y in (16, 29, 42, 55, 68):
         d.line([(12, y), (83, y)], "#49302a", width=2)
     grain(im, (13, 16, 82, 70), ("#49302a", "#3b2a2a", "#553729"), 140, 27)
-    _jar(d, 18, 19, 17, 22, GOLD)
-    _jar(d, 37, 26, 12, 15, RUST)
-    _jar(d, 65, 20, 13, 21, HERB)
-    facet(d, [(52, 57), (58, 52), (70, 52), (75, 58), (78, 66), (74, 70),
-              (52, 70), (49, 66)], "#947959")
-    d.line([(56, 55), (54, 59), (53, 65), (57, 67)], "#c1a17a", width=2)
-    d.line([(58, 53), (70, 53)], "#544133", width=2)
-    d.line([(68, 56), (71, 62), (69, 66)], "#715241")
-    d.ellipse((18, 61, 43, 69), outline=OAK[1], width=3)
-    d.arc((20, 62, 41, 66), 180, 350, fill=GOLD[2])
+    if supplies:
+        _crate(d, 17, 22, 27, 19)
+        _jar(d, 59, 17, 15, 24, IRON)
+        _cask(d, 21, 47, 21, 23)
+        _cask(d, 49, 50, 23, 20)
+    else:
+        _jar(d, 18, 19, 17, 22, GOLD)
+        _jar(d, 37, 26, 12, 15, RUST)
+        _jar(d, 65, 20, 13, 21, HERB)
+        facet(d, [(52, 57), (58, 52), (70, 52), (75, 58), (78, 66), (74, 70),
+                  (52, 70), (49, 66)], "#947959")
+        d.line([(56, 55), (54, 59), (53, 65), (57, 67)], "#c1a17a", width=2)
+        d.line([(58, 53), (70, 53)], "#544133", width=2)
+        d.line([(68, 56), (71, 62), (69, 66)], "#715241")
+        d.ellipse((18, 61, 43, 69), outline=OAK[1], width=3)
+        d.arc((20, 62, 41, 66), 180, 350, fill=GOLD[2])
     for x in (11, 78):
         timber(d, x, 12, 7, 67)
     for y in (6, 40, 69):
@@ -44,6 +50,26 @@ def shelf():
         for x in (14, 81):
             d.point((x, y + 6), "#51414a")
     return im
+
+
+def _crate(d, x, y, w, h):
+    d.rectangle((x, y, x + w - 1, y + h - 1), fill=OAK[2], outline=INK)
+    d.line((x + 2, y + 2, x + w - 3, y + 2), OAK[3])
+    d.line((x + 2, y + h - 4, x + w - 3, y + h - 4), OAK[1])
+    for plank in range(x + 5, x + w - 3, 5):
+        d.line((plank, y + 4, plank, y + h - 3), OAK[1])
+    d.line((x + 2, y + h - 4, x + w - 3, y + 4), OAK[3], width=2)
+
+
+def _cask(d, x, y, w, h):
+    facet(d, [(x + 3, y), (x + w - 4, y), (x + w - 1, y + 7),
+              (x + w - 1, y + h - 6), (x + w - 4, y + h - 1),
+              (x + 3, y + h - 1), (x, y + h - 6), (x, y + 7)], OAK[2])
+    d.line((x + 5, y + 2, x + 3, y + 8, x + 3, y + h - 5), OAK[3])
+    d.line((x + w - 6, y + 2, x + w - 4, y + 8, x + w - 4, y + h - 5), OAK[1])
+    for strap in (y + 6, y + h - 6):
+        d.line((x + 1, strap, x + w - 2, strap), IRON[0], width=3)
+        d.line((x + 2, strap - 1, x + w - 3, strap - 1), IRON[2])
 
 
 def _landscape():
@@ -178,12 +204,16 @@ def _grate():
     return im
 
 
-def _side_shelf():
+def _side_shelf(supplies=False):
     im, d = canvas(40, 76)
     # End-on storage fixed to the side wall. The two shelves recede along the vertical run.
     facet(d, [(2, 9), (21, 9), (24, 16), (24, 69), (21, 74), (2, 74)], "#55392f")
-    for y in (19, 49):
-        _jar(d, 11, y, 14, 18, GOLD if y == 19 else HERB)
+    if supplies:
+        _crate(d, 8, 24, 17, 14)
+        _cask(d, 9, 48, 16, 20)
+    else:
+        for y in (19, 49):
+            _jar(d, 11, y, 14, 18, GOLD if y == 19 else HERB)
     for y in (14, 42, 69):
         facet(d, [(2, y - 6), (19, y - 6), (28, y), (28, y + 4), (2, y + 4)], OAK[1])
         d.line([(3, y + 1), (27, y + 1)], OAK[2])
@@ -199,5 +229,12 @@ def cellar_furniture():
     return im
 
 
+def supply_shelf():
+    im, _ = canvas(136, 80)
+    im.paste(shelf(supplies=True), (0, 0))
+    im.paste(_side_shelf(supplies=True), (96, 0))
+    return im
+
+
 if __name__ == "__main__":
-    generate_missing((house_furniture, cellar_furniture, shelf))
+    generate_missing((house_furniture, cellar_furniture, shelf, supply_shelf))

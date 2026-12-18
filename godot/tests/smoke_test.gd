@@ -94,6 +94,7 @@ func _run() -> void:
 	check_death()
 	check_save()
 	check_water()
+	check_field_aim()
 
 	main.save.remove()
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(SETTINGS))
@@ -323,6 +324,40 @@ func check_field() -> void:
 	press("attack")
 	press("attack")
 	check(farm.get_count(FarmSim.CARROT_SEED) == 6, "then plants the plot under Ben, after watering")
+
+
+func check_field_aim() -> void:
+	var farm: FarmSim = main.farm
+	main.start_over()
+	talk_through([])
+	main.go_outside()
+	main.sim.stand_below("c")
+	fast(1)
+	var feet: Vector2 = main.sim.get_player_position()
+	var standing := Vector2i(((feet - Vector2(0, 3)) / MapView.TILE).floor())
+	var east := standing + Vector2i.RIGHT
+	Input.action_press("aim_right")
+	fast(1)
+	check(main._field.target == east, "the right stick marks the plot to Ben's right")
+	press("attack")
+	check(farm.is_thirsty(east.x, east.y), "the stick plants that spot")
+	check(main.sim.get_player_position() == feet, "Ben plants without moving")
+	press("attack")
+	check(east in main._field._wet, "watering shows damp soil at the chosen spot")
+	press("attack")
+	check(farm.get_count(FarmSim.CARROT_SEED) == 7, "aiming at wet soil leaves its neighbors alone")
+	Input.action_release("aim_right")
+
+	var diagonal := standing + Vector2i(1, -1)
+	var pointer := (Vector2(diagonal) + Vector2(0.5, 0.5)) * MapView.TILE
+	main._work.advance(farm, main.sim, FarmSim.CARROT_SEED, true, Vector2.ZERO, pointer)
+	check(main._work.target == diagonal and farm.is_thirsty(diagonal.x, diagonal.y),
+			"the mouse selects and plants the exact diagonal plot")
+	main._work.advance(farm, main.sim, FarmSim.CARROT_SEED, false)
+	main._work.advance(farm, main.sim, FarmSim.CARROT_SEED, true, Vector2.ZERO, pointer + Vector2(MapView.TILE, 0))
+	check(main._work.target == FieldView.NOWHERE and farm.get_count(FarmSim.CARROT_SEED) == 6,
+			"clicking an out-of-reach plot leaves nearby plots alone")
+	fast(1)
 
 
 func check_water() -> void:

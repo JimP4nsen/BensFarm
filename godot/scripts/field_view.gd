@@ -4,16 +4,13 @@ extends Node2D
 
 const TILE := MapView.TILE
 const CROPS := preload("res://art/crops.png")
-const GARDEN := preload("res://art/garden.png")
 const FRAME := Vector2(32, 36)
-const WET_COLUMN := 3
 const NOWHERE := Vector2i(-1, -1)
 
-var target := NOWHERE:  ## where the tool would work
-	set(value):
-		if value != target:
-			target = value
-			queue_redraw()
+static var _damp_soil: ImageTexture
+
+var target := NOWHERE
+var _available := false
 
 var _things: Node2D
 var _plants := {}  # tile -> Sprite2D
@@ -22,6 +19,28 @@ var _wet: Array[Vector2i] = []
 
 func _init(things: Node2D) -> void:
 	_things = things
+	if not _damp_soil:
+		_damp_soil = _make_damp_soil()
+
+
+func show_target(tile: Vector2i, available: bool) -> void:
+	if tile != target or available != _available:
+		target = tile
+		_available = available
+		queue_redraw()
+
+
+## Tint the existing furrows with a patch that feathers out before the tile boundary.
+static func _make_damp_soil() -> ImageTexture:
+	var size := MapView.TERRAIN_FRAME
+	var image := Image.create_empty(size, size, false, Image.FORMAT_RGBA8)
+	for y in size:
+		for x in size:
+			var uv := (Vector2(x, y) + Vector2(0.5, 0.5)) / float(size) * 2.0 - Vector2.ONE
+			var edge := uv.length() + 0.06 * sin(uv.x * 11.0 + uv.y * 7.0) + 0.04 * cos(uv.y * 15.0)
+			var alpha := 0.34 * (1.0 - smoothstep(0.38, 0.89, edge))
+			image.set_pixel(x, y, Color(0.24, 0.14, 0.09, alpha))
+	return ImageTexture.create_from_image(image)
 
 
 func show_plots(plots: PackedInt32Array) -> void:
@@ -57,8 +76,13 @@ func _add_plant(tile: Vector2i) -> Sprite2D:
 func _draw() -> void:
 	for tile in _wet:
 		var area := Rect2(Vector2(tile) * TILE, Vector2.ONE * TILE)
-		draw_rect(area, Color(0.16, 0.08, 0.12, 0.4))
-		draw_texture_rect_region(GARDEN, Rect2(area.position - Vector2(0, 2), FRAME * MapView.DETAIL_SCALE),
-				Rect2(Vector2(WET_COLUMN * FRAME.x, 0), FRAME), Color(1, 1, 1, 0.55))
+		draw_texture_rect(_damp_soil, area, false)
 	if target != NOWHERE:
-		draw_rect(Rect2(Vector2(target) * TILE, Vector2.ONE * TILE).grow(-0.5), Color(1.0, 0.95, 0.7, 0.8), false, 1.0)
+		var center := (Vector2(target) + Vector2(0.5, 0.5)) * TILE
+		var ink := Color("ffe6ad") if _available else Color(0.92, 0.84, 0.69, 0.5)
+		for direction in [Vector2(-1, -1), Vector2(1, -1), Vector2(-1, 1), Vector2(1, 1)]:
+			var corner: Vector2 = center + direction * (TILE / 2.0 - 1.0)
+			var bracket := PackedVector2Array([corner - Vector2(direction.x * 4.0, 0), corner,
+					corner - Vector2(0, direction.y * 4.0)])
+			draw_polyline(bracket, Color(0.22, 0.12, 0.07, 0.75), 2.0)
+			draw_polyline(bracket, ink, 1.0)

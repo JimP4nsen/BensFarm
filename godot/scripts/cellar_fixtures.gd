@@ -41,8 +41,6 @@ func place(tile: String, sprite: Sprite2D) -> void:
 func draw(canvas: CanvasItem, atlas: Texture2D, size: Vector2i) -> void:
 	var wall_foot := _door.y
 	var top := wall_foot - 2.5 * TILE
-	for x in range(1, size.x - 1):
-		draw_wall_segment(canvas, atlas, x, wall_foot)
 	var inside_width := (size.x - 2) * TILE
 	canvas.draw_texture_rect(_wall_shadow, Rect2(TILE, wall_foot - 0.5, inside_width, 8),
 		false, Color("17131e", 0.59))

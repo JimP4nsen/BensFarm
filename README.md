@@ -64,6 +64,10 @@ Debug builds: F3 timing, F5 training room, F6 the Rootmother, F9 40 enemies (als
 | Pause | Start | Esc | |
 | Journal | Select | M | |
 
+On the field, point the right stick at a neighboring plot and press A, or click a plot under Ben or
+within one tile of him, including diagonally. The corner brackets show the selected plot. With the
+stick released or when playing with J, Ben uses the plot in front of him or under his feet.
+
 ## Art
 The [farm and character studies](design/concept/README.md) guide the playable art. Godot renders at 960 × 540
 with nearest-neighbor integer scaling. Map cells stay 16 × 16 in simulation coordinates and occupy
@@ -83,15 +87,16 @@ Pass sprite names without `.png` to select individual outputs, for example
 | `player.png` | 72 × 84 frames, four poses per facing (down, up, left, right), feet at the bottom |
 | `ben_walk.png` | Same layout as `player.png`, with empty hands for the cellar and combat |
 | `ben_fight.png` | 96 × 96 frames, 18 poses per facing, in the order listed in [the art brief](design/art-wanted.md). `player_view.gd` holds the position of the hands per frame |
-| Cottage, barn, well, trees, and rocks | Individual transparent sprites, anchored at bottom center |
+| Cottage, barn, well, trees, and rocks | Individual transparent sprites, anchored at bottom center. Tree tiles pick apple, birch or spruce by map position |
 | `turnip.png`, `cask.png`, `onion.png` | Five right-facing frames each. The game mirrors them |
 | `puffball.png`, `spud.png` | The same five frames, 60 × 60 and 68 × 60. The last one also shows them after their attack |
 | `banner.png`, `tool_rack.png`, `crates.png`, `garlic.png` | Training room, in front of a wall: letters `n`, `i`, `x`, `g` |
 | `dummy.png` | Straw dummy, letter `Y`, solid |
 | `straw.png`, `drain.png`, `cracks.png`, `chalk_ring.png` | Flat on the floor, centred on their tile: letters `q`, `v`, `z`, `O` |
 | `cellar.png`, `post.png` | 32 × 32 cellar tiles in a 4 × 4 atlas, and a 32 × 60 hitching post |
-| `brazier.png`, `shelf.png`, `mushrooms.png`, `roots.png` | Cellar decorations, letters `b`, `h`, `w` (in a wall) and `o` (on the floor) in the map. `*` is a brazier standing on the floor |
+| `brazier.png`, `shelf.png`, `mushrooms.png`, `roots.png` | Cellar decorations `b`, `h`, `o` and `w`. Roots follow connected wall segments at one depth. `*` is a brazier standing on the floor |
 | `cellar_furniture.png` | Wall chains (`[`), grates (`]`), and the side view of the shelf (`h`) |
+| `supply_shelf.png` | Alternate cellar shelf stocked with crates and casks. The first 96 × 80 frame faces front, and the 40 × 76 frame beside it faces sideways |
 | `rootmother.png` | Five front-facing 176 × 136 frames. She stands on the tiles `&` |
 | `root.png`, `root_tip.png`, `root_burning.png`, `stump.png` | Repeating bark, claw tip, two frames of fire, and cut roots. `boss_view.gd` bends and animates them |
 | `crops.png` | 32 × 36 frames; rows carrot, cabbage, pepper; columns seeds, sprout, half grown, ripe |
@@ -112,6 +117,6 @@ Pass sprite names without `.png` to select individual outputs, for example
 | `scythe.png`, `hammer.png`, `seed.png` | Ben's two weapons (80 × 48, held at 8, 24) and the onion's seed projectile |
 | `icon*.png` | app icon 192 x 192, Android layers 432 x 432 |
 
-`tools/art/make_interior_art.py` draws the two furniture atlases and the front view of the cellar shelf.
+`tools/art/make_interior_art.py` draws the furniture atlases and the front view of the cellar shelf.
 Place a cabinet or a side-facing shelf on a wall cell beside the floor. The renderer mirrors the profile
 to face into the room. The rug is centred on its floor cell and can be walked over.
