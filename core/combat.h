@@ -121,8 +121,9 @@ inline constexpr int kHitchPoise = 45; // enough to stop a cask that is rolling
 inline constexpr int kHitchArrive = 20;
 
 // --- Enemies ---------------------------------------------------------------------
-enum class EnemyKind : std::uint8_t { Turnip = 0, Cask, Onion, Puffball, Spud };
-inline constexpr int kEnemyKindCount = 5;
+enum class EnemyKind : std::uint8_t { Turnip = 0, Cask, Onion, Puffball, Spud, Root, Rootmother };
+inline constexpr int kEnemyKindCount = 7;
+inline constexpr int kWaveKinds = 5; // the first kinds come in waves; the others belong to the Rootmother
 
 struct EnemySpec {
     int health, poise, radius;
@@ -134,6 +135,7 @@ struct EnemySpec {
     int act_speed;
     int damage;
     int pause;              // between two attacks
+    bool anchored = false;  // never moves, never staggers, the rope does not catch it
 };
 inline constexpr std::array<EnemySpec, kEnemyKindCount> kEnemies{{
     // Turnip: comes in numbers, crouches and leaps.
@@ -146,6 +148,12 @@ inline constexpr std::array<EnemySpec, kEnemyKindCount> kEnemies{{
     {40, 24, 8, 6, 6, speed(40), false, 32, 54, 12, 70, 0, 16, 70},
     // Spud: its pot lid stops what comes from the front. Heavy swing, rope, or from behind.
     {50, 40, 8, 6, 6, speed(46), false, 46, 32, 14, 56, speed(200), 12, 70},
+    // A root of the Rootmother: rises, lashes along a line, lies there to be cut, then sweeps back.
+    // radius: how thick it is for Ben's blows; windup and recover are those of the first phase.
+    {48, 1000, 6, 6, 6, 0, true, 0, 54, 6, 150, 0, 22, 0, true},
+    // The Rootmother: a basket as big as a cart. Four progress marks from the first cut to the harvest.
+    // Too close, and she shoves Ben away.
+    {4, 1000, 30, 8, 8, 0, true, 52, 40, 1, 50, 0, 14, 0, true},
 }};
 constexpr const EnemySpec &spec(EnemyKind kind) { return kEnemies[static_cast<std::size_t>(kind)]; }
 
@@ -165,6 +173,40 @@ inline constexpr int kShotRadius = 4;
 inline constexpr int kShotSteps = 150;
 inline constexpr int kReflectedSpeed = speed(260);
 inline constexpr int kReflectedDamage = 20;
+
+// --- The Rootmother -----------------------------------------------------------------
+// She stands on the tiles '&' of her room; her roots come out of the lower edge of her basket. One root
+// at a time rises, follows Ben, stops following shortly before it lashes down along a line, and then lies
+// on the floor: only now can it be cut. Lashed through a brazier ('*') it burns, and a burning root that is
+// cut is gone for good. Cut cold, it grows back. After lying there it sweeps back over an arc.
+// When two roots remain they must cross to expose a knot. Hitch exposes the body inside the basket.
+inline constexpr int kRootCount = 4;
+inline constexpr std::array<Vec, kRootCount> kRootAnchors{{{-32, -2}, {-13, 4}, {13, 4}, {32, -2}}}; // pixels from her feet
+inline constexpr int kRootRest = 22;      // how far a resting root reaches
+inline constexpr int kLashReach = 150;    // longest lash, unless a wall is closer
+inline constexpr int kLashPast = 24;      // it lands this far beyond Ben: a brazier must be between them
+inline constexpr int kLashWidth = 8;      // beyond Ben's radius: how close to the line hurts
+inline constexpr int kLashSteps = 6;      // from the start of the lash until it lies on the floor
+inline constexpr int kLashAim = 16;       // the last steps of the windup no longer follow Ben
+inline constexpr int kLashWatch = 24;     // beyond the reach: further away, she waits
+inline constexpr int kBrazierReach = 10;  // a lash this close to the middle of a brazier catches fire
+inline constexpr int kSweepWindup = 34;   // trembling before the sweep back: still lies there to be cut
+inline constexpr int kSweepSteps = 12;    // the sweep itself
+inline constexpr int kSweepCos = 253;     // turned in each step of the sweep: 8.6 degrees, 103 in all
+inline constexpr int kSweepSin = 38;
+inline constexpr int kRegrowSteps = 360;  // a stump until the root is back
+inline constexpr int kRegrowShow = 90;    // the last steps of it: one can see and hear it come back
+inline constexpr int kMotherPause = 70;   // between two lashes, and a little at random
+inline constexpr int kPairWindup = 76;
+inline constexpr int kPairPause = 25;     // how soon the second root rises after the first lands
+inline constexpr int kPinnedSteps = 300;
+inline constexpr int kTangleSteps = 270;
+inline constexpr int kKnotHealth = 40;
+inline constexpr int kLeavesOffset = 28;
+inline constexpr int kBuriedSteps = 75;
+inline constexpr int kUprootSteps = 26;
+inline constexpr int kUprootedSteps = 300;
+inline constexpr int kUprootedHealth = 60;
 
 // --- Waves of the training room ----------------------------------------------------
 inline constexpr int kWavePause = 100;
@@ -193,6 +235,8 @@ constexpr Wave practice_wave(EnemyKind kind, int wave) {
     case EnemyKind::Onion: w.onions = count; break;
     case EnemyKind::Puffball: w.puffballs = count; break;
     case EnemyKind::Spud: w.spuds = count; break;
+    case EnemyKind::Root:
+    case EnemyKind::Rootmother: w.turnips = count; break; // they do not come in waves
     }
     return w;
 }
@@ -237,6 +281,8 @@ inline constexpr std::array<Drop, kEnemyKindCount> kDrops{{
     {Loot::Ore, 6000, 1},
     {Loot::Compost, 6000, 1},
     {Loot::Ore, 10000, 1},
+    {Loot::Compost, 0, 0},
+    {Loot::Ore, 0, 0},
 }};
 inline constexpr std::array<int, kLootCount> kChest{4, 2}; // in the last room
 inline constexpr int kDepthOre = 2; // more in the chest for each level

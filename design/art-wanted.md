@@ -68,7 +68,7 @@ attack must be easy to tell from the rest by its outline alone. More walking fra
 | File | Size | What |
 |---|---|---|
 | `scythe.png` | 80 x 48 | Lies to the right, blade pointing down; Ben holds it at the point 8, 24 from the top left |
-| `hammer.png` | 80 x 48 | **M4, placeholder in the game.** Marta's sledge, lent to Ben: long handle black from her hands, head the size of a loaf. Lies to the right like the scythe, held at 8, 24 |
+| `hammer.png` | 80 x 48 | Marta's sledge, lent to Ben: long handle black from her hands, head the size of a loaf. Lies to the right like the scythe, held at 8, 24 |
 | `seed.png` | 16 x 16 | The seed the onion spits |
 | new: `hook.png` | 16 x 16 | End of the red rope, pointing right |
 | new: `cut.png` | 5 frames of 128 x 128 | The light trail of a swing to the right, if you want a drawn one instead of the computed one |
@@ -88,8 +88,22 @@ The original M2 pixel art can be regenerated for comparison in the preview direc
 | `well_broken.png` | 124 x 116, as `well.png` | The well before the repair |
 | `winch_shaft.png`, `winch_bucket.png` | 248 x 380, 56 x 48 | Side view of the well shaft and the swinging bucket of stones |
 
+## 8. The Rootmother (M5a)
+The generated basket, roots and fire are in the game. `godot/scripts/boss_view.gd` bends and tapers the bark along
+each root and animates the flames above it.
+
+| File | Size | Content |
+|---|---|---|
+| `rootmother.png` | 5 frames of 176 x 136, feet in the middle of the lower edge | The basket from *The Rootmother*, seen from the front: resting, breathing, winding up (eyes flare), shoving (squashed wide, mouth open), hurt (eyes shut). The game does not mirror her |
+| `root.png`, `root_tip.png` | 32 x 16 and 32 x 20 | Straight bark tiled along each root, with a separate three-clawed tip. Both face right |
+| `root_burning.png` | Two 32 x 24 frames in a row | Flames drawn above the root at intervals |
+| `stump.png` | 32 x 24 | A cut root at the edge of the basket, sap at the cut; it grows back from here |
+
+What must stay readable whatever the art: a root that lies on the floor can be cut (the game outlines it pale), a
+burning one is gone for good when cut, and the red band on the floor shows where the next lash comes down.
+
 ## Not yet
-The Rootmother herself, sword and spear, icons for skills. The lists will follow here.
+Sword and spear, icons for skills. The lists will follow here.
 For the hammer the game uses the columns 7-9 of `ben_fight.png` (the big swing) for every blow. Its own three poses (lifting it
 over the shoulder, bringing it down, the head on the floor) would make it read better; ask before drawing them.
 

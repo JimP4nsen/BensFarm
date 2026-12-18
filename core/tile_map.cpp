@@ -5,7 +5,7 @@
 namespace bf {
 
 namespace {
-constexpr std::string_view kSolid = "~Trf#RDXCBWuHPbhwdkSAnixgYyNtIMG1234_jZaVKQ";
+constexpr std::string_view kSolid = "~Trf#RDXCBWuHPbhwdkSAnixgYyNtIMG1234_jZaVKQ&*";
 constexpr std::string_view kWalkable = ".,s@clpmL:eoUqvzOE56789F";
 } // namespace
 

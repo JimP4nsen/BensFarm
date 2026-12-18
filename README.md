@@ -4,7 +4,7 @@ A pixel-art game that crosses a cosy farm with hack-and-slash dungeons. Godot 4.
 with CMake, for Windows and Android (Retroid Pocket 6). The plan is in `todo.md`, the story in `design/story.md`.
 
 ## Layout
-- `core/` - rules and simulation, no Godot dependency: `world` (the step), `player`, `enemy`, `replay`, `tile_map`;
+- `core/` - rules and simulation, no Godot dependency: `world` (the step), `player`, `enemy`, `boss` (the Rootmother), `replay`, `tile_map`;
   all numbers of the fight are in `combat.h`; `farm` (day, field, money, friendship, save; its numbers are in `farm.h`), `winch`,
   `story` (the language of the `.story` files, conversations)
 - `bindings/` - GDExtension wrapper classes (`WorldSim`, `FarmSim`, `WinchSim`)
@@ -13,12 +13,13 @@ with CMake, for Windows and Android (Retroid Pocket 6). The plan is in `todo.md`
   `story/` (what people say and what there is to do; the format is explained in `core/story.h`),
   `art/` (game-ready PNGs), `tests/smoke_test.gd`
 - `tools/art/make_art.py` - terrain, fence, lily pads, and launcher art
-- `tools/art/make_fight_art.py` - fallback combat sprites; its `hammer.png` is still the one in the game
+- `tools/art/make_fight_art.py` - fallback combat sprites
 - `tools/art/make_farm_art.py` - original M2 sprites for farming, trade, the cellar, and the winch
 - `tools/art/make_town_art.py` - first version of the town's people, houses and street furniture
 - `tools/art/make_home_art.py` - first version of the inside of the house, and the watering can
-- `godot/tools/` - scripts that save pictures of the fight and of the town
+- `godot/tools/` - scripts that save pictures of the fight, of the Rootmother's room (`boss_shots.gd`) and of the town
 - `tools/art/make_training_art.py` - fallback sprites for the later waves and training room
+- `tools/art/make_boss_art.py` - fallback Rootmother sprite
 - `tools/audio/make_sounds.py` - the sound effects (`python tools/audio/make_sounds.py heave` makes only that one)
 - `.tools/` - Godot, CMake, Ninja, Aseprite (not committed, see below)
 
@@ -44,7 +45,8 @@ If Windows blocks the script: `powershell -ExecutionPolicy Bypass -File build.ps
 Gamepad buttons go by their printed label. On Android the Nintendo layout of the Retroid is assumed (A on the right).
 The button names on the screen follow what was used last. The training room is in the pause menu.
 The game is saved every morning, in `user://farm.save` (on Windows `%APPDATA%\Godot\app_userdata\Bens Farm`).
-Debug builds: F3 timing, F5 training room, F9 40 enemies (also in the pause menu, with "save replay" and "money and things").
+Debug builds: F3 timing, F5 training room, F6 the Rootmother, F9 40 enemies (also in the pause menu, with "save replay" and
+"money and things"; the Rootmother is in the pause menu of the training room).
 
 | | Gamepad | Keyboard | In menus |
 |---|---|---|---|
@@ -88,7 +90,9 @@ Pass sprite names without `.png` to select individual outputs, for example
 | `dummy.png` | Straw dummy, letter `Y`, solid |
 | `straw.png`, `drain.png`, `cracks.png`, `chalk_ring.png` | Flat on the floor, centred on their tile: letters `q`, `v`, `z`, `O` |
 | `cellar.png`, `post.png` | 32 × 32 cellar tiles in a 4 × 4 atlas, and a 32 × 60 hitching post |
-| `brazier.png`, `shelf.png`, `mushrooms.png`, `roots.png` | Cellar decorations, letters `b`, `h`, `w` (in a wall) and `o` (on the floor) in the map |
+| `brazier.png`, `shelf.png`, `mushrooms.png`, `roots.png` | Cellar decorations, letters `b`, `h`, `w` (in a wall) and `o` (on the floor) in the map. `*` is a brazier standing on the floor |
+| `rootmother.png` | Five front-facing 176 × 136 frames. She stands on the tiles `&` |
+| `root.png`, `root_tip.png`, `root_burning.png`, `stump.png` | Repeating bark, claw tip, two frames of fire, and cut roots. `boss_view.gd` bends and animates them |
 | `crops.png` | 32 × 36 frames; rows carrot, cabbage, pepper; columns seeds, sprout, half grown, ripe |
 | `items.png` | 32 × 32 icons in a row, in the order of `Item` in `core/farm.h`, then the coin |
 | `door.png`, `chest.png` | Two frames side by side, closed and open: 64 × 80 and 56 × 52 |

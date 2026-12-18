@@ -67,7 +67,9 @@ public:
     int get_swing_reach() const;
     float get_swing_arc() const;         // radians to each side of the direction
 
-    // Per enemy: id, kind, x, y, state, direction x, y, health (0-1), progress of the state (0-1).
+    // Per enemy: id, kind, x, y, state, direction x, y, health (0-1), progress of the state (0-1), and for a root
+    // of the Rootmother: its length, steps it has been burning (0: not), and in ENEMY_WINDUP 1 once it no longer
+    // follows Ben, else which way it sweeps back (1: clockwise). A root's progress in ENEMY_SWEEP is 1 once it swings.
     PackedFloat32Array get_enemies() const;
     // Per shot: id, x, y, direction x, y, 1 if it was batted back.
     PackedFloat32Array get_shots() const;
@@ -77,6 +79,9 @@ public:
     PackedInt32Array get_events() const;
     int get_enemy_radius(int kind) const;
     int get_burst_reach() const { return bf::kBurstReach; }
+    Vector2i get_boss() const;   // the Rootmother's progress marks left and at first; 0, 0: no Rootmother
+    float get_sweep_arc() const; // radians a root turns when it sweeps back
+    int get_lash_width() const { return bf::kPlayerRadius + bf::kLashWidth; } // from the line of a lash: what hurts
 
     int get_room() const { return world_.setup().room; } // 0: no room of the cellar
     int get_depth() const { return world_.setup().depth; } // level of the cellar, from 0

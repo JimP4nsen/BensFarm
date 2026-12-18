@@ -82,7 +82,10 @@ struct Player {
     Vec pos() const { return {x, y}; }
 };
 
-enum class EnemyState : std::uint8_t { Emerge, Chase, Windup, Act, Recover, Stagger, Stunned, Hooked, Rooted };
+// A root of the Rootmother uses them so: Chase rests beside her, Windup rises and aims, Act lashes, Recover
+// lies on the floor (it can be cut only now and at the start of Sweep), Sweep trembles and swings back, Regrow
+// is the stump of a root that was cut cold.
+enum class EnemyState : std::uint8_t { Emerge, Chase, Windup, Act, Recover, Stagger, Stunned, Hooked, Rooted, Sweep, Regrow, Pinned, Tangled, Buried, Uprooting, Uprooted };
 
 struct Enemy {
     int id = 0;
@@ -100,6 +103,15 @@ struct Enemy {
     int last_swing = 0; // the swing that hit it last: one swing hits once
     int shoved = 0;     // steps until a rolling cask can hit it again
     int flung = 0;      // steps in which it hurts what it crashes into (the hammer sent it flying)
+    // Roots only: x, y is where it grows out of the basket, dir where it reaches.
+    int owner = 0;      // the Rootmother's id
+    int length = 0;     // sub-pixels from x, y to the tip
+    int reach = 0;      // how long it lies once it has come down
+    int fire = 0;       // steps it has been burning, 0: it does not
+    int turn = 0;       // which way it sweeps back: 1 or -1
+    int exposed_damage = 0; // damage to the knot or the uprooted body
+    Vec fire_origin;
+    Vec knot;          // where two roots crossed; only one root owns the hittable knot
 
     Vec pos() const { return {x, y}; }
 };
@@ -172,6 +184,16 @@ enum class EventType : std::uint8_t {
     Brace,      // Ward: Ben landed braced
     Guard,      // Ward: and stopped a blow
     Root,       // Wild: roots hold an enemy; value: 1 for the first in this step, which is where Ben is
+    Rise,       // a root of the Rootmother rises to lash; at the root
+    Lash,       // and comes down; at its tip. value 1: the Rootmother shoves instead, at her feet
+    Ignite,     // a lash went through a brazier; at the brazier
+    Sever,      // a root was cut; value 1: it burned and is gone for good
+    Regrow,     // a cut root is coming back
+    SweepStart, // a root that lay there begins to sweep back; value: its id
+    Fierce,     // the Rootmother has lost half of her roots
+    Tangle,     // two roots crossed; value 1 if fire reached the knot
+    BasketBreak,
+    Uproot,
 };
 
 struct Event {
@@ -213,6 +235,21 @@ public:
     char standing_on() const; // the tile under the player
     // A number that differs when anything in the world differs.
     std::uint64_t checksum() const;
+    Vec lash_brazier(const Enemy &root) const;
+    Vec root_crossing(const Enemy &root) const;
+
+    // How many steps the state it is in lasts, 0 if that is not fixed.
+    int state_steps(const Enemy &enemy) const;
+    // Where a root ends; anyone else's position.
+    Vec tip(const Enemy &enemy) const;
+    // The point of it that is closest to `from`: on the line of a root, else its position.
+    Vec body_point(const Enemy &enemy, Vec from) const;
+    // Whether Ben's blows hurt it now.
+    bool vulnerable(const Enemy &enemy) const;
+    // The Rootmother, or nullptr.
+    const Enemy *rootmother() const;
+    // In her final phase.
+    bool fierce(const Enemy &mother) const;
 
     int spawn(EnemyKind kind, int x, int y); // sub-pixels; returns the id
     void spawn_crowd(int count);             // for measuring: at the gates, all kinds
@@ -238,7 +275,8 @@ private:
     void land();                         // what the skill does then
     void set_player_state(PlayerState state);
     Vec aim(const Input &input, Vec move) const;
-    Vec aim_help(Vec dir, int range, int cos_limit, bool *found = nullptr) const;
+    // rope: only what the rope can catch.
+    Vec aim_help(Vec dir, int range, int cos_limit, bool *found = nullptr, bool rope = false) const;
     // by: the kind of enemy; who: the one that struck in close combat, if any.
     void hurt_player(int damage, Vec push, EnemyKind by, Enemy *who = nullptr);
     void eat(int pressed);
@@ -261,6 +299,19 @@ private:
     void step_waves();
     void step_pickups();
     void clear_room();
+
+    // boss.cpp
+    void spawn_rootmother(Vec feet);
+    void step_rootmother(Enemy &mother);
+    void step_root(Enemy &root);
+    void hit_root(Enemy &root, int damage);
+    void hit_rootmother(Enemy &mother, int damage);
+    bool hook_rootmother(Enemy &mother);
+    void rest_root(Enemy &root, const Enemy &mother);
+    void lash_hits(Enemy &root);    // hurts Ben if he is on its line
+    int lash_reach(const Enemy &root) const; // how far it can reach in its direction, in sub-pixels
+    bool through_brazier(const Enemy &root, Vec *brazier) const;
+    Enemy *find_rootmother();
 
     // world.cpp
     void step_walkers();

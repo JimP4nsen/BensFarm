@@ -73,6 +73,27 @@ SOUNDS = {
     "clonk": [("sine", 190, 150, 0.3, 0.8, {}), ("triangle", 760, 720, 0.6, 0.25, {"curve": 2}),
               ("noise", 1400, 300, 0.05, 0.5, {}), ("sine", 230, 180, 0.18, 0.45, {"delay": 0.22}),
               ("triangle", 900, 860, 0.3, 0.12, {"delay": 0.22, "curve": 2})],
+    # The Rootmother. Each cue has its own shape, so that one can tell them apart without looking:
+    # a root creaks as it rises, cracks down like a whip, catches fire with a breathy whoomph, is chopped,
+    # sizzles away when it burned, squeaks as it grows back, rustles before it sweeps; the basket thuds.
+    "creak": [("square", 95, 70, 0.5, 0.22, {"attack": 0.2, "curve": 1}), ("noise", 180, 420, 0.5, 0.35, {"attack": 0.25, "curve": 1}),
+              ("triangle", 140, 120, 0.4, 0.2, {"attack": 0.15, "delay": 0.1})],
+    "lash": [("noise", 4800, 900, 0.1, 0.6, {"curve": 3}), ("sine", 140, 40, 0.35, 0.95, {"delay": 0.03}),
+             ("noise", 900, 120, 0.3, 0.5, {"delay": 0.04, "curve": 3})],
+    "ignite": [("noise", 300, 2600, 0.45, 0.55, {"attack": 0.12, "curve": 1}), ("sine", 80, 160, 0.4, 0.4, {"attack": 0.1}),
+               ("noise", 5000, 3000, 0.25, 0.15, {"delay": 0.2})],
+    "sever": [("noise", 2600, 500, 0.12, 0.7, {"curve": 3}), ("square", 260, 90, 0.16, 0.35, {}),
+              ("noise", 1200, 300, 0.2, 0.4, {"delay": 0.08})],
+    "sizzle": [("noise", 6000, 4200, 0.9, 0.4, {"attack": 0.02, "curve": 1}), ("triangle", 600, 180, 0.7, 0.3, {"delay": 0.05}),
+               ("sine", 110, 50, 0.5, 0.6, {})],
+    "regrow": [("triangle", 160, 520, 0.6, 0.35, {"attack": 0.3, "curve": 1}), ("noise", 400, 1500, 0.6, 0.3, {"attack": 0.4, "curve": 1}),
+               ("square", 330, 700, 0.12, 0.15, {"delay": 0.5})],
+    "rustle": [("noise", 1500, 3500, 0.5, 0.4, {"attack": 0.3, "curve": 1}), ("noise", 300, 600, 0.5, 0.3, {"attack": 0.3, "curve": 1})],
+    "thud": [("sine", 150, 90, 0.12, 0.6, {}), ("noise", 700, 300, 0.08, 0.4, {})],
+    "pop": [("sine", 330, 70, 0.22, 0.95, {"curve": 3}), ("noise", 2300, 450, 0.12, 0.45, {"curve": 2}),
+            ("triangle", 510, 250, 0.22, 0.33, {"delay": 0.03})],
+    "rage": [("square", 90, 55, 1.1, 0.35, {"attack": 0.2, "curve": 1}), ("noise", 300, 120, 1.1, 0.5, {"attack": 0.15, "curve": 1}),
+             ("sine", 70, 40, 1.0, 0.6, {"attack": 0.1})],
 }
 
 

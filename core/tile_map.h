@@ -24,6 +24,7 @@ inline constexpr int kTileSize = 16; // pixels
 //   V bed   K stove   Q table
 //   n banner   i tool rack   x crates and sacks   g braids of garlic (all in front of a cellar wall)
 //   Y straw dummy   q straw   v drain   z cracks   O chalk ring (cellar floor; only the dummy is solid)
+//   & the Rootmother (all the tiles of her basket, solid)   * a brazier standing on the cellar floor (solid)
 class TileMap {
 public:
     // Replaces the map. Returns an empty string, or what is wrong with the text

@@ -10,6 +10,7 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 
 # Game core: rules and simulation. No Godot dependency.
 add_library(bf_core STATIC
+    core/boss.cpp
     core/enemy.cpp
     core/farm.cpp
     core/player.cpp
@@ -52,6 +53,7 @@ if(NOT CMAKE_CROSSCOMPILING)
         tests/test_main.cpp
         tests/test_story.cpp
         tests/test_combat.cpp
+        tests/test_boss.cpp
         tests/test_farm.cpp
         tests/test_world.cpp
     )

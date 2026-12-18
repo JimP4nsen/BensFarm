@@ -22,7 +22,7 @@ int World::spawn(EnemyKind kind, int x, int y) {
 void World::spawn_crowd(int count) {
     for (int i = 0; i < count && !gates_.empty(); ++i) {
         const Vec gate = gates_[static_cast<std::size_t>(i) % gates_.size()];
-        spawn(static_cast<EnemyKind>(i % kEnemyKindCount), gate.x, gate.y);
+        spawn(static_cast<EnemyKind>(i % kWaveKinds), gate.x, gate.y);
     }
 }
 
@@ -53,6 +53,14 @@ bool blocks(const Enemy &e, int poise, Vec push) {
 } // namespace
 
 void World::hit_enemy(Enemy &e, int damage, int poise, Vec knock) {
+    if (e.kind == EnemyKind::Root) {
+        hit_root(e, damage);
+        return;
+    }
+    if (e.kind == EnemyKind::Rootmother) {
+        hit_rootmother(e, damage);
+        return;
+    }
     const EnemySpec &s = spec(e.kind);
     const bool blocked = damage > 0 && blocks(e, poise, knock);
     if (blocked) {
@@ -100,6 +108,16 @@ void World::step_enemy(Enemy &e) {
     e.pause = std::max(0, e.pause - 1);
     e.shoved = std::max(0, e.shoved - 1);
     if (e.timer % 8 == 0) e.poise_lost = std::max(0, e.poise_lost - 1);
+    if (s.anchored) {
+        e.knock = {};
+        e.flung = 0;
+        if (e.kind == EnemyKind::Root) {
+            step_root(e);
+        } else {
+            step_rootmother(e);
+        }
+        return;
+    }
     if (!e.knock.zero()) {
         const bool free = move_enemy(e, e.knock);
         if (e.flung > 0) crash(e, free);
@@ -141,6 +159,10 @@ void World::step_enemy(Enemy &e) {
         break;
     case EnemyState::Rooted:
         if (e.timer >= kRootSteps) set_enemy_state(e, EnemyState::Chase);
+        break;
+    case EnemyState::Sweep: // only roots of the Rootmother
+    case EnemyState::Regrow:
+        set_enemy_state(e, EnemyState::Chase);
         break;
     }
 }
@@ -206,7 +228,7 @@ void World::act(Enemy &e, Vec to_player, int distance) {
 // Enemies push each other apart, so a crowd does not become one spot.
 void World::separate() {
     const auto pushable = [](const Enemy &e) {
-        return e.state != EnemyState::Act && e.state != EnemyState::Hooked && e.state != EnemyState::Rooted;
+        return !spec(e.kind).anchored && e.state != EnemyState::Act && e.state != EnemyState::Hooked && e.state != EnemyState::Rooted;
     };
     for (std::size_t i = 0; i < enemies_.size(); ++i) {
         for (std::size_t j = i + 1; j < enemies_.size(); ++j) {

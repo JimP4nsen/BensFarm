@@ -11,7 +11,7 @@ namespace godot {
 
 namespace {
 
-constexpr int kEnemyStride = 9;
+constexpr int kEnemyStride = 16;
 constexpr int kShotStride = 6;
 constexpr int kEventStride = 4;
 constexpr int kPickupStride = 5;
@@ -25,20 +25,6 @@ float share(int part, int whole) {
     return whole <= 0 ? 1.0f : std::clamp(static_cast<float>(part) / static_cast<float>(whole), 0.0f, 1.0f);
 }
 
-int state_steps(const bf::Enemy &e) {
-    const bf::EnemySpec &s = bf::spec(e.kind);
-    switch (e.state) {
-    case bf::EnemyState::Emerge: return bf::kEmergeSteps;
-    case bf::EnemyState::Windup: return s.windup;
-    case bf::EnemyState::Act: return s.act;
-    case bf::EnemyState::Recover: return s.recover;
-    case bf::EnemyState::Stagger: return bf::kStaggerSteps;
-    case bf::EnemyState::Stunned: return bf::kStunSteps;
-    case bf::EnemyState::Rooted: return bf::kRootSteps;
-    default: return 0;
-    }
-}
-
 } // namespace
 
 String WorldSim::load_map(const String &text, int64_t seed) { return load(text, seed, {}); }
@@ -48,7 +34,7 @@ String WorldSim::load_training(const String &text, int64_t seed, int level, int 
     setup.weapon = level;
     setup.held = static_cast<bf::Weapon>(std::clamp(held, 0, bf::kWeaponCount - 1));
     setup.skill = static_cast<bf::Skill>(std::clamp(skill, 0, bf::kSkillCount - 1));
-    setup.practice = std::clamp(practice, 0, bf::kEnemyKindCount);
+    setup.practice = std::clamp(practice, 0, bf::kWaveKinds);
     return load(text, seed, setup);
 }
 
@@ -61,7 +47,7 @@ PackedInt32Array WorldSim::get_next_room() const {
     const bf::Setup setup = world_.setup();
     PackedInt32Array out;
     if (setup.room < 1 || setup.room >= bf::kRoomCount) return out;
-    out.resize(bf::kEnemyKindCount);
+    out.resize(bf::kWaveKinds);
     out.fill(0);
     for (const bf::Wave &w : bf::kRooms[static_cast<std::size_t>(setup.depth)][static_cast<std::size_t>(setup.room)]) {
         out[static_cast<int64_t>(bf::EnemyKind::Turnip)] += w.turnips;
@@ -203,7 +189,19 @@ PackedFloat32Array WorldSim::get_enemies() const {
         *at++ = dir.x;
         *at++ = dir.y;
         *at++ = share(e.health, e.max_health);
-        *at++ = share(e.timer, state_steps(e));
+        *at++ = share(e.timer, world_.state_steps(e));
+        *at++ = pixels(e.length);
+        *at++ = static_cast<float>(e.fire);
+        const bool locked = e.state == bf::EnemyState::Windup && world_.state_steps(e) - e.timer < bf::kLashAim;
+        *at++ = static_cast<float>(e.state == bf::EnemyState::Windup ? (locked ? 1 : 0) : e.turn);
+        const bool aiming_root = e.kind == bf::EnemyKind::Root && e.state == bf::EnemyState::Windup;
+        const bf::Vec fire = aiming_root ? world_.lash_brazier(e) : e.fire_origin;
+        const bf::Vec point = e.kind == bf::EnemyKind::Rootmother ? world_.body_point(e, {}) :
+                              aiming_root ? world_.root_crossing(e) : e.knot;
+        *at++ = pixels(fire.x);
+        *at++ = pixels(fire.y);
+        *at++ = pixels(point.x);
+        *at++ = pixels(point.y);
     }
     return out;
 }
@@ -257,6 +255,15 @@ PackedInt32Array WorldSim::get_events() const {
         *at++ = e.value;
     }
     return out;
+}
+
+Vector2i WorldSim::get_boss() const {
+    const bf::Enemy *mother = world_.rootmother();
+    return mother ? Vector2i(mother->health, mother->max_health) : Vector2i();
+}
+
+float WorldSim::get_sweep_arc() const {
+    return static_cast<float>(bf::kSweepSteps) * std::atan2(static_cast<float>(bf::kSweepSin), static_cast<float>(bf::kSweepCos));
 }
 
 int WorldSim::get_enemy_radius(int kind) const {
@@ -325,6 +332,9 @@ void WorldSim::_bind_methods() {
     BIND(get_events);
     BIND(get_enemy_radius, "kind");
     BIND(get_burst_reach);
+    BIND(get_boss);
+    BIND(get_sweep_arc);
+    BIND(get_lash_width);
     BIND(get_wave);
     BIND(get_enemies_left);
     BIND(spawn_crowd, "count");
@@ -365,6 +375,9 @@ void WorldSim::_bind_methods() {
     BIND_NUMBER(ENEMY_ONION, bf::EnemyKind::Onion);
     BIND_NUMBER(ENEMY_PUFFBALL, bf::EnemyKind::Puffball);
     BIND_NUMBER(ENEMY_SPUD, bf::EnemyKind::Spud);
+    BIND_NUMBER(ENEMY_ROOT, bf::EnemyKind::Root);
+    BIND_NUMBER(ENEMY_ROOTMOTHER, bf::EnemyKind::Rootmother);
+    BIND_NUMBER(WAVE_KINDS, bf::kWaveKinds);
 
     BIND_NUMBER(ENEMY_EMERGE, bf::EnemyState::Emerge);
     BIND_NUMBER(ENEMY_CHASE, bf::EnemyState::Chase);
@@ -375,6 +388,13 @@ void WorldSim::_bind_methods() {
     BIND_NUMBER(ENEMY_STUNNED, bf::EnemyState::Stunned);
     BIND_NUMBER(ENEMY_HOOKED, bf::EnemyState::Hooked);
     BIND_NUMBER(ENEMY_ROOTED, bf::EnemyState::Rooted);
+    BIND_NUMBER(ENEMY_SWEEP, bf::EnemyState::Sweep);
+    BIND_NUMBER(ENEMY_REGROW, bf::EnemyState::Regrow);
+    BIND_NUMBER(ENEMY_PINNED, bf::EnemyState::Pinned);
+    BIND_NUMBER(ENEMY_TANGLED, bf::EnemyState::Tangled);
+    BIND_NUMBER(ENEMY_BURIED, bf::EnemyState::Buried);
+    BIND_NUMBER(ENEMY_UPROOTING, bf::EnemyState::Uprooting);
+    BIND_NUMBER(ENEMY_UPROOTED, bf::EnemyState::Uprooted);
 
     BIND_NUMBER(EVENT_SWING, bf::EventType::Swing);
     BIND_NUMBER(EVENT_HIT, bf::EventType::Hit);
@@ -401,6 +421,16 @@ void WorldSim::_bind_methods() {
     BIND_NUMBER(EVENT_BRACE, bf::EventType::Brace);
     BIND_NUMBER(EVENT_GUARD, bf::EventType::Guard);
     BIND_NUMBER(EVENT_ROOT, bf::EventType::Root);
+    BIND_NUMBER(EVENT_RISE, bf::EventType::Rise);
+    BIND_NUMBER(EVENT_LASH, bf::EventType::Lash);
+    BIND_NUMBER(EVENT_IGNITE, bf::EventType::Ignite);
+    BIND_NUMBER(EVENT_SEVER, bf::EventType::Sever);
+    BIND_NUMBER(EVENT_REGROW, bf::EventType::Regrow);
+    BIND_NUMBER(EVENT_SWEEP_START, bf::EventType::SweepStart);
+    BIND_NUMBER(EVENT_FIERCE, bf::EventType::Fierce);
+    BIND_NUMBER(EVENT_TANGLE, bf::EventType::Tangle);
+    BIND_NUMBER(EVENT_BASKET_BREAK, bf::EventType::BasketBreak);
+    BIND_NUMBER(EVENT_UPROOT, bf::EventType::Uproot);
 
     BIND_NUMBER(SKILL_NONE, bf::Skill::None);
     BIND_NUMBER(SKILL_BLADE, bf::Skill::Blade);

@@ -107,12 +107,13 @@ Vec World::aim(const Input &input, Vec move) const {
     return player_.dir;
 }
 
-Vec World::aim_help(Vec dir, int range, int cos_limit, bool *found) const {
+Vec World::aim_help(Vec dir, int range, int cos_limit, bool *found, bool rope) const {
     int closest = px(range);
     Vec best = dir;
     for (const Enemy &e : enemies_) {
-        if (e.health <= 0 || e.state == EnemyState::Emerge) continue;
-        const Vec to = e.pos() - player_.pos();
+        const bool leaves = rope && e.kind == EnemyKind::Rootmother && e.health == 1 && e.state == EnemyState::Chase;
+        if (!leaves && (!vulnerable(e) || (rope && spec(e.kind).anchored))) continue;
+        const Vec to = body_point(e, player_.pos()) - player_.pos();
         const int distance = length(to) - px(spec(e.kind).radius);
         if (distance <= closest && !to.zero() && cosine(dir, to) >= cos_limit) {
             closest = distance;
@@ -189,7 +190,10 @@ void World::apply_swing(const Swing &swing) {
         return distance <= px(swing.reach) && cosine(player_.dir, to) >= limit;
     };
     for (Enemy &e : enemies_) {
-        if (e.last_swing == swings_ || e.state == EnemyState::Emerge || !hits(e.pos(), spec(e.kind).radius)) continue;
+        if (e.last_swing == swings_ || e.state == EnemyState::Emerge || e.health <= 0 ||
+            !hits(body_point(e, player_.pos()), e.kind == EnemyKind::Rootmother && e.health == 1 ? 12 : spec(e.kind).radius)) {
+            continue;
+        }
         e.last_swing = swings_;
         const Vec away = e.pos() - player_.pos();
         hit_enemy(e, strength(swing.damage), swing.poise, with_length(away.zero() ? player_.dir : away, swing.knock));
@@ -211,7 +215,7 @@ void World::apply_swing(const Swing &swing) {
 bool World::try_hitch(const Input &input, Vec move) {
     if (hitch_buffer_ == 0 || player_.hitch_pause > 0) return false;
     hitch_buffer_ = 0;
-    player_.dir = aim_help(aim(input, move), kHitchRange, kHitchCos);
+    player_.dir = aim_help(aim(input, move), kHitchRange, kHitchCos, nullptr, true);
     player_.facing = facing_of(player_.dir, player_.facing);
     player_.hook = player_.pos();
     player_.hooked = 0;
@@ -264,7 +268,7 @@ void World::land() {
         int first = 1;
         for (Enemy &e : enemies_) {
             // A cask stunned against the wall stays stunned: it takes double damage that way.
-            if (e.health <= 0 || e.state == EnemyState::Emerge || e.state == EnemyState::Stunned ||
+            if (e.health <= 0 || e.state == EnemyState::Emerge || e.state == EnemyState::Stunned || spec(e.kind).anchored ||
                 length(e.pos() - p.pos()) > px(kRootReach)) {
                 continue;
             }
@@ -292,6 +296,11 @@ void World::step_hook() {
     Player &p = player_;
     if (p.hooked != 0) { // pulling a light enemy
         Enemy *e = find_enemy(p.hooked);
+        if (e && e->kind == EnemyKind::Rootmother) {
+            p.hook = body_point(*e, p.pos());
+            if (e->state != EnemyState::Uprooting) end_hitch();
+            return;
+        }
         if (!e || e->state != EnemyState::Hooked) {
             end_hitch();
             return;
@@ -306,7 +315,15 @@ void World::step_hook() {
 
     p.hook = p.hook + with_length(p.dir, kHitchSpeed);
     for (Enemy &e : enemies_) {
-        if (e.state == EnemyState::Emerge || length(e.pos() - p.hook) > px(spec(e.kind).radius + 5)) continue;
+        if (e.kind == EnemyKind::Rootmother && hook_rootmother(e)) {
+            p.hooked = e.id;
+            p.hook = body_point(e, p.pos());
+            event(EventType::Hook, p.hook);
+            return;
+        }
+        if (e.state == EnemyState::Emerge || spec(e.kind).anchored || length(e.pos() - p.hook) > px(spec(e.kind).radius + 5)) {
+            continue;
+        }
         p.hooked = e.id;
         p.hook = e.pos();
         event(EventType::Hook, p.hook);

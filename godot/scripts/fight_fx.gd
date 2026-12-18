@@ -161,6 +161,8 @@ func _draw_seeds() -> void:
 func _draw_enemies() -> void:
 	var enemies := sim.get_enemies()
 	for i in range(0, enemies.size(), WorldSim.ENEMY_STRIDE):
+		if int(enemies[i + 1]) >= WorldSim.WAVE_KINDS:  # the Rootmother's health is in the corner, her roots' at the roots
+			continue
 		var at := Vector2(enemies[i + 2], enemies[i + 3]).round()
 		var top := at - Vector2(0, 38 if int(enemies[i + 1]) == WorldSim.ENEMY_CASK else 31)
 		if enemies[i + 7] < 1.0:

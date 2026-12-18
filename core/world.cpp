@@ -36,7 +36,7 @@ std::string World::load_map(std::string_view text, std::uint64_t seed, const Set
     setup_ = setup;
     setup_.room = std::clamp(setup.room, 0, kRoomCount);
     setup_.depth = std::clamp(setup.depth, 0, kDepthCount - 1);
-    setup_.practice = std::clamp(setup.practice, 0, kEnemyKindCount);
+    setup_.practice = std::clamp(setup.practice, 0, kWaveKinds);
     player_.health = std::clamp(setup.health, 1, kPlayerHealth);
     const Vec start = place_on(map_.spawn_x(), map_.spawn_y());
     player_.x = start.x;
@@ -58,6 +58,19 @@ std::string World::load_map(std::string_view text, std::uint64_t seed, const Set
         }
     }
     waves_ = !gates_.empty();
+    // The Rootmother stands on her tiles, her feet in the middle of their lower edge.
+    int left = map_.width();
+    int right = -1;
+    int bottom = -1;
+    for (int y = 0; y < map_.height(); ++y) {
+        for (int x = 0; x < map_.width(); ++x) {
+            if (map_.at(x, y) != '&') continue;
+            left = std::min(left, x);
+            right = std::max(right, x);
+            bottom = std::max(bottom, y);
+        }
+    }
+    if (right >= 0) spawn_rootmother({(left + right + 1) * kTile / 2, (bottom + 1) * kTile});
     return {};
 }
 
@@ -315,6 +328,17 @@ std::uint64_t World::checksum() const {
         add_int(e.health);
         add_int(static_cast<int>(e.state));
         add_int(e.timer);
+        add_int(e.length);
+        add_int(e.reach);
+        add_int(e.fire);
+        if (!e.knot.zero()) {
+            add_int(e.knot.x);
+            add_int(e.knot.y);
+        }
+        if (e.kind == EnemyKind::Rootmother && e.health <= 2) {
+            add_int(e.pause);
+            add_int(e.exposed_damage);
+        }
     }
     for (const Shot &s : shots_) {
         add_int(s.x);

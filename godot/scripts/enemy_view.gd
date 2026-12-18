@@ -11,9 +11,9 @@ const ATTACK := 3
 const HURT := 4
 const DETAIL_SCALE := 0.5
 const FLASH := preload("res://shaders/flash.gdshader")
-## By WorldSim.ENEMY_* kind.
+## By WorldSim.ENEMY_* kind. BossView handles the Rootmother's articulated roots.
 const SHEETS := [preload("res://art/turnip.png"), preload("res://art/cask.png"), preload("res://art/onion.png"),
-	preload("res://art/puffball.png"), preload("res://art/spud.png")]
+	preload("res://art/puffball.png"), preload("res://art/spud.png"), null, preload("res://art/rootmother.png")]
 const WHEEL_RADIUS := 23.0  # of the rolling cask, in pixels of its sheet
 
 var health := 1.0
@@ -40,6 +40,8 @@ func show_state(at: Vector2, state: int, direction: Vector2, health_now: float, 
 	_steps += 1
 	if health_now < health:
 		_flash = 6
+	if health_now < health and _kind == WorldSim.ENEMY_ROOTMOTHER:
+		_flash = 40  # she lost a root for good: she flinches for a while
 	health = health_now
 	_flash = maxi(0, _flash - 1)
 
@@ -49,6 +51,12 @@ func show_state(at: Vector2, state: int, direction: Vector2, health_now: float, 
 	scale = Vector2.ONE * DETAIL_SCALE
 	flip_h = direction.x < 0.0
 	var glow := 0.0
+	if _kind == WorldSim.ENEMY_ROOTMOTHER:
+		visible = health_now > 0.25
+		glow = _show_rootmother(state, progress)
+		_material.set_shader_parameter("colour", Color.WHITE if _flash > 34 else Color("ff5a2a"))
+		_material.set_shader_parameter("amount", 0.8 if _flash > 34 else glow)
+		return
 	match state:
 		WorldSim.ENEMY_EMERGE:
 			frame = STAND
@@ -81,3 +89,22 @@ func show_state(at: Vector2, state: int, direction: Vector2, health_now: float, 
 			frame = STAND
 	_material.set_shader_parameter("colour", Color.WHITE if _flash > 0 else Color("ff5a2a"))
 	_material.set_shader_parameter("amount", 0.9 if _flash > 0 else glow)
+
+
+## She breathes slowly, flares up before a shove, and flinches when a root burns away. Returns the glow.
+## In her final phase (half of her roots gone) she glows a little all the time.
+func _show_rootmother(state: int, progress: float) -> float:
+	var angry := 0.12 if health <= 0.5 else 0.0
+	frame = STAND if _steps % 70 < 35 else WALK
+	match state:
+		WorldSim.ENEMY_EMERGE:
+			scale.y = DETAIL_SCALE * maxf(0.05, progress)
+		WorldSim.ENEMY_WINDUP:
+			frame = WINDUP
+			position.x += 1 if _steps % 4 < 2 else -1
+			return angry + 0.4 * progress
+		WorldSim.ENEMY_ACT, WorldSim.ENEMY_RECOVER:
+			frame = ATTACK if state == WorldSim.ENEMY_ACT or progress < 0.4 else STAND
+	if _flash > 0:
+		frame = HURT
+	return angry

@@ -13,7 +13,7 @@ const DUCK := preload("res://art/duck.png")
 const REEDS := preload("res://art/reeds.png")
 const CELLAR := preload("res://art/cellar.png")
 const CELLAR_WALLS := "Hbhwdknixg"  # the letters after H: something stands or hangs in front of it
-const CELLAR_COLUMNS := {":": 0, "P": 0, "o": 0, "U": 0, "Y": 0, "q": 0, "v": 0, "z": 0, "O": 0, "e": 3}  # the wall: 1 from above, 2 its front
+const CELLAR_COLUMNS := {":": 0, "P": 0, "o": 0, "U": 0, "Y": 0, "q": 0, "v": 0, "z": 0, "O": 0, "e": 3, "&": 0, "*": 0}  # the wall: 1 from above, 2 its front
 const HOUSE := preload("res://art/house.png")
 const HOUSE_WALLS := "jZa"  # drawn like the cellar's; everything else in there is floor
 const WINDOW := preload("res://art/window.png")
@@ -27,6 +27,7 @@ const PROPS := {
 	"W": preload("res://art/well.png"),
 	"P": preload("res://art/post.png"),
 	"b": preload("res://art/brazier.png"),
+	"*": preload("res://art/brazier.png"),  # the same, standing on the floor
 	"h": preload("res://art/shelf.png"),
 	"w": preload("res://art/roots.png"),
 	"o": preload("res://art/mushrooms.png"),
@@ -95,7 +96,7 @@ const SHADOWS := {
 	"B": Vector2(47, 6), "W": Vector2(27, 8), "S": Vector2(27, 5), "A": Vector2(12, 4),
 	"Y": Vector2(10, 4), "I": Vector2(64, 7), "M": Vector2(47, 6), "G": Vector2(64, 7), "N": Vector2(15, 4),
 	"y": Vector2(9, 3), "t": Vector2(7, 3), "1": Vector2(12, 4), "2": Vector2(12, 4), "3": Vector2(12, 4),
-	"4": Vector2(11, 4),
+	"4": Vector2(11, 4), "*": Vector2(10, 4),
 }
 const SIDES := [Vector2i.UP, Vector2i.RIGHT, Vector2i.DOWN, Vector2i.LEFT]
 

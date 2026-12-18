@@ -1,7 +1,8 @@
 # Bens Farm: Roadmap and Handover
 
 Last updated 2026-12-18. M2 passed. M3 and M3b are built and still need the owner's playthrough. M4 is built (hammer,
-first skill point, the choice at the rope, practice after a defeat) and waits for its playtest.
+first skill point, the choice at the rope, practice after a defeat) and waits for its playtest. M5a's boss fight is
+built in one room, reached from the training room (F6 in a debug build); the pepper oil is not built yet.
 
 ## What to do next
 
@@ -9,7 +10,9 @@ first skill point, the choice at the rope, practice after a defeat) and waits fo
    Watch where they get stuck and when they first want to fight. Keep the existing save safe.
 2. **Playtest M4's two ways to win the same fight.** Hammer at the rack, the three skills at the banner of the
    training room, then the cellar. See the questions under [M4](#m4-two-ways-to-fight).
-3. **Finish one adventure** in M5, all the way to the morning after the Rootmother. Then expand the farm and the world.
+3. **Play the Rootmother** (training room: pause menu, "Debug: fight the Rootmother", or F6). See the questions
+   under [M5a](#m5a--build-the-boss-in-one-room-first). Fix the cue before the numbers.
+4. **Finish one adventure** in M5, all the way to the morning after the Rootmother. Then expand the farm and the world.
 
 The plan from M3c onward is a proposal. The moment to aim for comes from [the concept](design/concept/README.md).
 Ben grows peppers to burn the Rootmother's roots, brings living wood home and grows a fence overnight.
@@ -248,7 +251,7 @@ Start with Ben's skill tree and second weapon. Use the same enemies and seed to 
       all round. The roll still breaks off every blow. Marta lends it in `marta_hammer` right after asking for the ore
       (a goal and a mark point to her); the bag (Y) chooses which weapon goes into the cellar. In the training room the
       rack (`i`) swaps it for free and starts the waves again. Sounds `heave` (lifting), `smash` (it lands, also on
-      nothing) and `crash`; dust and shake on impact. Placeholder `hammer.png`; Ben uses the big-swing poses for it.
+      nothing) and `crash`; dust and shake on impact. Generated `hammer.png`; Ben uses the big-swing poses for it.
       Bot in training: rolling 12.8 waves with the scythe, 11.3 with the hammer; never rolling 7.5 and 7.3. The bot
       does not aim enemies at each other, so this only says that neither weapon is useless
 - [ ] Owner checks by hand: does the hammer feel heavy but not sluggish, can one see what it will hit, is knocking a
@@ -291,13 +294,26 @@ Start with Ben's skill tree and second weapon. Use the same enemies and seed to 
 
 #### M5a · Build the boss in one room first
 
-- [ ] Give the Rootmother a swipe that leaves a root exposed. A cut root grows back. Bait a swipe through a
-      brazier and sever the burning root to keep it off. Hitch to posts to escape the return swing. Reuse those
-      moves in a faster final phase. Make wind-up, fire and regrowth distinct by silhouette and sound.
-- [ ] Let Iwan show Ben how to turn a home-grown pepper into oil at the stove. Choose between eating it for
-      strength and coating the weapon to skip the brazier trick. Test a win with each weapon and no peppers.
-- [ ] Try the fight from training during development. After a loss, can a player say why the root grew back
-      and show what they'll try next? Fix the cue before adjusting health.
+- [x] **The Rootmother.** Three phases in `core/boss.cpp`, tuned in `combat.h`.
+  1. **Burn two roots.** A root tracks Ben, locks its aim and lashes down. The brazier sparks when it lies in
+     the lash's path. The root catches fire from the coals. Cold cuts grow back and burning cuts stick.
+     A root left on the floor sweeps back towards Ben. Dodge across it or Hitch to a post.
+  2. **Cross the last two roots.** The first braided root pins itself to the floor while the second takes aim.
+     A crossing makes a knot. If either root is burning, the fire spreads and Ben has 4.5 seconds to break the knot.
+     A cold knot or a missed crossing resets the pair, preserving the first two cuts.
+  3. **Harvest her.** The basket breaks and reveals a turnip-like crown. A swing sends her underground briefly.
+     Hitch to the leaves to pull her out. Ben has five seconds to hit her upside down, and damage carries across
+     pulls. Victory reveals the living wood and supper list in the room. M5c gives those items their story use.
+  Both starting weapons won 10 of 10 bot runs without food, skills or upgrades. The core tests also check the
+  phase order, the need to use Hitch and replay determinism.
+- [ ] Playtest each discovery without directions. Watch whether players see the coal sparks, read the crossing
+      preview and recognise the leaves as a Hitch target. Check the bash and dodge timing with both weapons.
+- [ ] Let Iwan show Ben how to turn a home-grown pepper into oil at the stove. Try a flask with three charges.
+      An oiled strike can ignite a root. The last two roots still need to cross, and the leaves still need Hitch.
+- [x] Try the fight from training during development: "Debug: fight the Rootmother" in the training room's pause
+      menu, or F6; her pause menu has "Fight her again", "Back to the training" and "Back to the farm". Takes the
+      weapon and skill of the training room. `godot/tools/boss_shots.gd` saves pictures of a bot fighting her.
+- [ ] Retroid: not tested. Check frame times with four roots and their flames, and the warning colours on its screen.
 
 #### M5b · Make every floor teach something
 
@@ -311,8 +327,8 @@ Start with Ben's skill tree and second weapon. Use the same enemies and seed to 
 | 1 | Pull a turnip, bat back a seed, dodge a cask into a wall. Leave space to see each trick. |
 | 2 | Get behind a spud or break its guard. Turn a puffball's burst against it. |
 | 3 | Meet a sixth enemy, a root that regrows. Lure its swipe across one brazier in a quiet room. |
-| 4 | Hitch between posts under fire. Choose an extra fight for supplies or head straight for the boss. |
-| 5 | The Rootmother uses the same cues. Give the player room to solve the fight their way. |
+| 4 | Give two roots enough room to cross. Teach Hitch between posts and offer an extra fight for supplies. |
+| 5 | The Rootmother combines fire, crossing roots and Hitch. |
 
 - [ ] Play the rooms in a fixed order first. Then shuffle hand-made rooms by seed, keeping introductions before
       combinations. Test spawn space, reachable exits, useful posts and replays across seeds. Compare the bots'
@@ -366,6 +382,15 @@ Start with Ben's skill tree and second weapon. Use the same enemies and seed to 
 - [ ] Play from a new save and an upgraded one on Windows and Android. Check suspend, resume, backup recovery
       and frame times in the busiest fights. Back up the release key and test an upgrade before shipping both builds.
 
+## Decisions in M5
+- The Rootmother's four marks track two permanent cuts, the burning knot and the harvest. Her basket only thuds
+  until Ben breaks the knot. Hitch does the pulling for either weapon.
+- A lash ends 24 px beyond Ben, not at full reach (2026-12-18), so the brazier has to be between them: "duck behind a
+  brazier". With full reach a brazier behind Ben caught fire too, and the trick was hardly needed.
+- Roots and the basket are enemies like the others (2026-12-18), with `anchored` in their `EnemySpec`. Ben's blows,
+  aim help, the rope and the skills ask `World::body_point` and `World::vulnerable`, so a root is hit along its line.
+- She comes from the training room until M5b gives her floor 5. She does not drop loot and she does not save.
+
 ## Decisions in M4
 - The first skill point changes the rope's landing for all three branches (2026-12-18), so the three can be
   compared on the same move and none depends on the weapon. Later skills (R2, L1, L2) can be moves of their own.
@@ -416,3 +441,10 @@ Start with Ben's skill tree and second weapon. Use the same enemies and seed to 
 - `.tools` also holds the editor settings shared by all three projects.
 - The thin vertical line at the right edge on the Retroid is a system overlay, not ours.
 - Gamepad buttons cannot be sent with adb; keys can: `adb shell input keyevent --longpress KEYCODE_S`.
+- Enemy kinds from `kWaveKinds` on (the root, the Rootmother) never come in waves, practice or `spawn_crowd`;
+  arrays by kind in `main.gd` (`CLUES`, `KIND`, `PIECES`) and `EnemyView.SHEETS` still need an entry for them.
+- Use `WorldSim.ENEMY_STRIDE` to read the enemy array. After length, fire and the state detail come the brazier
+  position and the crossing or knot position. For the Rootmother the last position is her target point.
+- A root's `length` while it rises is where it will come down (the warning), not the root itself.
+- The smoke test's town part stands Ben beside walkers; they stop while he is close, so `talk_to` and `stand_at`
+  step away and come back when somebody else is closer. Do not go back to a single `stand_below`.

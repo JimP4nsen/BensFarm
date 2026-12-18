@@ -133,6 +133,16 @@ func _draw_fight(screen: Vector2) -> void:
 	if sim.is_guarding():
 		draw_rect(Rect2(8, 28, 44, 3), Color("9fd4ff"))
 
+	var boss := sim.get_boss()
+	if boss.y > 0:  # two cuts, the knot, then the harvest
+		var title := "The Rootmother"
+		var left := roundf((screen.x - _width(title)) / 2.0)
+		_text(Vector2(left, 18), title, Color("ffe9a0"))
+		var mark_x := roundf(screen.x / 2.0 - boss.y * 7 + 1)
+		for k in boss.y:
+			var at := Vector2(mark_x + k * 14, 23)
+			draw_rect(Rect2(at, Vector2(12, 6)), DARK)
+			draw_rect(Rect2(at + Vector2.ONE, Vector2(10, 4)), Color("a37a4e") if k < boss.x else Color(0.3, 0.25, 0.25))
 	if sim.is_spiced():
 		_icon(FarmSim.PEPPER, Vector2(115, 5), 14)
 	var in_cellar := sim.get_room() > 0

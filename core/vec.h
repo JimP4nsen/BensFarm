@@ -47,4 +47,14 @@ constexpr int cosine(Vec a, Vec b) {
     return lengths == 0 ? kUnit : static_cast<int>(dot(a, b) * kUnit / lengths);
 }
 
+// The point of the line from a to b that is closest to p.
+constexpr Vec closest_on_line(Vec a, Vec b, Vec p) {
+    const Vec ab = b - a;
+    const std::int64_t whole = dot(ab, ab);
+    if (whole == 0) return a;
+    std::int64_t part = dot(p - a, ab);
+    part = part < 0 ? 0 : part > whole ? whole : part;
+    return {a.x + static_cast<int>(ab.x * part / whole), a.y + static_cast<int>(ab.y * part / whole)};
+}
+
 } // namespace bf

@@ -49,7 +49,7 @@ std::string parse_replay(std::string_view text, Replay &out) {
             int skill = 0;
             if (words >> held && (held < 0 || held >= kWeaponCount)) return problem + "unknown weapon";
             if (words >> skill && (skill < 0 || skill >= kSkillCount)) return problem + "unknown skill";
-            if (words >> s.practice && (s.practice < 0 || s.practice > kEnemyKindCount)) return problem + "unknown enemy";
+            if (words >> s.practice && (s.practice < 0 || s.practice > kWaveKinds)) return problem + "unknown enemy";
             words >> s.cleared;
             s.held = static_cast<Weapon>(held);
             s.skill = static_cast<Skill>(skill);

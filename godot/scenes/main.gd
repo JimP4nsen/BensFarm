@@ -8,6 +8,7 @@ const FARM := "farm"
 const TOWN := "town"
 const HOME := "house"
 const TRAINING := "training"
+const BOSS := "rootmother"  # her room; for now only from the training room
 const ROOM := "cellar_%d"
 ## Places to use with the interact button, by their letter on the map.
 const HOUSE := "C"
@@ -37,9 +38,11 @@ const CLUES := [
 	"An onion's seeds. A swing bats them back",
 	"A puffball's burst. When it swells, get out or hit it hard",
 	"A spud. Its lid stops light swings: go behind it, or heavy",
+	"A root. When the red line stops following him, step out of it",
+	"The Rootmother's shove. Keep away from her basket",
 ]
-const KIND := ["turnip", "cask", "onion", "puffball", "spud"]
-const KINDS := ["turnips", "casks", "onions", "puffballs", "spuds"]
+const KIND := ["turnip", "cask", "onion", "puffball", "spud", "root", "Rootmother"]
+const KINDS := ["turnips", "casks", "onions", "puffballs", "spuds", "roots", "Rootmothers"]
 const CROWD := 40
 const MEASURE_FRAMES := 120
 
@@ -52,7 +55,10 @@ const STEEL := Color("c9d2da")
 const ROOTS := Color("7a5a2e")
 const WARD := Color("9fd4ff")
 ## What flies off an enemy, by WorldSim.ENEMY_* kind.
-const PIECES := [Color("c98abb"), Color("a06a3c"), Color("e8a45c"), Color("cdb7a0"), Color("b98a52")]
+const PIECES := [Color("c98abb"), Color("a06a3c"), Color("e8a45c"), Color("cdb7a0"), Color("b98a52"), Color("7a5434"),
+	Color("bd8650")]
+const EMBERS := Color("ffb547")
+const BARK := Color("7a5434")
 
 ## The light of the day: [minute, colour], blended in between.
 const LIGHT := [[16 * 60, Color.WHITE], [19 * 60, Color(1.0, 0.86, 0.7)], [21 * 60, Color(0.62, 0.62, 0.85)],
@@ -89,6 +95,8 @@ var _player: PlayerView
 var _enemies := {}  # id -> EnemyView
 var _ground_fx: GroundFx
 var _fight_fx: FightFx
+var _boss: BossView  # in her room only
+var _cold_cuts := 0  # roots cut without fire in this fight: the first ones are explained
 var _field: FieldView
 var _work := FieldWork.new()
 var _in_hand := 0  # index into Items.IN_HAND
@@ -206,12 +214,14 @@ func enter(map_name: String, game_seed := -1) -> void:
 	if game_seed < 0:
 		game_seed = randi()
 	var text := _map_text(map_name)
-	if map_name != TRAINING:
+	if map_name not in [TRAINING, BOSS]:
 		_training_weapon = farm.get_held_weapon()
 		_training_skill = farm.get_skill()
 		_practice = 0
-	var problem := sim.load_training(text, game_seed, farm.get_weapon(), _training_weapon, _training_skill, _practice) \
-			if map_name == TRAINING else sim.load_map(text, game_seed)
+	var problem := sim.load_map(text, game_seed)
+	if map_name in [TRAINING, BOSS]:
+		problem = sim.load_training(text, game_seed, farm.get_weapon(), _training_weapon, _training_skill,
+				_practice if map_name == TRAINING else 0)
 	_build(map_name, problem)
 
 
@@ -392,6 +402,13 @@ func _build(map_name: String, problem: String) -> void:
 		_map.add_child(_field)
 		_map.move_child(_field, 0)
 		_field.show_plots(farm.get_plots())
+	_boss = null
+	_cold_cuts = 0
+	if sim.get_boss().y > 0:
+		_boss = BossView.new()
+		_boss.sim = sim
+		_map.add_child(_boss)
+		_map.move_child(_boss, 1)  # over the ground and its marks, under everybody
 	_fight_fx = FightFx.new()
 	_fight_fx.sim = sim
 	_map.add_child(_fight_fx)
@@ -409,6 +426,8 @@ func _build(map_name: String, problem: String) -> void:
 	_show()
 	if map_name == TRAINING:
 		hud.say("Get ready")
+	elif map_name == BOSS:
+		hud.say("The Rootmother")
 
 
 # --- The loop ---------------------------------------------------------------------
@@ -435,6 +454,8 @@ func _physics_process(_delta: float) -> void:
 	sim.step(Input.get_vector("move_left", "move_right", "move_up", "move_down"), aim, buttons)
 	_react()
 	_fight_fx.advance()
+	if _boss:
+		_boss.advance()
 	_curtain.color.a = maxf(0.0, _curtain.color.a - 0.05)
 	_show()
 	_show_slots(controls)
@@ -472,6 +493,8 @@ func _show() -> void:
 	var enemies := sim.get_enemies()
 	for i in range(0, enemies.size(), WorldSim.ENEMY_STRIDE):
 		var id := int(enemies[i])
+		if int(enemies[i + 1]) == WorldSim.ENEMY_ROOT:  # drawn by BossView
+			continue
 		seen[id] = true
 		if not _enemies.has(id):
 			_enemies[id] = EnemyView.new(int(enemies[i + 1]))
@@ -571,6 +594,8 @@ func _offer(controls: Node) -> void:
 		if sim.get_room() > 0:
 			_offer_defeat(controls)
 			return
+		if area == BOSS:
+			hud.note = _boss_lines()
 		hud.prompt = "%s: try again     %s: %s" % [controls.label("attack"), controls.label("dodge"),
 				"home to bed" if _sleep_after_training else "back to the farm"]
 		if _pressed("attack"):
@@ -705,8 +730,27 @@ func _offer_well() -> Array:
 	return ["look into the well", tell.bind("well")]
 
 
+## After a defeat by the Rootmother: what finished Ben, and what would keep her roots off.
+func _boss_lines() -> Array:
+	var boss := sim.get_boss()
+	var lines := ["The Rootmother is still in the ground"]
+	if boss.x > 1:
+		lines[0] = "She still has %d of %d roots" % [boss.x, boss.y]
+	if sim.get_last_hurt_by() >= 0:
+		lines.append(CLUES[sim.get_last_hurt_by()])
+	if boss.x == boss.y:
+		lines.append("A root cut cold grows back. Make it lash through a brazier, then cut it while it burns")
+	elif boss.x == 2:
+		lines.append("Make the second root land across the first. Fire can spread where they cross")
+	elif boss.x == 1:
+		lines.append("Those leaves look just like a turnip's")
+	return lines
+
+
 func _offer_cellar() -> Array:
 	hud.note = _stake_lines() if sim.get_room() > 0 and sim.is_room_clear() else []
+	if area == BOSS and sim.is_room_clear():
+		return ["fight her again", enter.bind(BOSS)]
 	if area == TRAINING and sim.near_tile(RACK, REACH):
 		return ["train with the %s" % Trade.WEAPONS[1 - _training_weapon].to_lower(), _swap_training_weapon]
 	if area == TRAINING and sim.near_tile(BANNER, REACH):
@@ -790,6 +834,14 @@ func _react() -> void:
 				_fight_fx.number(at, str(value), Color("ffd75a") if big else Color.WHITE, big)
 				_fight_fx.burst(at, SPARK, 10 if big else 5, 130.0 if big else 90.0)
 				_jolt(5.0 if big else 2.0, 45 if big else 20, 0.7 if big else 0.3)
+			WorldSim.EVENT_KILL when value == WorldSim.ENEMY_ROOTMOTHER:
+				if _boss:
+					_boss.reveal_basket(at)
+				sfx.play("rage", 0.0)
+				sfx.play("kill")
+				_fight_fx.burst(at + Vector2(0, -24), PIECES[value], 60, 200.0, 5.0)
+				_fight_fx.burst(at + Vector2(0, -24), EMBERS, 30, 160.0, 3.0)
+				_jolt(12.0, 500, 1.0)
 			WorldSim.EVENT_KILL:
 				sfx.play("kill")
 				_fight_fx.burst(at, PIECES[value], 18, 120.0, 4.0)
@@ -823,6 +875,9 @@ func _react() -> void:
 				sfx.play("burst")
 				_fight_fx.burst(at, SPORES, 40, 190.0, 5.0)
 				_jolt(4.0, 60, 0.5)
+			WorldSim.EVENT_BLOCK when value == 1:  # wood: the basket, or a root that does not lie there
+				sfx.play("thud")
+				_fight_fx.burst(at, BARK, 4, 60.0, 2.0)
 			WorldSim.EVENT_BLOCK:
 				sfx.play("block")
 				_fight_fx.number(at, "clang", STEEL)
@@ -834,6 +889,54 @@ func _react() -> void:
 				sfx.play("hook")
 				_fight_fx.burst(at, ROPE, 6)
 				_jolt(1.5, 30, 0.5)
+			WorldSim.EVENT_RISE:
+				sfx.play("creak")
+			WorldSim.EVENT_LASH:
+				sfx.play("slam" if value == 1 else "lash")
+				_fight_fx.burst(at, DUST, 18 if value == 1 else 12, 120.0, 4.0)
+				_jolt(7.0 if value == 1 else 5.0, 70, 0.8)
+			WorldSim.EVENT_IGNITE:
+				sfx.play("ignite")
+				_fight_fx.burst(at, EMBERS, 24, 110.0, 3.0)
+				_jolt(2.0, 40, 0.4)
+			WorldSim.EVENT_SEVER:
+				sfx.play("sever")
+				_fight_fx.burst(at, BARK, 16, 120.0, 4.0)
+				if value == 1:
+					sfx.play("sizzle", 0.0)
+					_fight_fx.burst(at, EMBERS, 30, 150.0, 3.0)
+					_jolt(8.0, 160, 1.0)
+					if _boss and sim.get_boss().x > 1:
+						_boss.pat_embers(at)
+						hud.say("Burned off. That one is gone")
+				else:
+					_jolt(4.0, 60, 0.6)
+					_cold_cuts += 1
+					if _cold_cuts <= 2:
+						hud.say("Cut... but it is still alive")
+			WorldSim.EVENT_REGROW:
+				sfx.play("regrow", 0.0)
+				_fight_fx.burst(at, Color("80a952"), 10, 60.0, 2.0)
+				if _cold_cuts <= 2:
+					hud.say("The root grows back")
+			WorldSim.EVENT_SWEEP_START:
+				sfx.play("rustle")
+			WorldSim.EVENT_FIERCE:
+				sfx.play("rage", 0.0)
+				_jolt(10.0, 400, 1.0)
+				hud.say("The Rootmother braids her last two roots")
+			WorldSim.EVENT_TANGLE:
+				sfx.play("creak", 0.0)
+				_fight_fx.burst(at, EMBERS if value == 1 else BARK, 20, 90.0, 3.0)
+				_jolt(4.0, 90, 0.6)
+			WorldSim.EVENT_BASKET_BREAK:
+				sfx.play("slam", 0.0)
+				_fight_fx.burst(at, BARK, 35, 130.0, 5.0)
+				_jolt(9.0, 170, 1.0)
+			WorldSim.EVENT_UPROOT:
+				sfx.play("pop", 0.0)
+				_fight_fx.burst(at, DUST, 26, 135.0, 4.0)
+				_jolt(8.0, 130, 0.9)
 			WorldSim.EVENT_WAVE_START:
 				sfx.play("wave", 0.0)
 				hud.say("Wave %d" % value)
@@ -844,7 +947,9 @@ func _react() -> void:
 				_map.open_up()
 				sfx.play("door")
 				hud.say("The way on is open" if value < sim.get_room_count() else "The chest springs open")
-				if not farm.has_flag("skill_point"):
+				if area == BOSS:
+					hud.say("The Rootmother falls")
+				elif sim.get_room() > 0 and not farm.has_flag("skill_point"):
 					hud.say("A skill point! " + ("The way on is open" if value < sim.get_room_count() else "And the chest"))
 			WorldSim.EVENT_PICKUP:
 				sfx.play("pickup")
@@ -867,6 +972,12 @@ func open_menu() -> void:
 	if area == TRAINING:
 		items.append(["Start the training again", enter.bind(TRAINING), true])
 		items.append(["Home to bed" if _sleep_after_training else "Back to the farm", leave_training, true])
+		if OS.is_debug_build() and not _sleep_after_training:
+			items.append(["Debug: fight the Rootmother", enter.bind(BOSS), true])
+	elif area == BOSS:
+		items.append(["Fight her again", enter.bind(BOSS), true])
+		items.append(["Back to the training", enter.bind(TRAINING), true])
+		items.append(["Back to the farm", leave_training, true])
 	elif is_peaceful():
 		items.append(["Journal", open_journal, true])
 		if area == FARM:
@@ -887,7 +998,7 @@ func open_menu() -> void:
 			items.append(["Debug: %d enemies" % CROWD, crowd, true])
 		items.append(["Debug: show timing", func() -> void: _overlay.visible = not _overlay.visible, true])
 	items.append(["Quit", func() -> void: get_tree().quit(), true])
-	menu.open(items, "" if area == TRAINING else "Saved every morning")
+	menu.open(items, "" if area in [TRAINING, BOSS] else "Saved every morning")
 
 
 func open_journal() -> void:
@@ -947,6 +1058,8 @@ func _unhandled_input(event: InputEvent) -> void:
 				enter(TRAINING)
 			KEY_F9 when sim.get_room() == 0:
 				crowd()
+			KEY_F6 when sim.get_room() == 0 and not _sleep_after_training:
+				enter(BOSS)
 
 
 func _notification(what: int) -> void:

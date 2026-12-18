@@ -83,6 +83,7 @@ func _run() -> void:
 		root.get_texture().get_image().save_png(args[shot + 1])
 
 	await check_training(sim)
+	check_boss(sim)
 	await check_menu(sim)
 	check_labels()
 	check_field()
@@ -157,9 +158,15 @@ func talk_through(answers: Array) -> void:
 
 
 ## Walks up to somebody and talks.
+## Somebody strolling can stand closer: walkers stop while Ben is near, so he steps away and comes back.
 func talk_to(tile: String, answers: Array) -> void:
-	main.sim.stand_below(tile)
-	fast(1)
+	for i in 30:
+		main.sim.stand_below(tile)
+		fast(1)
+		if main.area != main.TOWN or nearest_place() == tile:
+			break
+		main.sim.stand_below("y")
+		fast(60)
 	press("interact")
 	talk_through(answers)
 
@@ -222,6 +229,33 @@ func check_training(sim: WorldSim) -> void:
 	fast(120)
 	check(main._enemies.size() == main.CROWD, "a crowd of %d can be shown" % main.CROWD)
 	await process_frame
+
+
+## The Rootmother's room, from the training room: she is shown, her roots lash at whoever comes close.
+func check_boss(sim: WorldSim) -> void:
+	for sound in Sfx.NAMES:
+		check(ResourceLoader.exists("res://sounds/%s.wav" % sound), "the sound %s exists" % sound)
+	main.enter(main.BOSS, 1)
+	check(main.area == main.BOSS and sim.get_boss() == Vector2i(4, 4), "the Rootmother waits in her room")
+	check(main._boss != null and main._enemies.size() == 1, "the basket and its roots have separate views")
+	var heard := {}
+	Input.action_press("move_up")
+	for i in 60 * 40:
+		fast(1)
+		var events := sim.get_events()
+		for k in range(0, events.size(), WorldSim.EVENT_STRIDE):
+			heard[events[k]] = true
+		if sim.get_player_state() == WorldSim.STATE_DEAD:
+			break
+	Input.action_release("move_up")
+	check(heard.has(WorldSim.EVENT_RISE) and heard.has(WorldSim.EVENT_LASH), "walking up to her, a root rises and lashes")
+	check(heard.has(WorldSim.EVENT_SWEEP_START), "and sweeps back")
+	check(sim.get_player_state() == WorldSim.STATE_DEAD, "standing in the way of her roots is deadly")
+	fast(main.DEAD_STEPS + 30)  # and the hit stop of the last blow
+	check(main.hud.prompt.contains("try again"), "and she can be tried again")
+	check(main.hud.note.size() >= 2 and main.hud.note[-1].contains("brazier"), "with a hint how to keep her roots off")
+	check(sim.check_replay(sim.get_replay()) == "", "a replay of her fight ends the same")
+	main.enter("training", 1)
 
 
 func check_menu(sim: WorldSim) -> void:
@@ -410,10 +444,32 @@ func check_town() -> void:
 	await tap("ui_cancel")
 
 
+func nearest_place() -> String:
+	var place := ""
+	var nearest: int = main.REACH + 1
+	for tile: String in main.TOWN_PLACES:
+		var distance: int = main.sim.distance_to(tile, main.REACH)
+		if distance >= 0 and distance < nearest:
+			nearest = distance
+			place = tile
+	return place
+
+
+## Stands below a place in town until it is what the interact button offers; see talk_to.
+func stand_at(tile: String, offer: String) -> void:
+	for i in 30:
+		main.sim.stand_below(tile)
+		fast(1)
+		if main.hud.prompt.ends_with(offer):
+			return
+		main.sim.stand_below("y")
+		fast(60)
+	check(false, "the button offers to " + offer)
+
+
 func check_trade() -> void:
 	var farm: FarmSim = main.farm
-	main.sim.stand_below("S")
-	fast(1)
+	stand_at("S", "trade")
 	press("interact")
 	check(main.menu.visible, "the cart opens its menu")
 	var money := farm.get_money()
@@ -431,8 +487,7 @@ func check_trade() -> void:
 
 	farm.cheat()
 	farm.cheat()
-	main.sim.stand_below("A")
-	fast(1)
+	stand_at("A", "use the anvil")
 	press("interact")
 	line("Scythe +1").pressed.emit()
 	check(farm.get_weapon() == 1, "the anvil makes the scythe better")
