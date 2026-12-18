@@ -382,6 +382,44 @@ Start with Ben's skill tree and second weapon. Use the same enemies and seed to 
 - [ ] Play from a new save and an upgraded one on Windows and Android. Check suspend, resume, backup recovery
       and frame times in the busiest fights. Back up the release key and test an upgrade before shipping both builds.
 
+## Music (built 2026-12-18)
+Endless piano music from DustyKeys' loop generator, played live on its Grand (not the Felt Grand that PirateIsland uses).
+- `core/music/`: `loop_generator.*`, `sketches.cpp`, `theory.*`, `mood_performance.h` are DustyKeys' own files (copy from
+  VstExperiments 88b3f12, newer than PirateIsland's 7f056bf: 40 moods, performances, chord pins, energy), with only the
+  includes renamed. `chord_import.h` stands in for DustyKeys' MIDI and sample-chord import, which the game never uses;
+  `juce_shim.h` is a small stand-in for JUCE. To carry over a change: diff the file against `Source/` in DustyKeys.
+  `song_player.*` (namespace `bfm`, from PirateIsland) plays the loop; `dr_flac.h` decodes the samples.
+- `bindings/music_synth.*` (`MusicSynth`), autoload `Music` (`scripts/music.gd`: the songs, one per place, each map
+  seeds its own tune), `tools/render_music.gd` (songs as WAVs in `build/music/`, to listen without playing).
+- `sounds/grand/`: 210 files, 19 MB (Salamander layers 3, 6, 9, 12, 14, 16, every third key, at most 4 s, 32 kHz; cut by
+  `tools/audio/make_grand.py` from DustyKeys' `Resources/Multisamples`), exported as plain files (`include_filter`). Decoded
+  on a worker thread at start: 2.5 s on Windows (debug), about 90 MB in memory. The player follows DustyKeys' Grand: no
+  felt low-pass, gain 1, and each layer is matched to the one below (`SongPlayer::match_edges`).
+- **Mood (owner, 2026-12-18): Rising Light in 4/4, F minor pentatonic, everywhere.** A place differs by the seed of its chords
+  (`SONGS` in `music.gd`), each map by the seed of its tune.
+- `Main._direct_music`: the energy follows Ben. 0.1 beaten, 0.2 in menus, talks and the winch, 0.3 standing and 0.6
+  walking in peace; in a fight 0.5 plus 0.08 for each awake enemy (to 4) and 0.1 moving; 0.8 at least with the Rootmother.
+  It rises 0.4 a second and falls 0.15, so stopping for a moment does not make it flicker.
+- [ ] Owner listens: does one mood everywhere get samey, which places want another one (`SONGS` in `music.gd`), the energy rates
+      (set the music in the pause menu if it should be switchable)
+- **Sound effects join the music (owner, 2026-12-18: they sounded off and too loud).**
+  - Tunes on the piano: `Sfx.STINGS` (wave, clear, morning, upgrade, coin, pickup, charged, harvest, feed, eat, door)
+    go to `Music.sting`: the figure is played on the Grand in the chord one hears now (`MusicSynth.get_chord_tones`),
+    the long ones on the next eighth. Only the noise of the sound (`<name>_rest.wav`) plays as a file. Pickups in a
+    quick run climb the chord. The notes are rendered once each on a worker thread (`SongPlayer::render_note`, about
+    10 ms in a debug build) and play from their own players: the music's stream runs 0.51 s ahead (Godot rounds
+    its buffer up to 16384 frames), which `Music._lag` measures and the chord and beat take into account.
+  - Every steady pitch in `make_sounds.py` is a note of F minor pentatonic (`hz("Eb6")`); `Sfx.TONAL` lets `vary`
+    move them only to other notes of the scale. **If the music changes its key, retune both.**
+  - Loudness by tiers in `make_sounds.py` (K-weighted, the loudest 100 ms): in the game loud -21 dB, normal -24, soft
+    -27, quiet -30; the music is about -25 most of the time and -20 at its louder moments. Sting notes land in the same
+    tiers by velocity (0.45 about -27, 0.6 -23, 0.7 -21). Before: the loud ones were at -17.
+  - [ ] Owner listens: are hits still clear in a busy fight, are the tiers right, are the stings late or too
+        many (a pickup in every chord)? Retroid: frame times when many notes are new at once
+- [ ] Retroid: not tested. Check load time and memory of the piano (about 90 MB decoded) and frame times
+- [ ] Credits: the piano is the Salamander Grand Piano by Alexander Holm (CC BY 3.0): name it on a credits screen
+- [ ] Not built: no switch for the music in the pause menu; the farm's day and night songs change only by the clock
+
 ## Light and shadows (built 2026-12-18)
 Only for the look; the core knows nothing of it. Settings (in the pause menu): "Lights and shadows".
 - `Lights` (`godot/scripts/lights.gd`): point lights by the letter of a prop (`SOURCES`): braziers, stove and forge

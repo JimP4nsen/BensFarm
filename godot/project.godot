@@ -11,6 +11,7 @@ config/quit_on_go_back=false
 [autoload]
 
 Controls="*res://scripts/controls.gd"
+Music="*res://scripts/music.gd"
 
 [display]
 

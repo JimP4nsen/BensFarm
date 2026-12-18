@@ -13,6 +13,10 @@ add_library(bf_core STATIC
     core/boss.cpp
     core/enemy.cpp
     core/farm.cpp
+    core/music/loop_generator.cpp
+    core/music/sketches.cpp
+    core/music/song_player.cpp
+    core/music/theory.cpp
     core/player.cpp
     core/replay.cpp
     core/rng.cpp
@@ -31,6 +35,7 @@ target_compile_options(bf_core PRIVATE ${BF_WARNINGS})
 # GDExtension library loaded by Godot.
 add_library(bensfarm SHARED
     bindings/farm_sim.cpp
+    bindings/music_synth.cpp
     bindings/register_types.cpp
     bindings/world_sim.cpp
 )
@@ -51,6 +56,7 @@ if(NOT CMAKE_CROSSCOMPILING)
     enable_testing()
     add_executable(core_tests
         tests/test_main.cpp
+        tests/test_music.cpp
         tests/test_story.cpp
         tests/test_combat.cpp
         tests/test_boss.cpp

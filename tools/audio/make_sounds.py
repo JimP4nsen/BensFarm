@@ -1,20 +1,53 @@
-"""Generates the sound effects: godot/sounds/<name>.wav. Needs numpy.
+"""Generates the sound effects: godot/sounds/<name>.wav. Needs numpy and scipy.
 
     python tools/audio/make_sounds.py [name ...]   (default: all)
 
 A sound is a list of voices mixed together: (wave, from Hz, to Hz, seconds, volume, options).
 For noise the "pitch" is how often it changes: high hisses, low rumbles. Options: attack
-(seconds), delay (seconds), curve (higher: fades faster at first).
+(seconds), delay (seconds), curve (higher: fades faster at first), tune (True: this voice is the tune).
+
+The sounds join the music, which is in F minor pentatonic (F Ab Bb C Eb, godot/scripts/music.gd): every steady
+pitch is a note of it, hz("Eb6"). A sound with tune voices also gets <name>_rest.wav without them: the game plays
+the tune on the music's piano in the chord one hears (Sfx.STINGS) and only the rest as a file. When the music
+changes its key, change the notes here and Sfx.TONAL with it.
 A recorded file can replace a sound later; then drop its recipe here.
+
+Loudness: each sound is scaled to the level of its tier (LOUDNESS), measured as the loudest 100 ms through the
+K-weighting of loudness meters (ITU-R BS.1770), so that a dense noise and a thin tone of one tier sound as loud.
+The levels are in dB of the file; the game plays them 8 dB lower (Sfx.VOLUME_DB). The music (tools/render_music.gd,
+measured the same way) is about -25 dB most of the time and -20 at its louder moments: a hit should sit in the
+music, not on top of it (owner, 2026-12-18).
 """
 import sys
 import wave
 from pathlib import Path
 
 import numpy as np
+from scipy.signal import lfilter
 
 OUT = Path(__file__).resolve().parents[2] / "godot" / "sounds"
 RATE = 22050
+NOTES = {"C": 0, "Db": 1, "D": 2, "Eb": 3, "E": 4, "F": 5, "Gb": 6, "G": 7, "Ab": 8, "A": 9, "Bb": 10, "B": 11}
+
+
+def hz(note, cents=0):
+    """"Ab5" -> Hz, optionally bent by cents (a ring that sags a little)."""
+    midi = NOTES[note[:-1]] + 12 * (int(note[-1]) + 1)
+    return 440 * 2 ** ((midi - 69 + cents / 100) / 12)
+
+
+TUNE = {"tune": True}
+
+# The tiers, in dB of the file (see above): what must be heard over a fight, most sounds, the frequent small ones
+# of work and fight, and those that come with every press of a button.
+TIERS = {"loud": -13, "normal": -16, "soft": -19, "quiet": -22}
+LOUDNESS = {
+    **dict.fromkeys(["hurt", "dead", "rage", "slam", "lash", "smash", "hit_heavy", "burst", "slip"], "loud"),
+    **dict.fromkeys(["swing_heavy", "plant", "water", "harvest", "feed", "eat", "throw", "shoot", "crank", "regrow",
+                     "refuse", "pickup", "hook", "door", "coin", "charged", "thud", "root"], "soft"),
+    **dict.fromkeys(["swing", "dodge", "step_menu", "heave"], "quiet"),
+}  # the rest: normal
+PEAK = 0.85
 
 SOUNDS = {
     "swing": [("noise", 2600, 7000, 0.12, 0.35, {"attack": 0.04})],
@@ -22,38 +55,39 @@ SOUNDS = {
     "hit": [("square", 320, 90, 0.09, 0.35, {}), ("noise", 5200, 900, 0.08, 0.5, {"curve": 3})],
     "hit_heavy": [("sine", 170, 45, 0.28, 0.9, {}), ("noise", 3600, 300, 0.18, 0.6, {"curve": 3})],
     "kill": [("square", 520, 70, 0.2, 0.3, {}), ("noise", 2200, 250, 0.25, 0.5, {"delay": 0.02}),
-             ("triangle", 660, 1320, 0.12, 0.3, {"delay": 0.06})],
+             ("triangle", hz("F5"), hz("F6"), 0.12, 0.3, {"delay": 0.06})],
     "hurt": [("square", 210, 60, 0.26, 0.45, {}), ("noise", 1500, 200, 0.2, 0.5, {})],
-    "dead": [("triangle", 440, 55, 1.0, 0.6, {"curve": 1}), ("noise", 700, 90, 0.8, 0.3, {"delay": 0.1})],
+    "dead": [("triangle", hz("C5"), hz("C2"), 1.0, 0.6, {"curve": 1}), ("noise", 700, 90, 0.8, 0.3, {"delay": 0.1})],
     "dodge": [("noise", 1200, 4200, 0.18, 0.3, {"attack": 0.05})],
-    "charged": [("triangle", 660, 660, 0.09, 0.4, {}), ("triangle", 990, 990, 0.22, 0.45, {"delay": 0.07})],
+    "charged": [("triangle", hz("C5"), hz("C5"), 0.09, 0.4, TUNE), ("triangle", hz("F5"), hz("F5"), 0.22, 0.45, {"delay": 0.07, **TUNE})],
     "shoot": [("square", 700, 240, 0.12, 0.25, {}), ("noise", 3000, 1200, 0.07, 0.3, {})],
-    "reflect": [("triangle", 1500, 2100, 0.16, 0.5, {}), ("square", 750, 1050, 0.06, 0.2, {})],
+    "reflect": [("triangle", hz("F6"), hz("C7"), 0.16, 0.5, {}), ("square", hz("F5"), hz("C6"), 0.06, 0.2, {})],
     "slam": [("sine", 120, 32, 0.45, 1.0, {}), ("noise", 1600, 110, 0.35, 0.7, {"curve": 3})],
     "throw": [("noise", 3800, 1500, 0.16, 0.3, {}), ("triangle", 300, 720, 0.14, 0.25, {})],
     "hook": [("square", 180, 360, 0.07, 0.35, {}), ("noise", 2600, 700, 0.06, 0.4, {})],
-    "wave": [("triangle", 196, 196, 0.35, 0.5, {}), ("triangle", 294, 294, 0.6, 0.5, {"delay": 0.18})],
-    "clear": [("triangle", 523, 523, 0.14, 0.45, {}), ("triangle", 659, 659, 0.14, 0.45, {"delay": 0.11}),
-              ("triangle", 784, 784, 0.4, 0.5, {"delay": 0.22})],
+    "wave": [("triangle", hz("F3"), hz("F3"), 0.35, 0.5, TUNE), ("triangle", hz("C4"), hz("C4"), 0.6, 0.5, {"delay": 0.18, **TUNE})],
+    "clear": [("triangle", hz("F5"), hz("F5"), 0.14, 0.45, TUNE), ("triangle", hz("Ab5"), hz("Ab5"), 0.14, 0.45, {"delay": 0.11, **TUNE}),
+              ("triangle", hz("C6"), hz("C6"), 0.4, 0.5, {"delay": 0.22, **TUNE})],
     "plant": [("noise", 900, 300, 0.09, 0.45, {"curve": 3}), ("sine", 160, 90, 0.08, 0.4, {})],
     "water": [("noise", 2400, 5200, 0.22, 0.3, {"attack": 0.05}), ("sine", 620, 980, 0.07, 0.2, {"delay": 0.06}),
-              ("sine", 820, 1240, 0.07, 0.2, {"delay": 0.14})],
-    "harvest": [("noise", 1800, 700, 0.06, 0.4, {}), ("triangle", 440, 880, 0.1, 0.45, {"delay": 0.03})],
-    "feed": [("noise", 700, 350, 0.14, 0.45, {}), ("triangle", 392, 784, 0.16, 0.35, {"delay": 0.06})],
-    "coin": [("square", 988, 988, 0.05, 0.22, {}), ("square", 1319, 1319, 0.2, 0.25, {"delay": 0.05})],
+              ("sine", 820, 1240, 0.07, 0.2, {"delay": 0.14})],  # drops, too quick to have a key
+    "harvest": [("noise", 1800, 700, 0.06, 0.4, {}), ("triangle", hz("F4"), hz("F5"), 0.1, 0.45, {"delay": 0.03, **TUNE})],
+    "feed": [("noise", 700, 350, 0.14, 0.45, {}), ("triangle", hz("Ab4"), hz("Ab5"), 0.16, 0.35, {"delay": 0.06, **TUNE})],
+    "coin": [("square", hz("C6"), hz("C6"), 0.05, 0.22, TUNE), ("square", hz("F6"), hz("F6"), 0.2, 0.25, {"delay": 0.05, **TUNE})],
     "refuse": [("square", 180, 150, 0.12, 0.3, {})],
-    "morning": [("triangle", 392, 392, 0.2, 0.4, {}), ("triangle", 523, 523, 0.2, 0.4, {"delay": 0.15}),
-                ("triangle", 659, 659, 0.2, 0.4, {"delay": 0.3}), ("triangle", 784, 784, 0.6, 0.45, {"delay": 0.45})],
-    "pickup": [("triangle", 700, 1150, 0.08, 0.35, {})],
+    "morning": [("triangle", hz("C5"), hz("C5"), 0.2, 0.4, TUNE), ("triangle", hz("F5"), hz("F5"), 0.2, 0.4, {"delay": 0.15, **TUNE}),
+                ("triangle", hz("Ab5"), hz("Ab5"), 0.2, 0.4, {"delay": 0.3, **TUNE}),
+                ("triangle", hz("C6"), hz("C6"), 0.6, 0.45, {"delay": 0.45, **TUNE})],
+    "pickup": [("triangle", hz("F5"), hz("C6"), 0.08, 0.35, TUNE)],
     "eat": [("noise", 1500, 500, 0.06, 0.5, {}), ("noise", 1500, 500, 0.06, 0.5, {"delay": 0.1}),
-            ("triangle", 523, 784, 0.16, 0.35, {"delay": 0.17})],
-    "door": [("noise", 260, 120, 0.4, 0.6, {"attack": 0.05}), ("triangle", 262, 392, 0.4, 0.35, {"delay": 0.2})],
-    "upgrade": [("square", 1400, 1350, 0.12, 0.3, {}), ("square", 1400, 1350, 0.12, 0.3, {"delay": 0.2}),
-                ("triangle", 784, 1568, 0.5, 0.45, {"delay": 0.4})],
+            ("triangle", hz("C5"), hz("F5"), 0.16, 0.35, {"delay": 0.17, **TUNE})],
+    "door": [("noise", 260, 120, 0.4, 0.6, {"attack": 0.05}), ("triangle", hz("C4"), hz("F4"), 0.4, 0.35, {"delay": 0.2, **TUNE})],
+    "upgrade": [("square", hz("F6"), hz("F6", -60), 0.12, 0.3, {}), ("square", hz("F6"), hz("F6", -60), 0.12, 0.3, {"delay": 0.2}),
+                ("triangle", hz("F5"), hz("F6"), 0.5, 0.45, {"delay": 0.4, **TUNE})],
     "crank": [("noise", 500, 260, 0.05, 0.4, {}), ("square", 140, 110, 0.04, 0.2, {})],
     "slip": [("noise", 900, 3000, 0.3, 0.4, {}), ("sine", 200, 50, 0.35, 0.7, {"delay": 0.2})],
     "burst": [("sine", 240, 60, 0.22, 0.7, {}), ("noise", 1100, 4200, 0.4, 0.55, {"curve": 2})],
-    "block": [("square", 1180, 1120, 0.14, 0.25, {}), ("triangle", 1770, 1700, 0.22, 0.35, {}),
+    "block": [("square", hz("Eb6"), hz("Eb6", -90), 0.14, 0.25, {}), ("triangle", hz("Bb6"), hz("Bb6", -70), 0.22, 0.35, {}),
               ("noise", 5000, 2000, 0.04, 0.4, {})],
     # The hammer: a slow, low breath as it goes up, a thud that shakes the floor, and the crunch of
     # something it sent flying.
@@ -63,16 +97,16 @@ SOUNDS = {
     "crash": [("noise", 3200, 400, 0.18, 0.7, {"curve": 2}), ("sine", 200, 70, 0.2, 0.7, {}),
               ("noise", 1600, 300, 0.1, 0.5, {"delay": 0.06})],
     # Skills, M4. Brace: feet set down with a thud and a ring; guard: the blow glances off; root: wood creaks up.
-    "brace": [("sine", 150, 70, 0.18, 0.7, {}), ("triangle", 880, 860, 0.28, 0.25, {"delay": 0.04, "curve": 2})],
-    "guard": [("triangle", 1320, 1250, 0.26, 0.4, {}), ("noise", 4200, 1800, 0.08, 0.35, {}),
+    "brace": [("sine", 150, 70, 0.18, 0.7, {}), ("triangle", hz("Bb5"), hz("Bb5", -40), 0.28, 0.25, {"delay": 0.04, "curve": 2})],
+    "guard": [("triangle", hz("C6"), hz("C6", -90), 0.26, 0.4, {}), ("noise", 4200, 1800, 0.08, 0.35, {}),
               ("sine", 200, 120, 0.12, 0.5, {})],
     "root": [("noise", 300, 900, 0.35, 0.5, {"attack": 0.12, "curve": 1}), ("square", 70, 110, 0.32, 0.25, {"attack": 0.1}),
              ("noise", 2200, 600, 0.06, 0.35, {"delay": 0.3})],
-    "step_menu": [("square", 620, 620, 0.03, 0.2, {})],
+    "step_menu": [("square", hz("Eb5"), hz("Eb5"), 0.03, 0.2, {})],
     # A copper saucepan knocked over in the kitchen: a hollow knock, a ring, and a smaller wobble after it.
-    "clonk": [("sine", 190, 150, 0.3, 0.8, {}), ("triangle", 760, 720, 0.6, 0.25, {"curve": 2}),
+    "clonk": [("sine", 190, 150, 0.3, 0.8, {}), ("triangle", hz("F5"), hz("F5", -90), 0.6, 0.25, {"curve": 2}),
               ("noise", 1400, 300, 0.05, 0.5, {}), ("sine", 230, 180, 0.18, 0.45, {"delay": 0.22}),
-              ("triangle", 900, 860, 0.3, 0.12, {"delay": 0.22, "curve": 2})],
+              ("triangle", hz("Bb5"), hz("Bb5", -80), 0.3, 0.12, {"delay": 0.22, "curve": 2})],
     # The Rootmother. Each cue has its own shape, so that one can tell them apart without looking:
     # a root creaks as it rises, cracks down like a whip, catches fire with a breathy whoomph, is chopped,
     # sizzles away when it burned, squeaks as it grows back, rustles before it sweeps; the basket thuds.
@@ -116,23 +150,57 @@ def voice(kind, start, end, seconds, volume, options, rng):
     return np.concatenate([np.zeros(int(options.get("delay", 0) * RATE)), sound * envelope * volume])
 
 
+def k_weighted(x):
+    """The signal through BS.1770's pre-filter: a high shelf of +4 dB from 1.5 kHz and a high-pass at 38 Hz."""
+    def biquad(f, q, shelf_db=None):
+        w = 2 * np.pi * f / RATE
+        alpha, c = np.sin(w) / (2 * q), np.cos(w)
+        if shelf_db is None:
+            b, a = [(1 + c) / 2, -(1 + c), (1 + c) / 2], [1 + alpha, -2 * c, 1 - alpha]
+        else:
+            g = 10 ** (shelf_db / 40)
+            r = 2 * np.sqrt(g) * alpha
+            b = [g * ((g + 1) + (g - 1) * c + r), -2 * g * ((g - 1) + (g + 1) * c), g * ((g + 1) + (g - 1) * c - r)]
+            a = [(g + 1) - (g - 1) * c + r, 2 * ((g - 1) - (g + 1) * c), (g + 1) - (g - 1) * c - r]
+        return np.array(b) / a[0], np.array(a) / a[0]
+    return lfilter(*biquad(38, 0.5), lfilter(*biquad(1500, 0.7071, 4), x))
+
+
+def loudness(x):
+    """dB of the loudest 100 ms, K-weighted."""
+    w = min(len(x), int(RATE * 0.1))
+    return 10 * np.log10(np.convolve(k_weighted(x) ** 2, np.ones(w) / w, "valid").max() + 1e-12)
+
+
+def write(name, voices, scale=None):
+    """Mixes the voices into godot/sounds/<name>.wav at the loudness of its tier (or by scale); returns the scale."""
+    rng = np.random.default_rng(7)
+    parts = [voice(*v, rng) for v in voices]
+    mix = np.zeros(max(map(len, parts)))
+    for part in parts:
+        mix[:len(part)] += part
+    if scale is None:
+        scale = 10 ** ((TIERS[LOUDNESS.get(name, "normal")] - loudness(mix)) / 20)
+        scale = min(scale, PEAK / np.abs(mix).max())
+    mix *= scale
+    with wave.open(str(OUT / (name + ".wav")), "wb") as file:
+        file.setnchannels(1)
+        file.setsampwidth(2)
+        file.setframerate(RATE)
+        file.writeframes((mix * 32767).astype("<i2").tobytes())
+    print(f"{name:14s} {loudness(mix):6.1f} dB  peak {np.abs(mix).max():.2f}")
+    return scale
+
+
 def main(names):
     OUT.mkdir(parents=True, exist_ok=True)
     for name, voices in SOUNDS.items():
         if names and name not in names:
             continue
-        rng = np.random.default_rng(7)
-        parts = [voice(*v, rng) for v in voices]
-        mix = np.zeros(max(map(len, parts)))
-        for part in parts:
-            mix[:len(part)] += part
-        mix *= 0.85 / max(0.85, np.abs(mix).max())
-        with wave.open(str(OUT / (name + ".wav")), "wb") as file:
-            file.setnchannels(1)
-            file.setsampwidth(2)
-            file.setframerate(RATE)
-            file.writeframes((mix * 32767).astype("<i2").tobytes())
-        print(name)
+        scale = write(name, voices)
+        rest = [v for v in voices if not v[5].get("tune")]
+        if len(rest) < len(voices) and rest:
+            write(name + "_rest", rest, scale)  # as loud as in the whole sound
 
 
 if __name__ == "__main__":

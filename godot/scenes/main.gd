@@ -109,6 +109,7 @@ var _daylight := CanvasModulate.new()
 var _curtain := ColorRect.new()  # fades out when an area was entered
 var _camera := Camera2D.new()
 var _shake := 0.0
+var _drive := 0.0          # how busy the music is: rises quickly while Ben moves, falls slowly when he stops
 var _overlay := Label.new()
 var _frames: Array[float] = []
 ## Actions pressed while a menu was open or an area changed: they count again once released.
@@ -467,6 +468,7 @@ func _physics_process(_delta: float) -> void:
 		aim = (_map.get_local_mouse_position() - sim.get_player_position()).normalized()
 	sim.step(Input.get_vector("move_left", "move_right", "move_up", "move_down"), aim, buttons)
 	_react()
+	_direct_music()
 	_fight_fx.advance()
 	if _boss:
 		_boss.advance()
@@ -824,6 +826,44 @@ func _open_winch() -> void:
 
 
 # --- Feedback -----------------------------------------------------------------------
+
+## Which song plays here: the farm's by day, the house's at night and indoors; each map seeds its own tune.
+func _song_here() -> String:
+	if area == FARM:
+		return "house" if farm.get_minute() >= 19 * 60 else "farm"
+	if area == HOME:
+		return "house"
+	if area == TOWN:
+		return "town"
+	if area == TRAINING:
+		return "training"
+	if area == BOSS:
+		return "boss"
+	return "cellar"
+
+
+## The music follows what Ben does (Music.energy: 0 breakdown, 0.5 the song as written, 1 peak): calm while he
+## talks, trades or lies beaten, busier the moment he walks, and in a fight with every enemy that is awake.
+func _direct_music() -> void:
+	Music.play(_song_here(), area)
+	var moving := sim.get_player_state() in [WorldSim.STATE_WALK, WorldSim.STATE_DODGE] \
+			and Input.get_vector("move_left", "move_right", "move_up", "move_down").length() > 0.3
+	var target := 0.3
+	if sim.get_player_state() == WorldSim.STATE_DEAD:
+		target = 0.1
+	elif menu.visible or talk.visible or winch.visible:
+		target = 0.2
+	elif is_peaceful():
+		target = 0.6 if moving else 0.3
+	else:
+		var awake := sim.get_enemies().size() / WorldSim.ENEMY_STRIDE
+		target = 0.5 + 0.08 * minf(awake, 4.0) + (0.1 if moving else 0.0)
+		if sim.get_boss().y > 0:
+			target = maxf(target, 0.8)
+	# Per step: rises 0.4 a second, falls 0.15: no flicker when he stops for a moment.
+	_drive = move_toward(_drive, target, 0.007 if target > _drive else 0.0024)
+	Music.energy = _drive
+
 
 func _react() -> void:
 	var events := sim.get_events()

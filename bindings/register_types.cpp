@@ -3,6 +3,7 @@
 #include <godot_cpp/godot.hpp>
 
 #include "farm_sim.h"
+#include "music_synth.h"
 #include "world_sim.h"
 
 using namespace godot;
@@ -14,6 +15,7 @@ static void initialize_module(ModuleInitializationLevel level) {
     GDREGISTER_CLASS(WorldSim);
     GDREGISTER_CLASS(FarmSim);
     GDREGISTER_CLASS(WinchSim);
+    GDREGISTER_CLASS(MusicSynth);
 }
 
 static void uninitialize_module(ModuleInitializationLevel level) {}
