@@ -89,6 +89,10 @@ struct Upgrade {
 };
 inline constexpr std::array<Upgrade, 3> kUpgrades{{{12, 60}, {28, 150}, {44, 300}}};
 inline constexpr int kMaxWeapon = static_cast<int>(kUpgrades.size());
+// What Ben owns, by Weapon: the scythe is his own (no flag), the hammer is Marta's, lent to him, and the sword
+// and the spear she forges at the anvil once she has lent the hammer, for ore and coins.
+inline constexpr std::array<const char *, kWeaponCount> kWeaponFlags{"", "hammer", "sword", "spear"};
+inline constexpr std::array<Upgrade, kWeaponCount> kForge{{{0, 0}, {0, 0}, {10, 40}, {10, 40}}};
 
 inline constexpr int kStepsPerMinute = 40; // of the game: a day from 6:00 to 24:00 takes 12 minutes
 inline constexpr int kMorning = 6 * 60;    // minutes
@@ -151,8 +155,11 @@ public:
     bool repair_well(int stars); // 1 to 3
     std::optional<Upgrade> next_upgrade() const; // cheaper for Marta's friends; nothing at the last level
     bool upgrade_weapon();                       // the level counts for every weapon
-    // The scythe is his own; the hammer is Marta's, lent to him (flag "hammer").
-    bool has(Weapon weapon) const { return weapon == Weapon::Scythe || flag("hammer"); }
+    bool has(Weapon weapon) const { return weapon == Weapon::Scythe || flag(kWeaponFlags[static_cast<std::size_t>(weapon)]); }
+    // What Marta asks to forge it; nothing for what she does not forge, before she lent the hammer, or what he has.
+    // Cheaper for her friends, as the upgrades are.
+    std::optional<Upgrade> forge_price(Weapon weapon) const;
+    bool forge(Weapon weapon);
     bool hold(Weapon weapon); // takes it along from now on; false if he does not have it
     Weapon held() const { return held_; }
 

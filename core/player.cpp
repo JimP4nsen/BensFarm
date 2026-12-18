@@ -190,14 +190,25 @@ void World::apply_swing(const Swing &swing) {
         return distance <= px(swing.reach) && cosine(player_.dir, to) >= limit;
     };
     for (Enemy &e : enemies_) {
-        if (e.last_swing == swings_ || e.state == EnemyState::Emerge || e.health <= 0 ||
-            !hits(body_point(e, player_.pos()), e.kind == EnemyKind::Rootmother && e.health == 1 ? 12 : spec(e.kind).radius)) {
-            continue;
-        }
+        const int radius = e.kind == EnemyKind::Rootmother && e.health == 1 ? 12 : spec(e.kind).radius;
+        const Vec at = body_point(e, player_.pos());
+        if (e.last_swing == swings_ || e.state == EnemyState::Emerge || e.health <= 0 || !hits(at, radius)) continue;
         e.last_swing = swings_;
         if (setup_.oiled && e.kind == EnemyKind::Root && oil_root(e)) setup_.oiled = false;
         const Vec away = e.pos() - player_.pos();
-        hit_enemy(e, strength(swing.damage), swing.poise, with_length(away.zero() ? player_.dir : away, swing.knock));
+        int damage = swing.damage;
+        if (swing.tip > 0 && length(at - player_.pos()) - px(radius) >= px(swing.reach - kTipDepth)) {
+            damage = damage * (100 + swing.tip) / 100;
+        }
+        int poise = swing.poise;
+        // The sword: in the last steps of a windup, when the enemy no longer turns after Ben, its attack is broken
+        // off, also through a spud's lid. Earlier it is an ordinary blow.
+        if (swing.interrupt && e.state == EnemyState::Windup && !spec(e.kind).anchored &&
+            e.timer > spec(e.kind).windup - kAimLockSteps) {
+            poise = std::max(poise, spec(e.kind).poise - e.poise_lost);
+            event(EventType::Interrupt, e.pos());
+        }
+        hit_enemy(e, strength(damage), poise, with_length(away.zero() ? player_.dir : away, swing.knock));
         if (swing.fling > 0 && e.health > 0 && !spec(e.kind).heavy && !e.knock.zero()) e.flung = swing.fling;
         freeze(swing.stop);
     }

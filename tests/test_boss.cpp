@@ -368,7 +368,7 @@ TEST(the_three_phases_can_be_beaten_with_both_weapons) {
             seconds += run.steps / kStepsPerSecond;
         }
         std::printf("  bot against the Rootmother with the %s: won %d of %d, health left %d, %d s\n",
-                    weapon == 0 ? "scythe" : "hammer", won, kSeeds, won ? health / won : 0, won ? seconds / won : 0);
+                    bf_test::weapon_name(weapon), won, kSeeds, won ? health / won : 0, won ? seconds / won : 0);
         CHECK(won * 2 >= kSeeds);
     }
 }
@@ -502,7 +502,7 @@ TEST(the_root_rooms_can_be_cleared_with_both_weapons) {
                 seconds += run.steps / kStepsPerSecond;
             }
             std::printf("  bot in %s with the %s: cleared %d of %d, health left %d, %d s\n", name,
-                        weapon == 0 ? "scythe" : "hammer", won, kSeeds, won ? health / won : 0, won ? seconds / won : 0);
+                        bf_test::weapon_name(weapon), won, kSeeds, won ? health / won : 0, won ? seconds / won : 0);
             CHECK(won * 10 >= kSeeds * 8);
         }
     }

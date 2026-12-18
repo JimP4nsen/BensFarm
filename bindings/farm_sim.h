@@ -49,6 +49,9 @@ public:
     bool has_weapon(int weapon) const { return valid_weapon(weapon) && farm_.has(static_cast<bf::Weapon>(weapon)); }
     bool hold_weapon(int weapon) { return valid_weapon(weapon) && farm_.hold(static_cast<bf::Weapon>(weapon)); }
     int get_held_weapon() const { return static_cast<int>(farm_.held()); }
+    // Marta forges the sword and the spear: ore, money; zero when she does not (yet, or any more).
+    Vector2i get_forge_price(int weapon) const;
+    bool forge_weapon(int weapon) { return valid_weapon(weapon) && farm_.forge(static_cast<bf::Weapon>(weapon)); }
     // WorldSim.SKILL_*: what the rope does when it lands; points not spent yet.
     int get_skill() const { return static_cast<int>(farm_.skill()); }
     int get_skill_points() const { return farm_.skill_points(); }

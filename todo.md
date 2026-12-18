@@ -7,7 +7,8 @@ floors 3 and 4, a larder with food, and the Rootmother as floor 5. Shuffled room
 floor already passed swaps the layouts of its wave rooms by the day; the newest floor stays in order.
 M5c's story is built: her basket's living wood and supper list come home; the wood grows into a hedge by the pond,
 and Ben cuts Lunch a gate. Its art pass is done (the owner, 2026-12-18), and so is its sound pass (2026-12-18).
-Next is the demo gate.
+The owner treated the demo gate as passed (2026-12-18) and moved on; its playtests are still open below.
+Expanding M4 has begun: the sword and the spear are built (2026-12-18). Next is experience.
 
 ## What to do next
 
@@ -25,7 +26,9 @@ Next is the demo gate.
    "money and things" in the pause menu, then F6). See the questions under [M5a](#m5a--build-the-boss-in-one-room-first).
 7. **Walk through shuffled floors** (a save with `depth 3`, then floor 1 or 2 at the well; it changes every day).
    See the questions under [M5b](#m5b--make-every-floor-teach-something).
-8. **The demo gate** of [M5c](#m5c--give-the-win-a-morning-of-its-own), before expanding the farm and the world.
+8. **Try the sword and the spear** in the training room (the rack goes round all four weapons), then at Marta's anvil
+   with a save that has `flag hammer`. See the questions under [After the demo passes](#after-the-demo-passes--expand-m4-in-small-batches).
+9. **The demo playtest** of [M5c](#m5c--give-the-win-a-morning-of-its-own) is still worth doing, even though the gate counts as passed.
 
 The plan from M3c onward is a proposal. The moment to aim for comes from [the concept](design/concept/README.md).
 Ben grows peppers to burn the Rootmother's roots, brings living wood home and grows a fence overnight.
@@ -471,15 +474,42 @@ Start with Ben's skill tree and second weapon. Use the same enemies and seed to 
       quiet)? Is `lock` heard over a busy fight, and is it too much with two braided roots?
       Replaced the hedge stages and spoon, cellar snag stumps, pepper-oil icon, and interior furniture atlases.
       Broke up the farm's tree line with groves, thorn thickets, and ferns. The new thicket tiles keep the same blocked footprint as the trees they replace.
-- [ ] **Gate — a demo we would show to others.** Watch a first-time player on Windows and one on the Retroid.
+- [x] **Gate — a demo we would show to others.** Watch a first-time player on Windows and one on the Retroid.
       Can they choose supplies, risk another room, learn from a loss and spot what changed at home without help?
       After they let Lunch through, stop giving objectives. Write down what they choose to do next and what they remember.
-      The owner decides if act 1 passes.
+      The owner decides if act 1 passes. **Passed by the owner's decision (2026-12-18)**, without the recorded playtest:
+      work goes on with M4's expansion; the playtests and owner checks of M5 stay open.
 
 #### After the demo passes · Expand M4 in small batches
 
 - [ ] Add experience, sword, spear, the rest of the three branches, eight skills with variants and four equipped
       slots. Test each addition against an existing room where it should change the player's approach.
+      Batches: 1. sword and spear (built), 2. experience and more skill points, 3. a second skill per branch on R2,
+      4. variants and the other slots.
+- [x] **Sword and spear** (built 2026-12-18). Both are rows of `kWeapons` in `combat.h`, each with one thing of its own,
+      as the hammer has its fling. **Sword** (`Swing::interrupt`): quick and narrow (2 steps wind-up, 60 degrees to each
+      side, 10, 10, 15 damage, heavy a lunge of 30). A blow that lands in the last `kAimLockSteps` of an enemy's windup,
+      when it no longer turns after Ben, breaks the attack off: full poise, so it staggers, also a cask before it rolls
+      and a spud through its lid (event `Interrupt`: "broken", sparks, the `guard` sound). Earlier it is an ordinary
+      blow. **Spear** (`Swing::tip`): two thrusts of 14 with 52 px reach in a line 22 degrees to each side, so they hit
+      all on it; what the outer `kTipDepth` (20 px) of the reach hits takes half as much again: a turnip at the tip falls
+      in one thrust. The heavy one runs forward through the line. `PlayerView` pushes the spear forward as it strikes.
+      **Where from:** Marta forges both at the anvil once she has lent the hammer, 10 ore and 40 coins each (cheaper for
+      her friends; `kForge`, `Farm::forge`, flags `sword` and `spear`, so the save stays at version 4). Her upgrades
+      count for all of them. The bag (Y) lists every weapon he has; the training room's rack goes round all four for free.
+      Art: `sword.png` and `spear.png` are Pillow placeholders (`make_fight_art.py`), wanted in `design/art-wanted.md`.
+      Bot in training (8 seeds), rolling: scythe 12.8 waves, hammer 11.3, sword 13.6, spear 13.7; never rolling: 7.5,
+      7.3, 10.7, 7.8. The sword's parry stands in for the roll: a bot that swings non-stop lands it often. With the
+      rope and a skill all four lie between 12.0 and 14.9. Rootmother: 10 of 10 with each weapon (sword 39 s, spear 41 s,
+      scythe 66 s); both root rooms 10 of 10 with each. The bot keeps the spear's reach (it stands at `reach - 8`).
+      Tests: `the_sword_stops_a_cask_before_it_rolls`, `the_sword_strikes_through_a_spuds_lid_just_before_it_attacks`,
+      `the_sword_does_not_break_what_is_not_winding_up`, `the_spear_reaches_further_and_its_tip_hits_harder`,
+      `the_spear_is_narrow_but_hits_everything_along_its_line`, `every_weapon_carries_the_bot_through_the_training`,
+      `marta_forges_a_sword_and_a_spear_once_she_has_lent_the_hammer`; smoke test: the rack, the anvil
+- [ ] Owner checks the sword and the spear: can one see the moment for the sword's parry (only the windup's glow
+      shows it now; a flash at the lock would be the next step), is it too forgiving for somebody who mashes the button
+      (narrow the window), does the spear's tip change where one stands, against an onion and a swarm? Is 10 ore each
+      right, and should the story say that Marta forges them (now only the anvil does)?
 - [ ] Extend upgrades to +10. Try one rune that changes the third swing before adding both slots and four loot
       rarities. Keep or swap should be a quick decision on a handheld. Check damage in whole hits after each change.
 
@@ -605,6 +635,10 @@ Only for the look; the core knows nothing of it. Settings (in the pause menu): "
   not changed for the snags. A player has to come closer to the other stump to make the roots cross.
 
 ## Decisions in M4
+- Sword and spear come from Marta's anvil for ore and coins (2026-12-18), after she lent the hammer: ore from the
+  cellar buys a new way to fight at home, and weapons stay flags, so the save needed no new version.
+- The sword's parry works only in the last steps of a windup, where the enemy stops turning after Ben (2026-12-18).
+  At any time in the windup a bot that never rolls reached wave 11.0 against the scythe's 7.5: it was a free stagger.
 - The first skill point changes the rope's landing for all three branches (2026-12-18), so the three can be
   compared on the same move and none depends on the weapon. Later skills (R2, L1, L2) can be moves of their own.
 - Skills are flags like Marta's hammer (2026-12-18): the story can take them back, and the save needed no new
@@ -670,6 +704,9 @@ Only for the look; the core knows nothing of it. Settings (in the pause menu): "
 - `Setup::oiled` is the last field of `Setup`, so the tests' brace lists (`{1, 2, 80, {2, 1}, ...}`) still fit;
   new fields go at the end. Replays write the oil after `cleared`; older replays read as no oil.
 - "Money and things" gives 10 of every item, the pepper oil too: the smoke test's cellar carries a full flask.
+- A new weapon: a row in `kWeapons` and the `Weapon` enum (`combat.h`), its flag in `kWeaponFlags` and price in
+  `kForge` (`farm.h`), its save key in `kWeaponKeys` (`farm.cpp`), `Trade.WEAPONS` and `WEAPON_HINTS`,
+  `PlayerView.WEAPONS`, `bf_test::weapon_name`. The balance tests loop over `kWeaponCount` on their own.
 - Use `WorldSim.ENEMY_STRIDE` to read the enemy array. After length, fire and the state detail come the brazier
   position and the crossing or knot position. For the Rootmother the last position is her target point.
 - A root's `length` while it rises is where it will come down (the warning), not the root itself.

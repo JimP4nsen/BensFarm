@@ -220,6 +220,13 @@ func check_training(sim: WorldSim) -> void:
 	Input.action_release("attack")
 	fast(30)
 	check(main._player._weapon.texture == PlayerView.WEAPONS[WorldSim.WEAPON_HAMMER], "he swings the hammer")
+	for weapon in [WorldSim.WEAPON_SWORD, WorldSim.WEAPON_SPEAR, WorldSim.WEAPON_SCYTHE, WorldSim.WEAPON_HAMMER]:
+		sim.stand_below(main.RACK)
+		fast(1)
+		var name: String = Trade.WEAPONS[weapon].to_lower()
+		check(main.hud.prompt.ends_with("train with the " + name), "the rack goes on to the " + name)
+		press("interact")
+		check(sim.get_weapon() == weapon, "and he trains with the " + name)
 	sim.stand_below(main.BANNER)
 	fast(1)
 	check(main.hud.prompt.ends_with("try blade"), "the banner offers a skill to try")
@@ -564,6 +571,19 @@ func check_trade() -> void:
 	line("Scythe +1").pressed.emit()
 	check(farm.get_weapon() == 1, "the anvil makes the scythe better")
 	await tap("ui_cancel")
+
+	# Once Marta has lent the hammer she forges a sword and a spear.
+	var map := FileAccess.get_file_as_string("res://maps/farm.txt")
+	var saved := farm.get_save()
+	check(farm.load_save(saved.replace("\nend\n", "\nflag hammer\nend\n"), map) == "", "a save with Marta's hammer")
+	farm.cheat()
+	press("interact")
+	check(line("Forge a sword").text.contains("strike just before"), "the anvil offers a sword and says what it does")
+	line("Forge a spear").pressed.emit()
+	check(farm.has_weapon(WorldSim.WEAPON_SPEAR) and not farm.has_weapon(WorldSim.WEAPON_SWORD), "Marta forges a spear")
+	check(line("Scythe, hammer and spear +2").text != "", "and the next level counts for it too")
+	await tap("ui_cancel")
+	check(farm.load_save(saved, map) == "", "back to the save from before")
 
 
 func check_well() -> void:

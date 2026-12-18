@@ -398,6 +398,35 @@ TEST(marta_lends_the_hammer_and_ben_takes_it_along) {
     CHECK(loaded.hold(Weapon::Scythe));
 }
 
+TEST(marta_forges_a_sword_and_a_spear_once_she_has_lent_the_hammer) {
+    Farm farm = small_farm();
+    farm.add(Item::Ore, 30);
+    farm.add_money(200);
+    CHECK(!farm.forge_price(Weapon::Sword)); // she does not know yet that he fights
+    CHECK(!farm.forge(Weapon::Sword));
+    farm.set_flag("hammer", true);
+    CHECK(!farm.forge_price(Weapon::Scythe) && !farm.forge_price(Weapon::Hammer)); // his own, and hers
+    const Upgrade price = *farm.forge_price(Weapon::Sword);
+    const int ore = farm.count(Item::Ore);
+    const int money = farm.money();
+    CHECK(farm.forge(Weapon::Sword));
+    CHECK(farm.has(Weapon::Sword) && !farm.has(Weapon::Spear));
+    CHECK_EQ(farm.count(Item::Ore), ore - price.ore);
+    CHECK_EQ(farm.money(), money - price.money);
+    CHECK(!farm.forge_price(Weapon::Sword) && !farm.forge(Weapon::Sword)); // one is enough
+    CHECK(farm.forge(Weapon::Spear));
+    CHECK(farm.hold(Weapon::Spear));
+    CHECK(farm.begin_run().held == Weapon::Spear);
+    Farm loaded;
+    CHECK(loaded.load(farm.save(), small_map()).empty());
+    CHECK(loaded.held() == Weapon::Spear && loaded.has(Weapon::Sword));
+
+    Farm poor = small_farm();
+    poor.set_flag("hammer", true);
+    CHECK(!poor.forge(Weapon::Spear)); // no ore
+    CHECK(!poor.has(Weapon::Spear));
+}
+
 TEST(the_first_cleared_room_gives_a_skill_point_that_a_defeat_keeps) {
     for (const bool died : {false, true}) {
         Farm farm = small_farm();

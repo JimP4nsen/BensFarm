@@ -60,6 +60,11 @@ Vector2i FarmSim::get_upgrade_price() const {
     return price ? Vector2i(price->ore, price->money) : Vector2i();
 }
 
+Vector2i FarmSim::get_forge_price(int weapon) const {
+    const auto price = valid_weapon(weapon) ? farm_.forge_price(static_cast<bf::Weapon>(weapon)) : std::nullopt;
+    return price ? Vector2i(price->ore, price->money) : Vector2i();
+}
+
 PackedStringArray FarmSim::to_array(const std::vector<std::string> &texts) {
     PackedStringArray out;
     for (const std::string &text : texts) out.push_back(to_godot(text));
@@ -166,6 +171,8 @@ void FarmSim::_bind_methods() {
     BIND(upgrade_weapon);
     BIND(has_weapon, "weapon");
     BIND(hold_weapon, "weapon");
+    BIND(get_forge_price, "weapon");
+    BIND(forge_weapon, "weapon");
     BIND(get_held_weapon);
     BIND(get_skill);
     BIND(get_kept_after_defeat, "number");

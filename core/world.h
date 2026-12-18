@@ -199,6 +199,7 @@ enum class EventType : std::uint8_t {
     BasketBreak,
     Uproot,
     ShotImpact, // at the seed, value 1 if it was reflected
+    Interrupt,  // the sword struck an enemy that wound up: its attack is broken off
 };
 
 struct Event {

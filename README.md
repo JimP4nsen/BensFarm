@@ -13,7 +13,7 @@ with CMake, for Windows and Android (Retroid Pocket 6). The plan is in `todo.md`
   `story/` (what people say and what there is to do; the format is explained in `core/story.h`),
   `art/` (game-ready PNGs), `tests/smoke_test.gd`
 - `tools/art/make_art.py` - terrain, fence, the hedge by the pond, lily pads, and launcher art
-- `tools/art/make_fight_art.py` - fallback combat sprites
+- `tools/art/make_fight_art.py` - fallback combat sprites, and the sword and spear placeholders
 - `tools/art/make_farm_art.py` - original M2 sprites for farming, trade, the cellar, and the winch
 - `tools/art/make_town_art.py` - first version of the town's people, houses and street furniture
 - `tools/art/make_home_art.py` - first version of the inside of the house, and the watering can
@@ -56,8 +56,8 @@ Debug builds: F3 timing, F5 training room, F6 the Rootmother, F9 40 enemies (als
 | Aim | right stick, otherwise where Ben looks | mouse, otherwise where Ben looks | |
 | Attack; hold, then release: heavy attack. On the field: plant, water, harvest (hold to go on) | A | J, left click | confirm |
 | Dodge roll | B | Space | back |
-| Use: well, house, bed, pond (fills the can), market cart, anvil, door, rope, weapon rack and banner (another skill) in training; talk; after a defeat: practise | X | E | go on |
-| Bag (not in the cellar): what he has; scythe or hammer once Marta lent it; the skill point | Y | Tab | |
+| Use: well, house, bed, pond (fills the can), market cart, anvil (upgrades; once Marta lent the hammer she forges a sword and a spear), door, rope, weapon rack (the next of the four weapons) and banner (another skill) in training; talk; after a defeat: practise | X | E | go on |
+| Bag (not in the cellar): what he has; which weapon he takes along; the skill point | Y | Tab | |
 | Rope (skill 1); the skill point decides what happens when it lands | R1 | 1, right click | |
 | Skills 2-4 (not yet) | R2, L1, L2 | 2-4 | |
 | Choose seeds or compost; in the cellar: food, or the pepper oil once Iwan has shown it | D-pad left / right | K / L | |

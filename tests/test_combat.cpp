@@ -608,8 +608,118 @@ TEST(the_hammer_has_two_blows_and_a_slower_heavy_one) {
     CHECK_EQ(heavy.player().swing, kHeavy);
 }
 
-// Both weapons must carry the same bot about as far: one may not simply win. Printed for M4's comparison.
-TEST(both_weapons_carry_the_bot_through_the_training) {
+// --- The sword and the spear ---------------------------------------------------------------------
+
+namespace {
+
+// Ben in the hall with this weapon, an enemy of this kind `distance` px to his right, come up and ready.
+std::pair<World, int> facing(Weapon weapon, EnemyKind kind, int distance) {
+    World w;
+    CHECK(w.load_map(hall(), 1, holding(weapon)).empty());
+    w.stop_waves();
+    const int id = place(w, kind, distance);
+    steps(w, kEmergeSteps + 1);
+    return {std::move(w), id};
+}
+
+// Steps until the enemy is `left` steps from the end of its windup; false if that does not come within `limit` steps.
+bool until_windup(World &w, int id, int limit, int left = kAimLockSteps / 2) {
+    for (int i = 0; i < limit; ++i) {
+        const Enemy *e = find(w, id);
+        if (e && e->state == EnemyState::Windup && e->timer >= spec(e->kind).windup - left) return true;
+        w.step({});
+    }
+    return false;
+}
+
+} // namespace
+
+TEST(the_sword_stops_a_cask_before_it_rolls) {
+    auto [w, id] = facing(Weapon::Sword, EnemyKind::Cask, 30);
+    CHECK(until_windup(w, id, 200));
+    w.step(press(kAttack));
+    CHECK(until(w, EventType::Interrupt, 10));
+    CHECK(find(w, id)->state == EnemyState::Stagger);
+    CHECK(!until(w, EventType::PlayerHurt, 30)); // its roll never came
+
+    // The same blow from the scythe only hurts it: a cask that winds up rolls.
+    auto [scythe, other] = facing(Weapon::Scythe, EnemyKind::Cask, 30);
+    CHECK(until_windup(scythe, other, 200));
+    scythe.step(press(kAttack));
+    CHECK(until(scythe, EventType::Hit, 10));
+    CHECK(!saw(scythe, EventType::Interrupt));
+    bool rolled = false;
+    for (int i = 0; i < 80 && !rolled; ++i) {
+        scythe.step({});
+        rolled = find(scythe, other)->state == EnemyState::Act;
+    }
+    CHECK(rolled);
+}
+
+TEST(the_sword_strikes_through_a_spuds_lid_just_before_it_attacks) {
+    auto [w, id] = facing(Weapon::Sword, EnemyKind::Spud, 36);
+    CHECK(until_windup(w, id, 200));
+    w.step(press(kAttack));
+    CHECK(until(w, EventType::Interrupt, 10));
+    CHECK(!saw(w, EventType::Block));
+    CHECK(find(w, id)->health < spec(EnemyKind::Spud).health);
+    CHECK(find(w, id)->state == EnemyState::Stagger);
+
+    // Too early, the lid takes the blow.
+    auto [early, other] = facing(Weapon::Sword, EnemyKind::Spud, 36);
+    CHECK(until_windup(early, other, 200, spec(EnemyKind::Spud).windup));
+    early.step(press(kAttack));
+    CHECK(until(early, EventType::Block, 10));
+    CHECK(!saw(early, EventType::Interrupt));
+    CHECK_EQ(find(early, other)->health, spec(EnemyKind::Spud).health);
+}
+
+TEST(the_sword_does_not_break_what_is_not_winding_up) {
+    auto [w, id] = facing(Weapon::Sword, EnemyKind::Puffball, 37); // just outside its own reach: it walks up
+    CHECK(find(w, id)->state == EnemyState::Chase);
+    w.step(press(kAttack));
+    CHECK(until(w, EventType::Hit, 10));
+    CHECK(!saw(w, EventType::Interrupt));
+    CHECK(find(w, id)->state != EnemyState::Stagger);
+}
+
+TEST(the_spear_reaches_further_and_its_tip_hits_harder) {
+    const Swing &thrust = spec(Weapon::Spear).swings[0];
+    CHECK(thrust.damage * (100 + thrust.tip) / 100 >= spec(EnemyKind::Turnip).health); // a turnip at the tip falls
+
+    // At 50 px the scythe swings at the air, the spear's tip hits half as hard again.
+    auto [scythe, a] = facing(Weapon::Scythe, EnemyKind::Cask, 50);
+    scythe.step(press(kAttack));
+    CHECK(!until(scythe, EventType::Hit, 12));
+    auto [far, b] = facing(Weapon::Spear, EnemyKind::Cask, 50);
+    far.step(press(kAttack));
+    CHECK(until(far, EventType::Hit, 12));
+    CHECK_EQ(find(far, b)->health, spec(EnemyKind::Cask).health - thrust.damage * (100 + thrust.tip) / 100);
+
+    // Close up it is an ordinary thrust.
+    auto [close, c] = facing(Weapon::Spear, EnemyKind::Cask, 22);
+    close.step(press(kAttack));
+    CHECK(until(close, EventType::Hit, 12));
+    CHECK_EQ(find(close, c)->health, spec(EnemyKind::Cask).health - thrust.damage);
+}
+
+TEST(the_spear_is_narrow_but_hits_everything_along_its_line) {
+    World w;
+    CHECK(w.load_map(hall(), 1, holding(Weapon::Spear)).empty());
+    w.stop_waves();
+    const int near = place(w, EnemyKind::Cask, 24);
+    const int far = place(w, EnemyKind::Cask, 48);
+    const int beside = w.spawn(EnemyKind::Cask, w.player().x + px(16), w.player().y + px(26));
+    steps(w, kEmergeSteps + 1);
+    w.step(press(kAttack));
+    steps(w, 20);
+    CHECK(find(w, near)->health < spec(EnemyKind::Cask).health);
+    CHECK(find(w, far)->health < spec(EnemyKind::Cask).health);
+    CHECK_EQ(find(w, beside)->health, spec(EnemyKind::Cask).health);
+}
+
+// Every weapon must carry the same bot about as far: none may simply win. Printed for M4's comparison.
+TEST(every_weapon_carries_the_bot_through_the_training) {
     for (const int reaction : {12, 1000}) {
         int waves[kWeaponCount]{};
         for (std::uint64_t seed = 1; seed <= 8; ++seed) {
@@ -617,16 +727,22 @@ TEST(both_weapons_carry_the_bot_through_the_training) {
                 waves[weapon] += play_bot(seed, reaction, 60 * 60 * 5, holding(static_cast<Weapon>(weapon))).world.wave();
             }
         }
-        std::printf("  bot, %s: wave %d.%d with the scythe, %d.%d with the hammer\n", reaction < 100 ? "rolling" : "never rolling",
-                    waves[0] / 8, waves[0] % 8 * 10 / 8, waves[1] / 8, waves[1] % 8 * 10 / 8);
-        CHECK(waves[1] * 3 >= waves[0] * 2);
-        CHECK(waves[0] * 3 >= waves[1] * 2);
+        std::printf("  bot, %s: wave", reaction < 100 ? "rolling" : "never rolling");
+        for (int weapon = 0; weapon < kWeaponCount; ++weapon) {
+            std::printf(" %d.%d with the %s%s", waves[weapon] / 8, waves[weapon] % 8 * 10 / 8, bf_test::weapon_name(weapon),
+                        weapon + 1 < kWeaponCount ? "," : "\n");
+        }
+        for (int weapon = 0; weapon < kWeaponCount; ++weapon) {
+            for (int other = 0; other < kWeaponCount; ++other) CHECK(waves[weapon] * 3 >= waves[other] * 2);
+        }
     }
-    const BotRun run = play_bot(3, 12, 60 * 60, holding(Weapon::Hammer));
-    Replay read;
-    CHECK(parse_replay(format_replay(run.replay), read).empty());
-    CHECK(read.setup.held == Weapon::Hammer);
-    CHECK(run_replay(read).checksum() == read.expect);
+    for (const Weapon weapon : {Weapon::Hammer, Weapon::Spear}) {
+        const BotRun run = play_bot(3, 12, 60 * 60, holding(weapon));
+        Replay read;
+        CHECK(parse_replay(format_replay(run.replay), read).empty());
+        CHECK(read.setup.held == weapon);
+        CHECK(run_replay(read).checksum() == read.expect);
+    }
 }
 
 // --- Skills: what the rope does when it lands ---------------------------------------------------
@@ -794,7 +910,7 @@ TEST(every_skill_helps_with_both_weapons) {
             for (std::uint64_t seed = 1; seed <= kSeeds; ++seed) waves[skill] += play_bot(seed, 12, 60 * 60 * 5, setup, true).world.wave();
         }
         std::printf("  bot with the rope, %s: wave %d.%d without a skill, blade %d.%d, ward %d.%d, wild %d.%d\n",
-                    weapon == 0 ? "scythe" : "hammer", waves[0] / kSeeds, waves[0] % kSeeds * 10 / kSeeds, waves[1] / kSeeds,
+                    bf_test::weapon_name(weapon), waves[0] / kSeeds, waves[0] % kSeeds * 10 / kSeeds, waves[1] / kSeeds,
                     waves[1] % kSeeds * 10 / kSeeds, waves[2] / kSeeds, waves[2] % kSeeds * 10 / kSeeds, waves[3] / kSeeds,
                     waves[3] % kSeeds * 10 / kSeeds);
         for (int skill = 1; skill < kSkillCount; ++skill) {

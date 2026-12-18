@@ -3,7 +3,7 @@
 //   day 3
 //   money 45
 //   weapon 1
-//   held hammer                the weapon he takes along
+//   held hammer                the weapon he takes along: scythe, hammer, sword, spear
 //   well 1
 //   water 7                    left in the can
 //   depth 1                    open floors of the cellar after the first (before M5b: levels, the same numbers)
@@ -31,7 +31,7 @@ namespace bf {
 
 namespace {
 
-constexpr std::array<std::string_view, kWeaponCount> kWeaponKeys{"scythe", "hammer"};
+constexpr std::array<std::string_view, kWeaponCount> kWeaponKeys{"scythe", "hammer", "sword", "spear"};
 
 constexpr int kMaxNumber = 1'000'000'000;
 
@@ -226,6 +226,22 @@ bool Farm::upgrade_weapon() {
     add(Item::Ore, -price->ore);
     money_ -= price->money;
     ++weapon_;
+    return true;
+}
+
+std::optional<Upgrade> Farm::forge_price(Weapon weapon) const {
+    Upgrade price = kForge[static_cast<std::size_t>(weapon)];
+    if (price.ore == 0 || !flag("hammer") || has(weapon)) return {};
+    if (friend_level(Person::Marta) >= 2) price.money = price.money * 3 / 4;
+    return price;
+}
+
+bool Farm::forge(Weapon weapon) {
+    const std::optional<Upgrade> price = forge_price(weapon);
+    if (!price || count(Item::Ore) < price->ore || money_ < price->money) return false;
+    add(Item::Ore, -price->ore);
+    money_ -= price->money;
+    set_flag(kWeaponFlags[static_cast<std::size_t>(weapon)], true);
     return true;
 }
 

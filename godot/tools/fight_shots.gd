@@ -2,7 +2,7 @@ extends SceneTree
 ## Lets a simple bot fight in the training room and saves pictures of it, to check the look
 ## without playing. Needs a window.
 ##
-##   godot --path godot --script res://tools/fight_shots.gd -- <folder> [seconds] [seconds between pictures] [scythe|hammer]
+##   godot --path godot --script res://tools/fight_shots.gd -- <folder> [seconds] [seconds between pictures] [scythe|hammer|sword|spear]
 ##       [blade|ward|wild]
 
 
@@ -13,7 +13,7 @@ func _initialize() -> void:
 func _run() -> void:
 	var args := OS.get_cmdline_user_args()
 	if args.is_empty():
-		printerr("usage: -- <folder> [seconds] [seconds between pictures] [scythe|hammer] [blade|ward|wild]")
+		printerr("usage: -- <folder> [seconds] [seconds between pictures] [scythe|hammer|sword|spear] [blade|ward|wild]")
 		quit(1)
 		return
 	var steps := int((float(args[1]) if args.size() > 1 else 30.0) * 60)
@@ -23,8 +23,8 @@ func _run() -> void:
 	main.tells_story = false
 	root.add_child(main)
 	main.sfx.enabled = false
-	if args.size() > 3 and args[3] == "hammer":
-		main._training_weapon = WorldSim.WEAPON_HAMMER
+	if args.size() > 3:
+		main._training_weapon = maxi(0, Trade.WEAPONS.map(func(n: String) -> String: return n.to_lower()).find(args[3]))
 	main.enter("training", 5)
 	if args.size() > 4:  # after enter(), which takes what Ben has learned
 		main._training_skill = ["none", "blade", "ward", "wild"].find(args[4])

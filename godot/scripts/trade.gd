@@ -4,7 +4,14 @@ extends RefCounted
 
 const PACK := 5  # seeds bought at once
 ## By WorldSim.WEAPON_*.
-const WEAPONS := ["Scythe", "Hammer"]
+const WEAPONS := ["Scythe", "Hammer", "Sword", "Spear"]
+## What each does differently, by WorldSim.WEAPON_*: said when he picks it up in the training room and at the anvil.
+const WEAPON_HINTS := [
+	"quick, and wide",
+	"slow, but what it hits flies",
+	"strike just before they do, and their attack breaks off",
+	"long and narrow: keep them at the tip, it hits harder",
+]
 ## By WorldSim.SKILL_*: name, and what happens when the rope lands.
 const SKILLS := [
 	["No skill", "the rope only pulls"],
@@ -73,16 +80,28 @@ func anvil_title() -> String:
 
 
 func anvil() -> Array:
-	return [
+	var lines := [
 		["Leave", func() -> void: pass, true],
 		[func() -> String:
 			var price := farm.get_upgrade_price()
 			if price == Vector2i.ZERO:
-				return "Scythe and hammer cannot get any better" if weapons() != "Scythe" \
+				return "%s cannot get any better" % weapons() if _owned().size() > 1 \
 					else "The scythe cannot get any better"
 			return "%s +%d   %d ore, %d coins" % [weapons(), farm.get_weapon() + 1, price.x, price.y],
 		func() -> void: _sound(farm.upgrade_weapon(), "upgrade"), false, can_upgrade, FarmSim.ORE],
 	]
+	# Once she has lent the hammer she forges the others; each one only once.
+	for weapon in WorldSim.WEAPON_COUNT:
+		if farm.get_forge_price(weapon) == Vector2i.ZERO:
+			continue
+		lines.append([func() -> String:
+			var price := farm.get_forge_price(weapon)
+			if price == Vector2i.ZERO:
+				return "%s: forged" % WEAPONS[weapon]
+			return "Forge a %s   %d ore, %d coins   (%s)" % [WEAPONS[weapon].to_lower(), price.x, price.y,
+				WEAPON_HINTS[weapon]],
+		func() -> void: _sound(farm.forge_weapon(weapon), "upgrade"), false, can_forge.bind(weapon), FarmSim.ORE])
+	return lines
 
 
 func can_upgrade() -> bool:
@@ -90,9 +109,21 @@ func can_upgrade() -> bool:
 	return price != Vector2i.ZERO and farm.get_count(FarmSim.ORE) >= price.x and farm.get_money() >= price.y
 
 
+func can_forge(weapon: int) -> bool:
+	var price := farm.get_forge_price(weapon)
+	return price != Vector2i.ZERO and farm.get_count(FarmSim.ORE) >= price.x and farm.get_money() >= price.y
+
+
+## The weapons Ben has, by WorldSim.WEAPON_*.
+func _owned() -> Array:
+	return range(WorldSim.WEAPON_COUNT).filter(func(weapon: int) -> bool: return farm.has_weapon(weapon))
+
+
 ## What Marta works on: everything Ben has, for the level counts for all of it.
 func weapons() -> String:
-	return "Scythe and hammer" if farm.has_weapon(WorldSim.WEAPON_HAMMER) else "Scythe"
+	var names: Array = _owned().map(func(weapon: int) -> String: return WEAPONS[weapon].to_lower())
+	var text: String = names[0] if names.size() == 1 else ", ".join(names.slice(0, -1)) + " and " + names[-1]
+	return text[0].to_upper() + text.substr(1)
 
 
 func weapon_name(weapon: int) -> String:
@@ -107,16 +138,22 @@ func bag_title() -> String:
 	return "\n".join(lines)
 
 
-## The lines of the bag: once Marta has lent the hammer, which of the two he takes along; the skill point.
+## The lines of the bag: once Marta has lent the hammer, which weapon he takes along; the skill point.
 func bag(open_skills: Callable) -> Array:
 	var lines := [["Close", func() -> void: pass, true]]
 	if farm.get_skill_points() > 0:
 		lines.append(["Choose a skill  (1 point)", open_skills, true])
 	elif farm.get_skill() != WorldSim.SKILL_NONE:
 		lines.append(["Rope: %s" % SKILLS[farm.get_skill()][0], open_skills, true])
-	if farm.has_weapon(WorldSim.WEAPON_HAMMER):
-		lines.append([func() -> String: return "Take the %s along instead" % WEAPONS[1 - farm.get_held_weapon()].to_lower(),
-			func() -> void: _sound(farm.hold_weapon(1 - farm.get_held_weapon()), "pickup"), false])
+	var owned := _owned()
+	if owned.size() < 2:
+		return lines  # only the scythe: nothing to choose
+	for weapon: int in owned:
+		lines.append([func() -> String:
+			return ("> Takes the %s along" if farm.get_held_weapon() == weapon else "Take the %s along instead") \
+				% WEAPONS[weapon].to_lower(),
+			func() -> void: _sound(farm.hold_weapon(weapon), "pickup"), false,
+			func() -> bool: return farm.get_held_weapon() != weapon])
 	return lines
 
 

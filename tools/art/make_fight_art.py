@@ -159,6 +159,41 @@ def hammer():
     return image
 
 
+def sword():
+    """Forged by Marta: a plain blade, a crossguard of brass, the grip wound with leather. Lies to the right;
+    Ben holds it at (8, 24)."""
+    image, d = canvas(80, 48)
+    d.line((3, 24, 16, 24), OUTLINE, 6)  # grip
+    d.line((3, 24, 16, 24), "#4a2c1c", 4)
+    for x in (5, 9, 13):
+        d.line((x, 22, x + 2, 26), "#6b4128", 1)
+    d.ellipse((0, 21, 5, 27), "#c8a040", outline=OUTLINE)  # pommel
+    d.rectangle((16, 15, 20, 33), "#c8a040", outline=OUTLINE)  # crossguard
+    d.line((17, 16, 17, 31), "#f0d070", 1)
+    blade = [(20, 20), (66, 20), (76, 24), (66, 28), (20, 28)]
+    d.polygon(blade, "#c9d2da", outline=OUTLINE, width=2)
+    d.line((22, 24, 68, 24), "#8a939c", 1)  # the fuller
+    d.line((22, 21, 66, 21), "#ffffff", 1)  # light from the top left
+    return image
+
+
+def spear():
+    """Forged by Marta: an ash shaft as long as Ben is tall, a leaf-shaped head on an iron socket. Lies to the
+    right; Ben holds it at (8, 24), so most of it reaches out in front of him."""
+    image, d = canvas(80, 48)
+    d.line((0, 24, 62, 24), OUTLINE, 5)
+    d.line((0, 24, 62, 24), "#b98350", 3)
+    d.line((0, 23, 62, 23), "#dcae78", 1)
+    for x in (6, 10):  # a grip of cord
+        d.line((x, 22, x + 1, 26), "#7c2020", 2)
+    d.rectangle((58, 21, 64, 27), "#6f747c", outline=OUTLINE)  # socket
+    head = [(63, 24), (68, 18), (79, 24), (68, 30)]
+    d.polygon(head, "#c9d2da", outline=OUTLINE, width=2)
+    d.line((66, 24, 77, 24), "#8a939c", 1)
+    d.line((68, 20, 76, 23), "#ffffff", 1)
+    return image
+
+
 def post():
     image, d = canvas(32, 60)
     d.ellipse((3, 48, 29, 59), "#1c2c30")
@@ -223,7 +258,7 @@ def cellar():
     return image
 
 
-PICTURES = [turnip, cask, onion, seed, scythe, hammer, post, cellar]
+PICTURES = [turnip, cask, onion, seed, scythe, hammer, sword, spear, post, cellar]
 
 if __name__ == "__main__":
     generate_missing(PICTURES)

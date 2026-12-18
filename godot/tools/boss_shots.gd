@@ -5,7 +5,7 @@ extends SceneTree
 ##
 ## With "oil" Ben brings a flask of pepper oil: he oils the blade and cuts the roots wherever they lie.
 ##
-##   godot --path godot --script res://tools/boss_shots.gd -- <folder> [seconds] [seconds between pictures] [scythe|hammer] [oil]
+##   godot --path godot --script res://tools/boss_shots.gd -- <folder> [seconds] [seconds between pictures] [scythe|hammer|sword|spear] [oil]
 
 const BAIT := Vector2(104, 172)  # behind the left brazier, as the first root sees it
 
@@ -17,7 +17,7 @@ func _initialize() -> void:
 func _run() -> void:
 	var args := OS.get_cmdline_user_args()
 	if args.is_empty():
-		printerr("usage: -- <folder> [seconds] [seconds between pictures] [scythe|hammer]")
+		printerr("usage: -- <folder> [seconds] [seconds between pictures] [scythe|hammer|sword|spear]")
 		quit(1)
 		return
 	var steps := int((float(args[1]) if args.size() > 1 else 40.0) * 60)
@@ -27,8 +27,9 @@ func _run() -> void:
 	main.tells_story = false
 	root.add_child(main)
 	main.sfx.enabled = false
-	if "hammer" in args.slice(3):
-		main._training_weapon = WorldSim.WEAPON_HAMMER
+	for weapon in WorldSim.WEAPON_COUNT:
+		if Trade.WEAPONS[weapon].to_lower() in args.slice(3):
+			main._training_weapon = weapon
 	var oil := "oil" in args.slice(3)
 	if oil:
 		main.farm.cheat()  # money and things, the oil among them

@@ -889,7 +889,8 @@ func _offer_cellar() -> Array:
 	if _training_boss() and sim.is_room_clear():
 		return ["fight her again", enter.bind(BOSS)]
 	if area == TRAINING and sim.near_tile(RACK, REACH):
-		return ["train with the %s" % Trade.WEAPONS[1 - _training_weapon].to_lower(), _swap_training_weapon]
+		return ["train with the %s" % Trade.WEAPONS[(_training_weapon + 1) % WorldSim.WEAPON_COUNT].to_lower(),
+				_swap_training_weapon]
 	if area == TRAINING and sim.near_tile(BANNER, REACH):
 		var next := (_training_skill + 1) % WorldSim.SKILL_COUNT
 		return ["try %s" % Trade.SKILLS[next][0].to_lower() if next else "try without a skill", _swap_training_skill]
@@ -910,13 +911,12 @@ func _swap_training_skill() -> void:
 	hud.say("%s: %s" % Trade.SKILLS[_training_skill])
 
 
-## Here it costs nothing: both weapons, from the start, and the waves begin again.
+## Here it costs nothing: every weapon, from the start, one after the other, and the waves begin again.
 func _swap_training_weapon() -> void:
-	_training_weapon = 1 - _training_weapon
+	_training_weapon = (_training_weapon + 1) % WorldSim.WEAPON_COUNT
 	enter(TRAINING)
 	sfx.play("pickup")
-	hud.say("The hammer: slow, but what it hits flies" if _training_weapon == WorldSim.WEAPON_HAMMER \
-			else "The scythe: quick, and wide")
+	hud.say("The %s: %s" % [Trade.WEAPONS[_training_weapon].to_lower(), Trade.WEAPON_HINTS[_training_weapon]])
 
 
 func _open_winch() -> void:
@@ -1080,6 +1080,12 @@ func _react() -> void:
 			WorldSim.EVENT_BLOCK when value == 1:  # wood: the basket, or a root that does not lie there
 				sfx.play("thud")
 				_fight_fx.burst(at, BARK, 4, 60.0, 2.0)
+			WorldSim.EVENT_INTERRUPT:  # the sword struck first: the attack is broken off
+				sfx.play("guard")
+				_fight_fx.number(at, "broken", SPARK)
+				_fight_fx.burst(at, STEEL, 10, 140.0)
+				_lights.flash(at, SPARK, 0.5, 8)
+				_jolt(3.0, 50, 0.6)
 			WorldSim.EVENT_BLOCK:
 				sfx.play("block")
 				_fight_fx.number(at, "clang", STEEL)

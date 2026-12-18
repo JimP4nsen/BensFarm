@@ -69,6 +69,8 @@ attack must be easy to tell from the rest by its outline alone. More walking fra
 |---|---|---|
 | `scythe.png` | 80 x 48 | Lies to the right, blade pointing down; Ben holds it at the point 8, 24 from the top left |
 | `hammer.png` | 80 x 48 | Marta's sledge, lent to Ben: long handle black from her hands, head the size of a loaf. Lies to the right like the scythe, held at 8, 24 |
+| `sword.png` | 80 x 48 | **Wanted (a placeholder is in the game).** Forged by Marta: a plain straight blade, brass crossguard, grip wound with leather. Lies to the right, point at the right, held at 8, 24 |
+| `spear.png` | 80 x 48 | **Wanted (a placeholder is in the game).** Forged by Marta: an ash shaft, a cord grip near the back end, a leaf-shaped iron head. Lies to the right, the head at the right edge, held at 8, 24: most of it reaches out in front of Ben |
 | `seed.png` | 16 x 16 | The seed the onion spits |
 | new: `hook.png` | 16 x 16 | End of the red rope, pointing right |
 | new: `cut.png` | 5 frames of 128 x 128 | The light trail of a swing to the right, if you want a drawn one instead of the computed one |
@@ -103,7 +105,8 @@ What must stay readable whatever the art: a root that lies on the floor can be c
 burning one is gone for good when cut, and the red band on the floor shows where the next lash comes down.
 
 ## Not yet
-Sword and spear, icons for skills. The lists will follow here.
+Icons for skills. The list will follow here. Sword and spear are wanted in section 4; they use the swing poses of
+`ben_fight.png` for now (the spear is pushed forward as it strikes); a thrust pose of its own would read better.
 For the hammer the game uses the columns 7-9 of `ben_fight.png` (the big swing) for every blow. Its own three poses (lifting it
 over the shoulder, bringing it down, the head on the floor) would make it read better; ask before drawing them.
 

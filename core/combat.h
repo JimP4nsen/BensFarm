@@ -42,10 +42,13 @@ struct Swing {
     int lunge;   // step forward, sub-pixels per step
     int stop;    // hit stop
     int fling = 0; // steps in which a light enemy it knocked away hurts what it crashes into
+    bool interrupt = false; // an enemy in the last kAimLockSteps of its windup is thrown off balance: its attack never comes
+    int tip = 0;   // percent more damage for what is hit by the outer kTipDepth of the reach
 };
+inline constexpr int kTipDepth = 20;
 
-enum class Weapon : std::uint8_t { Scythe = 0, Hammer };
-inline constexpr int kWeaponCount = 2;
+enum class Weapon : std::uint8_t { Scythe = 0, Hammer, Sword, Spear };
+inline constexpr int kWeaponCount = 4;
 
 struct WeaponSpec {
     std::array<Swing, 4> swings; // the light ones from 0, the heavy one at kHeavy
@@ -72,6 +75,25 @@ inline constexpr std::array<WeaponSpec, kWeaponCount> kWeapons{{
          {10, 6, 26, 42, 44, -kUnit, 40, 80, speed(360), 0, 10, 12},     // all round
      }},
      2, 34},
+    // The sword: quick and narrow. Struck just before an enemy attacks (when it no longer turns after Ben), it
+    // breaks the attack off, through a spud's lid too: it pays to wait for that moment. The heavy one is a lunge.
+    {{{
+         {2, 4, 10, 9, 30, 128, 10, 12, speed(160), speed(80), 3, 0, true},   // 60 degrees to each side
+         {2, 4, 10, 9, 30, 128, 10, 12, speed(160), speed(80), 3, 0, true},
+         {4, 5, 14, 18, 34, 66, 15, 22, speed(260), speed(120), 5, 0, true},  // 75 degrees
+         {5, 6, 20, 30, 42, 181, 30, 50, speed(340), speed(180), 7, 0, true}, // 45 degrees, far forward
+     }},
+     3, 22},
+    // The spear: long thrusts along a narrow line, which hit everything on it. The tip does half as much
+    // again, so it pays to keep them at its length: a turnip there falls in one thrust. The heavy one
+    // runs forward through the line.
+    {{{
+         {5, 4, 12, 14, 52, 236, 14, 12, speed(240), speed(40), 4, 0, false, 50}, // 22 degrees to each side
+         {5, 4, 12, 14, 52, 236, 14, 12, speed(240), speed(40), 4, 0, false, 50},
+         {},
+         {8, 10, 22, 40, 58, 222, 26, 40, speed(320), speed(240), 8, 0, false, 50}, // 30 degrees
+     }},
+     2, 30},
 }};
 constexpr const WeaponSpec &spec(Weapon weapon) { return kWeapons[static_cast<std::size_t>(weapon)]; }
 

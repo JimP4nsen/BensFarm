@@ -6,11 +6,19 @@
 // further away, whenever the rope is ready: that is when a skill does something.
 
 #include <algorithm>
+#include <iterator>
 #include <vector>
 
 #include "world.h"
 
 namespace bf_test {
+
+// For what the balance tests print, by Weapon.
+inline const char *weapon_name(int weapon) {
+    constexpr const char *kNames[]{"scythe", "hammer", "sword", "spear"};
+    static_assert(std::size(kNames) == bf::kWeaponCount);
+    return kNames[weapon];
+}
 
 inline bf::Input bot_input(const bf::World &world, int step, int reaction, bool rope = false) {
     using namespace bf;
@@ -47,7 +55,8 @@ inline bf::Input bot_input(const bf::World &world, int step, int reaction, bool 
         if (step % 2 == 0) in.buttons = kHitch;
         return in;
     }
-    if (closest_distance > px(30)) {
+    // Close enough to strike: 30 px, or with a longer weapon a little inside its reach, where the spear's tip is.
+    if (closest_distance > px(std::max(30, spec(world.setup().held).swings[0].reach - 8))) {
         in.x = to.x;
         in.y = to.y;
     } else {

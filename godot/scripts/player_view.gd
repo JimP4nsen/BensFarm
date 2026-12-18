@@ -8,8 +8,11 @@ const BODY := preload("res://art/player.png")
 const EMPTY_HANDS := preload("res://art/ben_walk.png")
 const FIGHT := preload("res://art/ben_fight.png")
 const POUR := preload("res://art/ben_pour.png")
-## By WorldSim.WEAPON_*. Both lie to the right, held at (8, 24).
-const WEAPONS := [preload("res://art/scythe.png"), preload("res://art/hammer.png")]
+## By WorldSim.WEAPON_*. All lie to the right, held at (8, 24).
+const WEAPONS := [preload("res://art/scythe.png"), preload("res://art/hammer.png"), preload("res://art/sword.png"),
+	preload("res://art/spear.png")]
+## How far the spear goes forward out of his hands as it strikes, in pixels of the map.
+const THRUST := 9.0
 const WALK_FRAMES := Vector2i(4, 4)
 const FIGHT_FRAMES := Vector2i(18, 4)
 const POUR_FRAMES := Vector2i(3, 4)
@@ -201,6 +204,9 @@ func _show_weapon(sim: WorldSim, state: int, facing: int, pose: int) -> void:
 	else:
 		_weapon.flip_v = swing_side(sim) < 0.0  # the blade goes first
 		_weapon.rotation = swing_angle(sim)
+		if sim.get_weapon() == WorldSim.WEAPON_SPEAR:  # it thrusts more than it swings
+			var out := sin(PI * clampf((sim.get_swing_phase() - 0.6) / 1.8, 0.0, 1.0))
+			_weapon.position += sim.get_player_direction() * THRUST * out
 	# Behind Ben while it points away from the viewer, or while his back hides his hands.
 	move_child(_weapon, 0 if facing == WorldSim.FACING_UP or sin(_weapon.rotation) < 0.0 else 1)
 

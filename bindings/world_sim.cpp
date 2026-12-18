@@ -470,6 +470,7 @@ void WorldSim::_bind_methods() {
     BIND_NUMBER(EVENT_BASKET_BREAK, bf::EventType::BasketBreak);
     BIND_NUMBER(EVENT_UPROOT, bf::EventType::Uproot);
     BIND_NUMBER(EVENT_SHOT_IMPACT, bf::EventType::ShotImpact);
+    BIND_NUMBER(EVENT_INTERRUPT, bf::EventType::Interrupt);
 
     BIND_NUMBER(SKILL_NONE, bf::Skill::None);
     BIND_NUMBER(SKILL_BLADE, bf::Skill::Blade);
@@ -480,6 +481,9 @@ void WorldSim::_bind_methods() {
 
     BIND_NUMBER(WEAPON_SCYTHE, bf::Weapon::Scythe);
     BIND_NUMBER(WEAPON_HAMMER, bf::Weapon::Hammer);
+    BIND_NUMBER(WEAPON_SWORD, bf::Weapon::Sword);
+    BIND_NUMBER(WEAPON_SPEAR, bf::Weapon::Spear);
+    BIND_NUMBER(WEAPON_COUNT, bf::kWeaponCount);
 }
 
 } // namespace godot
