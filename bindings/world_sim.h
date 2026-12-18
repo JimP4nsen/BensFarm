@@ -28,15 +28,22 @@ public:
     const bf::World &world() const { return world_; }
     // Training with Ben's weapon at this level. held: WEAPON_*, skill: SKILL_*, practice: 0 or 1 + ENEMY_*
     // for waves of that kind alone; oil: charges of pepper oil in the flask (the Rootmother from training).
-    // active: ACTIVE_*, what R2 does.
+    // slots: ACTIVE_* on R2, L1, L2; variants: VARIANT_* of the rope's skill, then of each ACTIVE_* from 1.
     String load_training(const String &text, int64_t seed, int level, int held, int skill = 0, int practice = 0, int oil = 0,
-                         int active = 0);
+                         const PackedInt32Array &slots = {}, const PackedInt32Array &variants = {});
     int get_weapon() const { return static_cast<int>(world_.setup().held); } // WEAPON_*
     int get_skill() const { return static_cast<int>(world_.setup().skill); }  // SKILL_*
-    int get_active() const { return static_cast<int>(world_.setup().active); } // ACTIVE_*
-    float get_active_ready() const;  // 0 to 1: R2 can be used again at 1
+    int get_active() const { return get_slot(0); } // ACTIVE_* on R2
+    int get_slot(int slot) const; // ACTIVE_* on R2 (0), L1 (1), L2 (2)
+    float get_slot_ready(int slot) const; // 0 to 1: it can be used again at 1
+    float get_active_ready() const { return get_slot_ready(0); }
+    int get_variant(int active) const; // VARIANT_* of a move
+    int get_skill_variant() const { return static_cast<int>(world_.setup().skill_variant); }
+    float get_thorns() const; // 0 to 1 of the Thorns' time left
+    // x, y, share grown (1 once it bites), share of its life left, 1 for a step after a bite; per sprout.
+    PackedFloat32Array get_sprouts() const;
     int get_run_xp() const { return world_.setup().xp; } // experience gathered in this run
-    // x, y, share of its time left, per cloud of spores.
+    // x, y, share of its time left, reach, per cloud of spores.
     PackedFloat32Array get_clouds() const;
     int get_spore_reach() const { return bf::kSporeReach; }
     bool is_guarding() const { return world_.player().guard > 0; }            // Ward: braced

@@ -25,6 +25,9 @@ const SLASH_STEPS := 7
 const GLINT := Color("fff6d8")  ## over an enemy whose aim is fixed: its attack comes now
 const DUST := Color("cfc3a5")
 const SPORES := Color("b9c46a")
+const BLOOD := Color("c83c3c")
+const THORNS := Color("8fa65a")
+const THORN_TIPS := Color("d8e0a0")
 
 var sim: WorldSim
 
@@ -153,6 +156,7 @@ func _draw() -> void:
 	for ghost in _ghosts:
 		draw_circle(ghost.at + HEIGHT, 9.0 - ghost.age * 0.5, Color(0.85, 0.95, 1.0, 0.22 * (1.0 - ghost.age / 12.0)))
 	_draw_clouds()
+	_draw_thorns()
 	_draw_rope()
 	_draw_guard()
 	_draw_cut()
@@ -250,10 +254,10 @@ func _draw_cut() -> void:
 ## Spores (R2): a drifting cloud that thins out as its time runs out.
 func _draw_clouds() -> void:
 	var clouds := sim.get_clouds()
-	var reach := float(sim.get_spore_reach())
-	for i in range(0, clouds.size(), 3):
+	for i in range(0, clouds.size(), WorldSim.CLOUD_STRIDE):
 		var at := Vector2(clouds[i], clouds[i + 1])
 		var left := clouds[i + 2]
+		var reach := clouds[i + 3]
 		var fade := minf(1.0, left * 5.0) * minf(1.0, (1.0 - left) * 12.0)
 		for puff in 9:
 			var angle := TAU * puff / 9.0 + _steps * 0.01 * (1 if puff % 2 else -1)
@@ -263,6 +267,21 @@ func _draw_clouds() -> void:
 		if _steps % 6 == 0 and _bits.size() < MAX_BITS:  # spores drift up out of it
 			_bits.append({at = at + Vector2(randf_range(-reach, reach) * 0.7, randf_range(-6.0, 2.0)),
 				speed = Vector2(randf_range(-6.0, 6.0), -14.0), age = 0, life = 30, colour = SPORES, size = 1.5})
+
+
+## Thorns: spines stand out all round Ben while they last.
+func _draw_thorns() -> void:
+	var left := sim.get_thorns()
+	if left <= 0.0:
+		return
+	var at := sim.get_player_position() + Vector2(0, -7)
+	var grown := minf(1.0, (1.0 - left) * 12.0) * minf(1.0, left * 8.0)
+	for spine in 12:
+		var angle := TAU * spine / 12.0 + sin(_steps * 0.05) * 0.1
+		var base := at + Vector2(cos(angle) * 7.0, sin(angle) * 9.0)
+		var point := at + Vector2(cos(angle) * (7.0 + 5.0 * grown), sin(angle) * (9.0 + 5.0 * grown))
+		draw_line(base, point, THORNS, 2.0)
+		draw_rect(Rect2(point - Vector2(0.5, 0.5), Vector2(1, 1)), THORN_TIPS)
 
 
 ## Ward: a ring at Ben's feet while the next blow would be stopped; Counter: a bright ring closing in while he
@@ -355,6 +374,9 @@ func _draw_enemies() -> void:
 			draw_rect(Rect2(top - Vector2(8, -1), Vector2(16 * enemies[i + 7], 1)), Color("e0503c"))
 		if int(enemies[i + 4]) == WorldSim.ENEMY_WINDUP and int(enemies[i + 11]) == 1:
 			_draw_glint(top + Vector2(0, -5))
+		if enemies[i + 16] > 0.0 and _steps % 8 == 0 and _bits.size() < MAX_BITS:  # bleeding: drops fall
+			_bits.append({at = at + Vector2(randf_range(-4.0, 4.0), -12.0 - randf() * 8.0),
+				speed = Vector2(randf_range(-4.0, 4.0), 30.0), age = 0, life = 14, colour = BLOOD, size = 1.5})
 		if int(enemies[i + 4]) == WorldSim.ENEMY_ROOTED:
 			_draw_roots(at, enemies[i + 8], int(enemies[i]))
 		if int(enemies[i + 4]) == WorldSim.ENEMY_STUNNED:

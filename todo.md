@@ -9,7 +9,8 @@ M5c's story is built: her basket's living wood and supper list come home; the wo
 and Ben cuts Lunch a gate. Its art pass is done (the owner, 2026-12-18), and so is its sound pass (2026-12-18).
 The owner treated the demo gate as passed (2026-12-18) and moved on; its playtests are still open below.
 Expanding M4 has begun: the sword and the spear are built (2026-12-18), and so are experience and a second skill per
-branch on R2 (2026-12-18). Next are variants and the other slots, then special attacks per weapon.
+branch on R2 (2026-12-18), and the other slots with a third move per branch and rank 2 with variants (2026-12-18).
+Next are special attacks per weapon.
 
 ## What to do next
 
@@ -31,7 +32,9 @@ branch on R2 (2026-12-18). Next are variants and the other slots, then special a
    with a save that has `flag hammer`. See the questions under [After the demo passes](#after-the-demo-passes--expand-m4-in-small-batches).
 9. **Try R2 and levels** (training room: the banner goes on past the three rope skills to Counter, Bash and Spores
    on R2; at home a level brings a skill point). See the questions under [After the demo passes](#after-the-demo-passes--expand-m4-in-small-batches).
-10. **The demo playtest** of [M5c](#m5c--give-the-win-a-morning-of-its-own) is still worth doing, even though the gate counts as passed.
+10. **Try L1, L2 and rank 2** (training room: the banner lists every skill, at rank 1 or either variant; a save with
+   `xp 560` has five points for the bag). See the questions under [After the demo passes](#after-the-demo-passes--expand-m4-in-small-batches).
+11. **The demo playtest** of [M5c](#m5c--give-the-win-a-morning-of-its-own) is still worth doing, even though the gate counts as passed.
 
 The plan from M3c onward is a proposal. The moment to aim for comes from [the concept](design/concept/README.md).
 Ben grows peppers to burn the Rootmother's roots, brings living wood home and grows a fence overnight.
@@ -488,7 +491,7 @@ Start with Ben's skill tree and second weapon. Use the same enemies and seed to 
 - [ ] Add experience, sword, spear, the rest of the three branches, eight skills with variants and four equipped
       slots. Test each addition against an existing room where it should change the player's approach.
       Batches: 1. sword and spear (built), 2. experience and more skill points (built), 3. a second skill per branch on R2 (built),
-      4. variants and the other slots, 5. special attacks per weapon (below).
+      4. variants and the other slots (built), 5. special attacks per weapon (below).
 - [x] **Sword and spear** (built 2026-12-18). Both are rows of `kWeapons` in `combat.h`, each with one thing of its own,
       as the hammer has its fling. **Sword** (`Swing::interrupt`): quick and narrow (2 steps wind-up, 60 degrees to each
       side, 10, 10, 15 damage, heavy a lunge of 30). A blow that lands in the last `kAimLockSteps` of an enemy's windup,
@@ -536,6 +539,45 @@ Start with Ben's skill tree and second weapon. Use the same enemies and seed to 
       Does the counter's window (0.4 s) feel fair, and should it answer seeds by throwing them back? Is the bash too
       strong against casks (it ends their whole threat)? Do the spores read as a cloud on the Retroid's screen? Should
       a level be said at home only, or also in the cellar when it is reached (now: at home, after the climb or a defeat)?
+- [x] **L1, L2, a third move per branch, rank 2** (built 2026-12-18; the owner chose free slots with three new moves,
+      and rank 2 as a choice of two that the bag swaps for free). **Slots:** R2, L1 and L2 are equal: any learned move
+      goes on any of them (`Setup::slots`, buttons `kSlotButtons`), each with its own pause (`kActivePauses`: 2.5 s, 6 s
+      for Thorns, 7 s for Seedling). A move put on a slot swaps places with what was there; learning one puts it on the
+      first free slot. **New moves:** **Bleed** (Blade): a quick notch (swing `kNotch`, 8 damage); the wound takes 3
+      every half second for 4 s (`Enemy::bleed`), so a turnip falls to the notch and its wound; roots do not bleed.
+      **Thorns** (Ward): for 3 s whoever strikes Ben in close combat takes 16 and is shoved off; he still takes the blow.
+      **Seedling** (Wild): a sprout 24 px ahead grows for half a second, then bites the closest enemy within 40 px every
+      0.75 s (8 damage, a turnip reels) for 6 s (`World::sprouts`). **Rank 2** (a second point; `Variant`, flags
+      `rank_<name>` and `alt_<name>` for B): rope: Blade A *Double cut*, B *Wide cut* (all round, `kWideCut`, also at
+      an empty post); Ward A *Long guard* (2.5 s), B *Wide shove* (60 px, what it shoves reels); Wild A *Deep roots*
+      (twice as long, `Enemy::hold`), B *Wide roots* (80 px). Moves: Counter A *Riposte* (two cuts), B *Patience*
+      (twice as long); Bash A *Charge* (runs twice as far, safe while it runs, 12 damage), B *Ring* (all round);
+      Spores A *Thick* (60 px), B *Lingering* (8 s); Bleed A *Deep wound* (8 s), B *Spreading* (when one falls, those
+      within 40 px bleed); Thorns A *Bark* (blows cost half), B *Bramble* (also pricks who stands within 28 px every
+      half second); Seedling A *Quick* (bites twice as often), B *Old growth* (12 s, so two can stand). Flags only, so
+      the save stays at version 5; `clear skills` in the story forgets all of it (Dr. Aas). Replays write L1, L2 and
+      the variants after the experience; older ones read as none. **Bag:** one line per skill (where it is, its rank);
+      choosing one opens its page: learn it, which button, rank 2 A or B. **Banner:** a list of his own skills and all
+      nine, each at rank 1 or either variant. HUD: a bar per filled slot, a green bar while the thorns last. Effects:
+      blood drops on a wounded enemy, spines round Ben, a sprout with leaf jaws, sounds borrowed (`snip`, `rustle`,
+      `plant`); no new art or sound yet.
+      Bot in training (16 seeds, R2, rolling): without 12.5 waves, counter 13.0, bash 12.2, spores 12.7, bleed 13.3,
+      thorns 12.5, seedling 13.4; never rolling 7.5 without, 8.7, 8.8, 8.4 for the new three. Variants (8 seeds, rank 1
+      / A / B): counter 13.1/13.1/13.2, bash 11.8/12.3/13.1, spores 12.7/13.3/12.8, bleed 13.7/13.2/13.3, thorns
+      12.7/12.7/12.7, seedling 13.6/13.7/14.8; with the rope blade 13.5/13.6/13.7, ward 14.0/13.8/14.0, wild
+      14.3/14.0/13.6. The bot does not play to a variant (it never stands in Thorns on purpose), so these only say
+      that no variant costs it more than 10 %. Charge first cost it 2 waves (it ran into the next blow) until it was
+      made safe while running and no longer than the plain bash. Tests: `bleed_notches_and_the_wound_finishes_a_turnip`,
+      `a_spreading_wound_passes_to_those_close_when_one_falls`, `thorns_prick_whoever_strikes_and_bark_halves_the_blow`,
+      `a_seedling_sprouts_and_bites_what_comes_near`, `three_buttons_each_with_its_own_pause`,
+      `rank_two_variants_change_the_moves`, `rank_two_variants_change_what_the_rope_does`,
+      `slots_and_variants_are_in_the_replay`, `no_variant_costs_the_bot_anything`,
+      `three_buttons_hold_any_moves_and_a_second_point_makes_a_skill_rank_two`; smoke test: banner list, L1 and L2, bag pages.
+- [ ] Owner checks L1, L2 and rank 2: are three moves at once too much to keep in mind on a handheld, or the right
+      amount? Which variant is never chosen (that one needs a better idea)? Is Bramble readable (who is pricked), and
+      is a sprout read as Ben's and not as an enemy? Should Charge go through enemies instead of stopping at them?
+      Does the bag's page per skill feel quick enough, and should the banner remember the last skill tried?
+      Sounds and art for the new moves are borrowed or drawn in code: add them to `design/art-wanted.md` once kept.
 - [ ] **Special attacks per weapon, learned over time** (owner's wish, 2026-12-18), e.g. a whirlwind. Proposal:
       each weapon has its own mastery, which grows with what Ben does with *that* weapon (hits and kills with it,
       counted in the save per weapon, e.g. `mastery scythe 140`). At steps of mastery he learns its specials, two per
@@ -705,6 +747,12 @@ Only for the look; the core knows nothing of it. Settings (in the pause menu): "
   cellar buys a new way to fight at home, and weapons stay flags, so the save needed no new version.
 - The sword's parry works only in the last steps of a windup, where the enemy stops turning after Ben (2026-12-18).
   At any time in the windup a bot that never rolls reached wave 11.0 against the scythe's 7.5: it was a free stagger.
+- R2, L1 and L2 are equal slots (2026-12-18, the owner's choice): any learned move goes on any of them, so six moves
+  for three buttons stay a choice. A move put on a taken slot swaps with what was there, so nothing drops off by
+  accident; one from the bag puts the other away.
+- Rank 2 is a second point and a choice of two, swapped for free at home (2026-12-18, the owner's choice): the point
+  buys the rank, the variant is a matter of taste and of the floor. Learning a skill again after Dr. Aas starts it at
+  rank 1: the old rank flags are cleared.
 - The first skill point changes the rope's landing for all three branches (2026-12-18), so the three can be
   compared on the same move and none depends on the weapon. Later skills (R2, L1, L2) can be moves of their own.
 - Skills are flags like Marta's hammer (2026-12-18): the story can take them back, and the save needed no new
@@ -767,6 +815,11 @@ Only for the look; the core knows nothing of it. Settings (in the pause menu): "
 - The map of a cellar room comes from `room_map(setup)` (`FarmSim.get_first_map`, `WorldSim.get_next_map`), not from
   `room_spec(...)->map`, which is only the fixed order. `WorldSim.get_room_map` is the fixed order too.
 - A braided snag (`=`) is one enemy in the middle between its stumps; its roots grow at the stumps.
+- A new move: a value of `Active` (`combat.h`; its branch comes from its place, Blade, Ward, Wild in turn), its pause
+  in `kActivePauses`, flags in `kActiveFlags`, `kSlotFlags` and `kActiveNames` (`farm.h`), `Trade.ACTIVES` and
+  `ACTIVE_VARIANTS`, the bot's choice in `bot.h`, the names in the balance tests' `kNames`.
+- The skills' cuts (`kCut`, `kNotch`, `kWideCut`) are swing indices above the weapon's: the views treat every index from
+  `WorldSim.CUT` on as a quick cut. `WorldSim.ENEMY_STRIDE` is 17 now: the last value is how much it still bleeds.
 - `Setup::oiled` is the last field of `Setup`, so the tests' brace lists (`{1, 2, 80, {2, 1}, ...}`) still fit;
   new fields go at the end. Replays write the oil after `cleared`; older replays read as no oil.
 - "Money and things" gives 10 of every item, the pepper oil too: the smoke test's cellar carries a full flask.

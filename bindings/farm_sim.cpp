@@ -126,6 +126,12 @@ String FarmSim::next_room(const Ref<WorldSim> &world, const String &map, int64_t
     return world->load(to_godot(bf::shape_room(to_std(map), setup)), seed, setup);
 }
 
+PackedInt32Array FarmSim::get_slots() const {
+    PackedInt32Array out;
+    for (const bf::Active a : farm_.slots()) out.push_back(static_cast<int>(a));
+    return out;
+}
+
 void FarmSim::end_run(const Ref<WorldSim> &world, bool died) {
     if (world.is_valid()) farm_.end_run(world->world().setup(), died);
 }
@@ -183,6 +189,12 @@ void FarmSim::_bind_methods() {
     BIND(knows_active, "active");
     BIND(use_skill, "skill");
     BIND(use_active, "active");
+    BIND(get_slots);
+    BIND(put_active, "active", "slot");
+    BIND(get_skill_variant, "skill");
+    BIND(get_active_variant, "active");
+    BIND(choose_skill_variant, "skill", "variant");
+    BIND(choose_active_variant, "active", "variant");
     BIND(get_xp);
     BIND(get_level);
     BIND(get_level_progress);

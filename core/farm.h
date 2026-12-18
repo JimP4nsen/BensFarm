@@ -111,8 +111,19 @@ inline constexpr int kCarry = 3;      // of each food, taken along into the cell
 // learned ones of a button, the one with its use_ flag is on it (none: the first learned).
 inline constexpr std::array<const char *, kSkillCount> kSkillFlags{"", "skill_blade", "skill_ward", "skill_wild"};
 inline constexpr std::array<const char *, kSkillCount> kSkillUses{"", "use_blade", "use_ward", "use_wild"};
-inline constexpr std::array<const char *, kActiveCount> kActiveFlags{"", "skill_counter", "skill_bash", "skill_spores"};
-inline constexpr std::array<const char *, kActiveCount> kActiveUses{"", "use_counter", "use_bash", "use_spores"};
+inline constexpr std::array<const char *, kActiveCount> kActiveFlags{"",           "skill_counter", "skill_bash",
+                                                                     "skill_spores", "skill_bleed",   "skill_thorns",
+                                                                     "skill_seedling"};
+// Which slot a learned move is on: use_ for R2 (as before there were three), l1_ and l2_.
+inline constexpr std::array<std::array<const char *, kActiveCount>, kSlots> kSlotFlags{{
+    {"", "use_counter", "use_bash", "use_spores", "use_bleed", "use_thorns", "use_seedling"},
+    {"", "l1_counter", "l1_bash", "l1_spores", "l1_bleed", "l1_thorns", "l1_seedling"},
+    {"", "l2_counter", "l2_bash", "l2_spores", "l2_bleed", "l2_thorns", "l2_seedling"},
+}};
+inline constexpr const auto &kActiveUses = kSlotFlags[0];
+// Rank 2: rank_<name>; variant B: alt_<name> as well (without it, A).
+inline constexpr std::array<const char *, kSkillCount> kSkillNames{"", "blade", "ward", "wild"};
+inline constexpr std::array<const char *, kActiveCount> kActiveNames{"", "counter", "bash", "spores", "bleed", "thorns", "seedling"};
 // Experience for each level, counted from 0: every level gives a skill point. A run on the first floor brings
 // some 30 to 60, the Rootmother 60 on her own.
 inline constexpr std::array<int, 8> kLevels{80, 200, 360, 560, 800, 1100, 1450, 1850};
@@ -174,14 +185,26 @@ public:
     // skill_wild for the rope (R1), skill_counter, skill_bash, skill_spores for R2. Points: the first comes with
     // the first cleared room (flag skill_point), one more with each level of experience.
     Skill skill() const;   // on R1: what the rope does when it lands
-    Active active() const; // on R2
+    Active active() const { return slots()[0]; } // on R2
+    // The moves on R2, L1, L2. A learned move that is on no slot, while R2 has none, is on R2.
+    std::array<Active, kSlots> slots() const;
+    // Puts a learned move on a slot (0: R2, 1: L1, 2: L2). What was there takes the place the move left, or, if
+    // it was on none, is put away.
+    bool put(Active active, int slot);
+    // Rank 2: None while it is rank 1 (or not learned).
+    Variant variant(Skill skill) const;
+    Variant variant(Active active) const;
+    // A point raises a learned skill to rank 2 with this variant; at rank 2 it only swaps the variant, for free.
+    bool choose(Skill skill, Variant variant);
+    bool choose(Active active, Variant variant);
     bool knows(Skill skill) const { return skill != Skill::None && flag(kSkillFlags[static_cast<std::size_t>(skill)]); }
     bool knows(Active active) const { return active != Active::None && flag(kActiveFlags[static_cast<std::size_t>(active)]); }
     int skill_points() const; // not spent yet
     bool learn(Skill skill);  // false without a free point or if he knows it; puts it on its button
     bool learn(Active active);
     bool use(Skill skill);    // puts a learned one on its button
-    bool use(Active active);
+    bool use(Active active); // puts it on R2
+    void forget_skills();    // all of them, their ranks and buttons: the points are free again
 
     int xp() const { return xp_; }
     int level() const; // from 0

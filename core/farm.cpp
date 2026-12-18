@@ -269,6 +269,9 @@ int on_button(const Farm &farm, const std::array<const char *, N> &learned, cons
     return first;
 }
 
+std::string rank_flag(const char *name) { return std::string("rank_") + name; }
+std::string alt_flag(const char *name) { return std::string("alt_") + name; }
+
 template <std::size_t N>
 int count_learned(const Farm &farm, const std::array<const char *, N> &learned) {
     return static_cast<int>(std::count_if(learned.begin() + 1, learned.end(), [&farm](const char *f) { return farm.flag(f); }));
@@ -282,22 +285,118 @@ void put_on_button(Farm &farm, const std::array<const char *, N> &uses, std::siz
 } // namespace
 
 Skill Farm::skill() const { return static_cast<Skill>(on_button(*this, kSkillFlags, kSkillUses)); }
-Active Farm::active() const { return static_cast<Active>(on_button(*this, kActiveFlags, kActiveUses)); }
+
+std::array<Active, kSlots> Farm::slots() const {
+    std::array<Active, kSlots> on{};
+    std::array<bool, kActiveCount> placed{};
+    for (std::size_t slot = 0; slot < kSlots; ++slot) {
+        for (std::size_t i = 1; i < kActiveCount; ++i) {
+            if (!flag(kActiveFlags[i]) || !flag(kSlotFlags[slot][i]) || placed[i]) continue;
+            on[slot] = static_cast<Active>(i);
+            placed[i] = true;
+            break;
+        }
+    }
+    for (std::size_t i = 1; i < kActiveCount && on[0] == Active::None; ++i) {
+        if (flag(kActiveFlags[i]) && !placed[i]) on[0] = static_cast<Active>(i);
+    }
+    return on;
+}
+
+bool Farm::put(Active active, int slot) {
+    if (!knows(active) || slot < 0 || slot >= kSlots) return false;
+    const auto before = slots();
+    for (std::size_t s = 0; s < kSlots; ++s) {
+        for (std::size_t i = 1; i < kActiveCount; ++i) set_flag(kSlotFlags[s][i], false);
+    }
+    // The others stay where they were, written down now. What was on this slot swaps places with the move, if
+    // the move was on another slot; otherwise it is put away.
+    std::array<Active, kSlots> after = before;
+    const auto from = std::find(before.begin(), before.end(), active);
+    if (from != before.end()) *(after.begin() + (from - before.begin())) = before[static_cast<std::size_t>(slot)];
+    after[static_cast<std::size_t>(slot)] = active;
+    for (std::size_t s = 0; s < kSlots; ++s) {
+        if (after[s] != Active::None) set_flag(kSlotFlags[s][static_cast<std::size_t>(after[s])], true);
+    }
+    // A move left on no slot comes back on R2 by itself if R2 is left empty (see slots()).
+    return true;
+}
+
+namespace {
+
+
+Variant variant_of(const Farm &farm, bool known, const char *name) {
+    if (!known || !farm.flag(rank_flag(name))) return Variant::None;
+    return farm.flag(alt_flag(name)) ? Variant::B : Variant::A;
+}
+
+bool choose_variant(Farm &farm, bool known, const char *name, Variant variant) {
+    if (!known || variant == Variant::None) return false;
+    if (!farm.flag(rank_flag(name))) {
+        if (farm.skill_points() <= 0) return false;
+        farm.set_flag(rank_flag(name), true);
+    }
+    farm.set_flag(alt_flag(name), variant == Variant::B);
+    return true;
+}
+
+} // namespace
+
+Variant Farm::variant(Skill skill) const {
+    return variant_of(*this, knows(skill), kSkillNames[static_cast<std::size_t>(skill)]);
+}
+Variant Farm::variant(Active active) const {
+    return variant_of(*this, knows(active), kActiveNames[static_cast<std::size_t>(active)]);
+}
+bool Farm::choose(Skill skill, Variant variant) {
+    return choose_variant(*this, knows(skill), kSkillNames[static_cast<std::size_t>(skill)], variant);
+}
+bool Farm::choose(Active active, Variant variant) {
+    return choose_variant(*this, knows(active), kActiveNames[static_cast<std::size_t>(active)], variant);
+}
+
+void Farm::forget_skills() {
+    for (std::size_t i = 1; i < kSkillCount; ++i) {
+        for (const std::string &name : {std::string(kSkillFlags[i]), std::string(kSkillUses[i]), rank_flag(kSkillNames[i]),
+                                        alt_flag(kSkillNames[i])}) {
+            set_flag(name, false);
+        }
+    }
+    for (std::size_t i = 1; i < kActiveCount; ++i) {
+        set_flag(kActiveFlags[i], false);
+        set_flag(rank_flag(kActiveNames[i]), false);
+        set_flag(alt_flag(kActiveNames[i]), false);
+        for (std::size_t slot = 0; slot < kSlots; ++slot) set_flag(kSlotFlags[slot][i], false);
+    }
+}
 
 int Farm::skill_points() const {
-    return (flag("skill_point") ? 1 : 0) + level() - count_learned(*this, kSkillFlags) - count_learned(*this, kActiveFlags);
+    int ranks = 0;
+    for (std::size_t i = 1; i < kSkillCount; ++i) ranks += variant(static_cast<Skill>(i)) != Variant::None;
+    for (std::size_t i = 1; i < kActiveCount; ++i) ranks += variant(static_cast<Active>(i)) != Variant::None;
+    return (flag("skill_point") ? 1 : 0) + level() - count_learned(*this, kSkillFlags) - count_learned(*this, kActiveFlags) - ranks;
 }
 
 bool Farm::learn(Skill skill) {
     if (skill == Skill::None || knows(skill) || skill_points() <= 0) return false;
     set_flag(kSkillFlags[static_cast<std::size_t>(skill)], true);
+    set_flag(rank_flag(kSkillNames[static_cast<std::size_t>(skill)]), false);
+    set_flag(alt_flag(kSkillNames[static_cast<std::size_t>(skill)]), false);
     return use(skill);
 }
 
 bool Farm::learn(Active active) {
     if (active == Active::None || knows(active) || skill_points() <= 0) return false;
+    const auto before = slots();
     set_flag(kActiveFlags[static_cast<std::size_t>(active)], true);
-    return use(active);
+    const char *name = kActiveNames[static_cast<std::size_t>(active)];
+    set_flag(rank_flag(name), false); // a rank from before it was forgotten does not come back
+    set_flag(alt_flag(name), false);
+    // Onto the first free slot; with all three taken it waits in the bag.
+    for (std::size_t s = 0; s < kSlots; ++s) {
+        if (before[s] == Active::None) return put(active, static_cast<int>(s));
+    }
+    return put(before[0], 0); // writes the slots down, so the new one does not take R2 by itself
 }
 
 bool Farm::use(Skill skill) {
@@ -306,11 +405,7 @@ bool Farm::use(Skill skill) {
     return true;
 }
 
-bool Farm::use(Active active) {
-    if (!knows(active)) return false;
-    put_on_button(*this, kActiveUses, static_cast<std::size_t>(active));
-    return true;
-}
+bool Farm::use(Active active) { return put(active, 0); }
 
 int Farm::level() const {
     return static_cast<int>(std::count_if(kLevels.begin(), kLevels.end(), [this](int needed) { return xp_ >= needed; }));
@@ -380,7 +475,9 @@ Setup Farm::begin_run(int depth) {
     setup.weapon = weapon_;
     setup.held = held_;
     setup.skill = skill();
-    setup.active = active();
+    setup.slots = slots();
+    setup.skill_variant = variant(skill());
+    for (std::size_t i = 1; i < kActiveCount; ++i) setup.variants[i] = variant(static_cast<Active>(i));
     setup.food = {std::min(carry(), count(Item::Carrot)), std::min(carry(), count(Item::Pepper)),
                   std::min(kOilCharges, count(Item::Oil))};
     add(Item::Carrot, -setup.food[0]);

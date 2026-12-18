@@ -926,7 +926,7 @@ namespace {
 
 World active_hall(Active active, Weapon weapon = Weapon::Scythe) {
     Setup setup = holding(weapon);
-    setup.active = active;
+    setup.slots[0] = active;
     World w;
     CHECK(w.load_map(hall(), 1, setup).empty());
     w.stop_waves();
@@ -1020,6 +1020,252 @@ TEST(spores_make_an_attack_come_to_nothing) {
     CHECK(w.clouds().empty());
 }
 
+// --- The third move of each branch, and rank 2 ------------------------------------------------------
+
+namespace {
+
+World move_hall(Active move, Variant variant = Variant::None, char in_the_hall = ':') {
+    Setup setup;
+    setup.slots[0] = move;
+    setup.variants[static_cast<std::size_t>(move)] = variant;
+    World w;
+    CHECK(w.load_map(hall(in_the_hall), 1, setup).empty());
+    w.stop_waves();
+    return w;
+}
+
+World rope_hall(Skill skill, Variant variant, char in_the_hall = ':') {
+    Setup setup;
+    setup.skill = skill;
+    setup.skill_variant = variant;
+    World w;
+    CHECK(w.load_map(hall(in_the_hall), 1, setup).empty());
+    return w;
+}
+
+int count(const World &w, EventType type, int value = -1) {
+    return static_cast<int>(std::count_if(w.events().begin(), w.events().end(), [&](const Event &e) {
+        return e.type == type && (value < 0 || e.value == value);
+    }));
+}
+
+} // namespace
+
+TEST(bleed_notches_and_the_wound_finishes_a_turnip) {
+    World w = move_hall(Active::Bleed);
+    const int id = place(w, EnemyKind::Turnip, 24);
+    steps(w, kEmergeSteps - 4);
+    w.step(press(kActive));
+    CHECK(w.player().state == PlayerState::Swing && w.player().swing == kNotch);
+    CHECK(until(w, EventType::Bleed, 20));
+    CHECK(find(w, id)->bleed > 0);
+    CHECK_EQ(find(w, id)->health, spec(EnemyKind::Turnip).health - kNotchSwing.damage);
+    // No more blows: what is left bleeds away (it may still leap at him).
+    int ticks = 0;
+    for (int i = 0; i < kBleedSteps + 10 && find(w, id); ++i) {
+        w.step({});
+        ticks += count(w, EventType::Bleed, 1);
+    }
+    CHECK(!find(w, id));
+    CHECK(ticks >= 4);
+}
+
+TEST(a_spreading_wound_passes_to_those_close_when_one_falls) {
+    World w = move_hall(Active::Bleed, Variant::B);
+    const int first = place(w, EnemyKind::Turnip, 24);
+    const int second = place(w, EnemyKind::Turnip, 56); // beyond the notch, close to the first
+    steps(w, kEmergeSteps - 4);
+    w.step(press(kActive));
+    CHECK(until(w, EventType::Bleed, 20));
+    CHECK_EQ(find(w, second)->bleed, 0);
+    for (int i = 0; i < kBleedSteps + 10 && find(w, first); ++i) w.step({});
+    CHECK(!find(w, first));
+    const Enemy *other = find(w, second);
+    CHECK(other && (other->bleed > 0 || other->health < other->max_health));
+
+    // A root does not bleed.
+    World deep = move_hall(Active::Bleed, Variant::A);
+    const int id = place(deep, EnemyKind::Spud, 24);
+    steps(deep, kEmergeSteps + 1);
+    deep.step(press(kActive, -kAxisMax)); // from behind its lid does not matter: it is beside him
+    for (int i = 0; i < 20; ++i) deep.step({});
+    const Enemy *spud = find(deep, id);
+    CHECK(spud && (spud->bleed == 0 || spud->bleed > kBleedSteps));
+}
+
+TEST(thorns_prick_whoever_strikes_and_bark_halves_the_blow) {
+    for (const Variant v : {Variant::None, Variant::A}) {
+        World w = move_hall(Active::Thorns, v);
+        const int id = place(w, EnemyKind::Turnip, 30);
+        steps(w, kEmergeSteps + 1);
+        w.step(press(kActive));
+        CHECK(saw(w, EventType::Thorns));
+        CHECK(w.player().thorns > 0);
+        CHECK(until(w, EventType::PlayerHurt, 200));
+        CHECK_EQ(count(w, EventType::Thorns, 1), 1);
+        const int blow = spec(EnemyKind::Turnip).damage;
+        CHECK_EQ(w.player().health, kPlayerHealth - (v == Variant::A ? blow / 2 : blow));
+        CHECK_EQ(find(w, id)->health, spec(EnemyKind::Turnip).health - kThornDamage);
+    }
+    // Bramble pricks who stands close, without a blow.
+    World w = move_hall(Active::Thorns, Variant::B);
+    const int id = place(w, EnemyKind::Puffball, 14);
+    steps(w, kEmergeSteps + 1);
+    w.step(press(kActive));
+    steps(w, kBrambleEvery + 1);
+    CHECK(find(w, id)->health < spec(EnemyKind::Puffball).health);
+}
+
+TEST(a_seedling_sprouts_and_bites_what_comes_near) {
+    World w = move_hall(Active::Seedling);
+    w.step(press(kActive)); // planted to the right
+    CHECK(saw(w, EventType::Sprout));
+    CHECK_EQ(static_cast<int>(w.sprouts().size()), 1);
+    const int id = place(w, EnemyKind::Turnip, 60);
+    CHECK(until(w, EventType::Bite, 120));
+    const Enemy *turnip = find(w, id);
+    CHECK(!turnip || turnip->health < spec(EnemyKind::Turnip).health);
+    steps(w, kSproutSteps);
+    CHECK(w.sprouts().empty());
+
+    // Quick bites twice as often; old growth lives twice as long.
+    World quick = move_hall(Active::Seedling, Variant::A);
+    quick.step(press(kActive));
+    const int puff = place(quick, EnemyKind::Puffball, 44);
+    steps(quick, kEmergeSteps + 1);
+    int bites = 0;
+    for (int i = 0; i < kSproutEvery * 2; ++i) {
+        quick.step({});
+        bites += count(quick, EventType::Bite);
+    }
+    CHECK(bites >= 3 || !find(quick, puff));
+    World old = move_hall(Active::Seedling, Variant::B);
+    old.step(press(kActive));
+    steps(old, kSproutSteps + 10);
+    CHECK_EQ(static_cast<int>(old.sprouts().size()), 1);
+}
+
+TEST(three_buttons_each_with_its_own_pause) {
+    Setup setup;
+    setup.slots = {Active::Thorns, Active::Spores, Active::Seedling};
+    World w;
+    CHECK(w.load_map(hall(), 1, setup).empty());
+    w.stop_waves();
+    w.step(press(kSlotButtons[1]));
+    CHECK(saw(w, EventType::Spores));
+    w.step({});
+    w.step(press(kSlotButtons[2]));
+    CHECK(saw(w, EventType::Sprout));
+    w.step({});
+    w.step(press(kSlotButtons[0]));
+    CHECK(saw(w, EventType::Thorns));
+    CHECK(w.player().pauses[1] > 0 && w.player().pauses[2] > w.player().pauses[1]);
+    w.step({});
+    w.step(press(kSlotButtons[1])); // not ready yet
+    CHECK(!saw(w, EventType::Spores));
+}
+
+TEST(rank_two_variants_change_the_moves) {
+    // Riposte: two cuts answer a blow. Patience: the stance lasts twice as long.
+    World riposte = move_hall(Active::Counter, Variant::A);
+    const int id = place(riposte, EnemyKind::Turnip, 34);
+    steps(riposte, kEmergeSteps + 1);
+    CHECK(until_late_windup(riposte, id, 4));
+    riposte.step(press(kActive));
+    int cuts = 0;
+    for (int i = 0; i < 60; ++i) {
+        riposte.step({});
+        cuts += count(riposte, EventType::Swing, kCut);
+    }
+    CHECK_EQ(cuts, 2);
+    World patience = move_hall(Active::Counter, Variant::B);
+    patience.step(press(kActive));
+    steps(patience, kCounterSteps + 4);
+    CHECK(patience.player().state == PlayerState::Counter);
+    steps(patience, kLongCounterSteps - kCounterSteps);
+    CHECK(patience.player().state == PlayerState::Walk);
+
+    // Ring: the bash goes all round, also behind him.
+    World ring = move_hall(Active::Bash, Variant::B);
+    const int behind = place(ring, EnemyKind::Turnip, -24);
+    steps(ring, kEmergeSteps + 1);
+    ring.step(press(kActive));
+    CHECK(until(ring, EventType::Bash, 20));
+    CHECK(find(ring, behind)->health < spec(EnemyKind::Turnip).health);
+    // Charge: further, and harder.
+    World charge = move_hall(Active::Bash, Variant::A);
+    const int far = place(charge, EnemyKind::Spud, 56);
+    steps(charge, kEmergeSteps + 1);
+    charge.step(press(kActive));
+    CHECK(until(charge, EventType::Bash, 20));
+    CHECK_EQ(find(charge, far)->health, find(charge, far)->max_health - kChargeDamage);
+
+    // Thick spores reach further; lingering ones stay longer.
+    World thick = move_hall(Active::Spores, Variant::A);
+    thick.step(press(kActive));
+    CHECK_EQ(thick.clouds().at(0).reach, kThickSporeReach);
+    World linger = move_hall(Active::Spores, Variant::B);
+    linger.step(press(kActive));
+    steps(linger, kSporeSteps + 10);
+    CHECK_EQ(static_cast<int>(linger.clouds().size()), 1);
+}
+
+TEST(rank_two_variants_change_what_the_rope_does) {
+    // Double cut: two cuts after landing.
+    World twice = rope_hall(Skill::Blade, Variant::A);
+    const int id = pull_in(twice, EnemyKind::Cask, 100);
+    int cuts = 0;
+    for (int i = 0; i < 60; ++i) {
+        twice.step({});
+        cuts += count(twice, EventType::Swing, kCut);
+    }
+    CHECK_EQ(cuts, 1); // the first started as he landed, in pull_in
+    CHECK(find(twice, id)->health <= spec(EnemyKind::Cask).health - kHitchDamage - 2 * kCutSwing.damage);
+    // Wide cut: all round, also at an empty post.
+    World wide = rope_hall(Skill::Blade, Variant::B, 'P');
+    const int behind = place(wide, EnemyKind::Turnip, 20); // will be behind him once he flies to the post
+    steps(wide, kEmergeSteps + 1);
+    wide.step(press(kHitch));
+    bool cut = false;
+    for (int i = 0; i < 60 && !cut; ++i) {
+        wide.step({});
+        cut = count(wide, EventType::Swing, kWideCut) > 0;
+    }
+    CHECK(cut);
+    (void)behind;
+    // Long guard, and wide shove.
+    World guard = rope_hall(Skill::Ward, Variant::A);
+    pull_in(guard, EnemyKind::Onion, 100);
+    CHECK(guard.player().guard > kGuardSteps);
+    World shove = rope_hall(Skill::Ward, Variant::B, 'P');
+    const int near_post = shove.spawn(EnemyKind::Spud, px(16 * kTileSize + 8), shove.player().y + px(40));
+    steps(shove, kEmergeSteps + 1);
+    shove.step(press(kHitch));
+    CHECK(until(shove, EventType::Brace, 60));
+    CHECK(find(shove, near_post)->state == EnemyState::Stagger);
+    // Deep roots hold twice as long.
+    World deep = rope_hall(Skill::Wild, Variant::A);
+    const int held = pull_in(deep, EnemyKind::Spud, 100);
+    steps(deep, kRootSteps + 10);
+    CHECK(find(deep, held)->state == EnemyState::Rooted);
+    steps(deep, kDeepRootSteps - kRootSteps);
+    CHECK(find(deep, held)->state != EnemyState::Rooted);
+}
+
+TEST(slots_and_variants_are_in_the_replay) {
+    Setup setup;
+    setup.slots = {Active::Seedling, Active::Bash, Active::Bleed};
+    setup.skill = Skill::Ward;
+    setup.skill_variant = Variant::B;
+    setup.variants[static_cast<std::size_t>(Active::Bash)] = Variant::A;
+    const BotRun run = play_bot(4, 12, 60 * 40, setup);
+    Replay read;
+    CHECK(parse_replay(format_replay(run.replay), read).empty());
+    CHECK(read.setup == run.replay.setup);
+    CHECK(run_replay(read).checksum() == read.expect);
+    CHECK(!parse_replay("setup 1 0 100 0 0 0 0 0 0 1 2 0 0 0 0 0 1 0 2 3 4\nrow #@#\n", read).empty()); // variant 4
+}
+
 TEST(what_falls_is_experience) {
     World w = active_hall(Active::None);
     place(w, EnemyKind::Turnip, 26);
@@ -1031,19 +1277,52 @@ TEST(what_falls_is_experience) {
 
 TEST(r2_and_experience_are_in_the_replay) {
     Setup setup = holding(Weapon::Sword);
-    setup.active = Active::Bash;
+    setup.slots[0] = Active::Bash;
     setup.xp = 17;
     const BotRun run = play_bot(5, 12, 60 * 40, setup);
     Replay read;
     CHECK(parse_replay(format_replay(run.replay), read).empty());
-    CHECK(read.setup.active == Active::Bash && read.setup.xp == 17);
+    CHECK(read.setup.slots[0] == Active::Bash && read.setup.xp == 17);
     CHECK(run_replay(read).checksum() == read.expect);
     CHECK(run.world.setup().xp > 17);
     // Recorded before R2: nothing on it.
     Replay old;
     CHECK(parse_replay("setup 1 0 100 0 0 0 0 0 0 1 2 0 0 0 0 0\nrow #@#\n", old).empty());
-    CHECK(old.setup.active == Active::None && old.setup.xp == 0);
+    CHECK(old.setup.slots[0] == Active::None && old.setup.xp == 0);
     CHECK(!parse_replay("setup 1 0 100 0 0 0 0 0 0 1 2 0 0 0 0 0 9\nrow #@#\n", old).empty());
+}
+
+// Rank 2 should never cost the bot anything: each variant against rank 1 of the same move, rolling, on R2.
+TEST(no_variant_costs_the_bot_anything) {
+    constexpr int kSeeds = 8;
+    constexpr const char *kNames[]{"", "counter", "bash", "spores", "bleed", "thorns", "seedling"};
+    for (int active = 1; active < kActiveCount; ++active) {
+        int waves[kVariantCount]{};
+        for (int v = 0; v < kVariantCount; ++v) {
+            Setup setup;
+            setup.slots[0] = static_cast<Active>(active);
+            setup.variants[static_cast<std::size_t>(active)] = static_cast<Variant>(v);
+            for (std::uint64_t seed = 1; seed <= kSeeds; ++seed) waves[v] += play_bot(seed, 12, 60 * 60 * 5, setup).world.wave();
+        }
+        std::printf("  bot, rolling, %s: wave %d.%d at rank 1, A %d.%d, B %d.%d\n", kNames[active], waves[0] / kSeeds,
+                    waves[0] % kSeeds * 10 / kSeeds, waves[1] / kSeeds, waves[1] % kSeeds * 10 / kSeeds, waves[2] / kSeeds,
+                    waves[2] % kSeeds * 10 / kSeeds);
+        for (int v = 1; v < kVariantCount; ++v) CHECK(waves[v] * 10 >= waves[0] * 9);
+    }
+    constexpr const char *kSkills[]{"", "blade", "ward", "wild"};
+    for (int skill = 1; skill < kSkillCount; ++skill) { // the bot that ropes
+        int waves[kVariantCount]{};
+        for (int v = 0; v < kVariantCount; ++v) {
+            Setup setup;
+            setup.skill = static_cast<Skill>(skill);
+            setup.skill_variant = static_cast<Variant>(v);
+            for (std::uint64_t seed = 1; seed <= kSeeds; ++seed) waves[v] += play_bot(seed, 12, 60 * 60 * 5, setup, true).world.wave();
+        }
+        std::printf("  bot with the rope, %s: wave %d.%d at rank 1, A %d.%d, B %d.%d\n", kSkills[skill], waves[0] / kSeeds,
+                    waves[0] % kSeeds * 10 / kSeeds, waves[1] / kSeeds, waves[1] % kSeeds * 10 / kSeeds, waves[2] / kSeeds,
+                    waves[2] % kSeeds * 10 / kSeeds);
+        for (int v = 1; v < kVariantCount; ++v) CHECK(waves[v] * 10 >= waves[0] * 9);
+    }
 }
 
 // The bot uses R2 when an attack is coming, instead of rolling. None may cost it anything; none may simply win.
@@ -1053,13 +1332,15 @@ TEST(every_r2_skill_helps_the_bot) {
         int waves[kActiveCount]{};
         for (int active = 0; active < kActiveCount; ++active) {
             Setup setup;
-            setup.active = static_cast<Active>(active);
+            setup.slots[0] = static_cast<Active>(active);
             for (std::uint64_t seed = 1; seed <= kSeeds; ++seed) waves[active] += play_bot(seed, reaction, 60 * 60 * 5, setup).world.wave();
         }
-        std::printf("  bot, %s, R2: wave %d.%d without, counter %d.%d, bash %d.%d, spores %d.%d\n",
-                    reaction < 100 ? "rolling" : "never rolling", waves[0] / kSeeds, waves[0] % kSeeds * 10 / kSeeds,
-                    waves[1] / kSeeds, waves[1] % kSeeds * 10 / kSeeds, waves[2] / kSeeds, waves[2] % kSeeds * 10 / kSeeds,
-                    waves[3] / kSeeds, waves[3] % kSeeds * 10 / kSeeds);
+        std::printf("  bot, %s, R2: wave", reaction < 100 ? "rolling" : "never rolling");
+        constexpr const char *kNames[]{"without", "counter", "bash", "spores", "bleed", "thorns", "seedling"};
+        for (int active = 0; active < kActiveCount; ++active) {
+            std::printf(" %s %d.%d", kNames[active], waves[active] / kSeeds, waves[active] % kSeeds * 10 / kSeeds);
+        }
+        std::printf("\n");
         for (int active = 1; active < kActiveCount; ++active) {
             CHECK(waves[active] * 20 >= waves[0] * 19);
             for (int other = 1; other < kActiveCount; ++other) CHECK(waves[active] * 3 >= waves[other] * 2);

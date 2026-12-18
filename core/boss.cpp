@@ -166,7 +166,7 @@ int World::state_steps(const Enemy &e) const {
     case EnemyState::Recover: return s.recover;
     case EnemyState::Stagger: return kStaggerSteps;
     case EnemyState::Stunned: return kStunSteps;
-    case EnemyState::Rooted: return kRootSteps;
+    case EnemyState::Rooted: return e.hold;
     default: return 0;
     }
 }

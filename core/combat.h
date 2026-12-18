@@ -119,15 +119,40 @@ inline constexpr int kGuardSteps = 75;
 inline constexpr int kRootReach = 48;
 inline constexpr int kRootSteps = 100;
 
-// --- R2: the second skill of each branch, a move of its own ------------------------------------
-// Learned with a skill point like the first; the bag chooses which one is on R2. A pause after each use.
-enum class Active : std::uint8_t { None = 0, Counter, Bash, Spores };
-inline constexpr int kActiveCount = 4;
-inline constexpr int kActivePause = 150;
+// Rank 2 of a skill: a second point in it, and a choice of two variants, which the bag can swap at home.
+// None: rank 1. The variants of each skill are named beside its numbers below.
+enum class Variant : std::uint8_t { None = 0, A, B };
+inline constexpr int kVariantCount = 3;
+
+// Blade, rope A, Double cut: a second cut follows the first. B, Wide cut: the cut goes all round.
+inline constexpr int kWideCut = 6; // its index among the swings
+inline constexpr Swing kWideCutSwing{3, 5, 14, 22, 34, -kUnit, 14, 30, speed(220), speed(30), 5};
+// Ward, rope A, Long guard: the guard holds longer. B, Wide shove: further, and what it shoves staggers.
+inline constexpr int kLongGuardSteps = 150;
+inline constexpr int kWideWardReach = 60;
+inline constexpr int kWideWardPoise = 100;
+// Wild, rope A, Deep roots: they hold twice as long. B, Wide roots: they come up further out.
+inline constexpr int kDeepRootSteps = 2 * kRootSteps;
+inline constexpr int kWideRootReach = 80;
+
+// --- R2, L1 and L2: moves of their own -------------------------------------------------------
+// Two moves per branch so far, learned with skill points like the rope's skill. The bag puts a learned one on any
+// of the three buttons (the slots); each slot has its own pause after a use, as long as the move on it asks.
+enum class Active : std::uint8_t { None = 0, Counter, Bash, Spores, Bleed, Thorns, Seedling };
+inline constexpr int kActiveCount = 7;
+inline constexpr int kSlots = 3; // R2, L1, L2
+inline constexpr std::array<int, kActiveCount> kActivePauses{0, 150, 150, 150, 150, 360, 420};
+inline constexpr int kActivePause = 150; // the shortest
+// Which branch a move belongs to: Blade, Ward, Wild, Blade, ...
+constexpr Skill branch_of(Active active) {
+    return active == Active::None ? Skill::None : static_cast<Skill>((static_cast<int>(active) - 1) % 3 + 1);
+}
 
 // Counter (Blade): Ben stands ready for a moment. A blow that falls on him then is not taken: whoever struck is
 // thrown off balance, and a quick cut answers it. Seeds, bursts and lashes are not taken either, but nobody is there to answer.
+// A, Riposte: two cuts answer. B, Patience: he stands ready twice as long.
 inline constexpr int kCounterSteps = 24;
+inline constexpr int kLongCounterSteps = 48;
 
 // Bash (Ward): a shove with the shoulder. What is in front is thrown off balance at once: a rolling cask stops,
 // a spud's lid does not help. Roots do not care.
@@ -139,15 +164,57 @@ inline constexpr int kBashDamage = 6;
 inline constexpr int kBashPoise = 100;
 inline constexpr int kBashKnock = speed(380);
 inline constexpr int kBashLunge = speed(120);
+// A, Charge: he runs twice as far into it, nothing hurts him while he runs, and it hits twice as hard. B, Ring: all round, standing still.
+inline constexpr int kChargeWindup = 10;
+inline constexpr int kChargeDamage = 12;
+constexpr int bash_windup(Variant v) { return v == Variant::A ? kChargeWindup : kBashWindup; }
 
 // Spores (Wild): a cloud bursts a little ahead of Ben. Enemies in it cannot start an attack, and one that was
 // winding up loses it. Roots and what they grow from do not breathe.
+// A, Thick cloud: wider. B, Lingering: it stays twice as long.
 inline constexpr int kSporeAhead = 44;
 inline constexpr int kSporeReach = 40;
 inline constexpr int kSporeSteps = 240;
+inline constexpr int kThickSporeReach = 60;
+inline constexpr int kLingerSteps = 480;
+
+// Bleed (Blade): a quick notching cut. What it opens bleeds a little every half second for a while; roots do not.
+// A, Deep wound: it bleeds twice as long. B, Spreading: when one that bleeds falls, those close to it start to bleed.
+inline constexpr int kNotch = 5; // its index among the swings
+inline constexpr Swing kNotchSwing{3, 4, 12, 16, 34, 128, 8, 8, speed(160), speed(60), 3}; // 60 degrees to each side
+inline constexpr int kBleedSteps = 240;
+inline constexpr int kDeepBleedSteps = 480;
+inline constexpr int kBleedEvery = 30;
+inline constexpr int kBleedDamage = 3;
+inline constexpr int kSpreadReach = 40;
+
+// Thorns (Ward): for a while, whoever strikes Ben in close combat is pricked and shoved off; he still takes the
+// blow. A, Bark: the blows cost him half. B, Bramble: they also prick whoever stands close, every half second.
+inline constexpr int kThornSteps = 180;
+inline constexpr int kThornDamage = 16;
+inline constexpr int kThornPoise = 30;
+inline constexpr int kThornKnock = speed(260);
+inline constexpr int kBrambleReach = 28; // enemies wait some 30 px from him, their middle
+inline constexpr int kBrambleEvery = 30;
+inline constexpr int kBrambleDamage = 4;
+
+// Seedling (Wild): he plants a seed a little ahead; it sprouts and bites what comes near it, until it wilts.
+// A, Quick: it bites twice as often. B, Old growth: it lives twice as long, so two can stand at once.
+inline constexpr int kSproutAhead = 24;
+inline constexpr int kSproutGrow = 30;   // before it bites
+inline constexpr int kSproutSteps = 360; // with the growing
+inline constexpr int kOldSproutSteps = 720;
+inline constexpr int kSproutReach = 40;
+inline constexpr int kSproutEvery = 45;
+inline constexpr int kQuickSproutEvery = 22;
+inline constexpr int kSproutDamage = 8;
+inline constexpr int kSproutPoise = 12; // a turnip reels
 
 constexpr const Swing &swing_of(Weapon weapon, int index) {
-    return index == kCut ? kCutSwing : spec(weapon).swings[static_cast<std::size_t>(index)];
+    return index == kCut       ? kCutSwing
+           : index == kNotch   ? kNotchSwing
+           : index == kWideCut ? kWideCutSwing
+                               : spec(weapon).swings[static_cast<std::size_t>(index)];
 }
 
 // An enemy that the hammer sent flying.

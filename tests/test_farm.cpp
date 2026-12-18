@@ -499,7 +499,9 @@ TEST(points_buy_skills_for_both_buttons_and_the_bag_chooses_which_is_on_them) {
     CHECK(farm.active() == Active::Spores && farm.skill() == Skill::None);
     CHECK(farm.learn(Skill::Blade));
     CHECK(farm.learn(Active::Counter));
-    CHECK(farm.active() == Active::Counter); // what he just learned is on the button
+    CHECK(farm.active() == Active::Spores && farm.slots()[1] == Active::Counter); // onto the first free button
+    CHECK(farm.use(Active::Counter));
+    CHECK(farm.active() == Active::Counter && farm.slots()[1] == Active::Spores); // they swap
     CHECK(farm.use(Active::Spores));
     CHECK(farm.active() == Active::Spores);
     CHECK(!farm.use(Active::Bash)); // not learned
@@ -507,15 +509,65 @@ TEST(points_buy_skills_for_both_buttons_and_the_bag_chooses_which_is_on_them) {
     CHECK_EQ(farm.skill_points(), 1);
     farm.sleep();
     const Setup run = farm.begin_run();
-    CHECK(run.skill == Skill::Blade && run.active == Active::Spores);
+    CHECK(run.skill == Skill::Blade && run.slots[0] == Active::Spores);
     farm.end_run(run, false);
 
     Farm loaded;
     CHECK(loaded.load(farm.save(), small_map()).empty());
     CHECK(loaded.active() == Active::Spores && loaded.knows(Active::Counter));
-    // Forgotten, the one on the button goes; the next learned one takes its place.
+    // Forgotten, the one on the button goes; the others stay where they are.
     loaded.set_flag("skill_spores", false);
-    CHECK(loaded.active() == Active::Counter);
+    CHECK(loaded.active() == Active::None && loaded.slots()[1] == Active::Counter);
+    CHECK_EQ(loaded.skill_points(), 2);
+}
+
+TEST(three_buttons_hold_any_moves_and_a_second_point_makes_a_skill_rank_two) {
+    Farm farm = small_farm();
+    farm.set_flag("skill_point", true);
+    Setup left = farm.begin_run();
+    left.xp = kLevels[5]; // seven points in all
+    farm.end_run(left, false);
+    CHECK_EQ(farm.skill_points(), 7);
+    for (const Active a : {Active::Bleed, Active::Thorns, Active::Seedling, Active::Bash}) CHECK(farm.learn(a));
+    // The first three fill R2, L1, L2; the fourth waits in the bag.
+    CHECK(farm.slots() == (std::array<Active, kSlots>{Active::Bleed, Active::Thorns, Active::Seedling}));
+    CHECK(farm.put(Active::Bash, 2));
+    CHECK(farm.slots() == (std::array<Active, kSlots>{Active::Bleed, Active::Thorns, Active::Bash}));
+    CHECK(farm.put(Active::Bleed, 1)); // R2 and L1 swap
+    CHECK(farm.slots() == (std::array<Active, kSlots>{Active::Thorns, Active::Bleed, Active::Bash}));
+    CHECK(farm.put(Active::Seedling, 0)); // from the bag: Thorns is put away
+    CHECK(farm.slots() == (std::array<Active, kSlots>{Active::Seedling, Active::Bleed, Active::Bash}));
+    CHECK(!farm.put(Active::Counter, 0)); // not learned
+    CHECK(!farm.put(Active::Bash, 3));
+
+    // Rank 2: a point the first time, then the variants swap for free. Only what he knows.
+    CHECK_EQ(farm.skill_points(), 3);
+    CHECK(!farm.choose(Skill::Blade, Variant::A));
+    CHECK(farm.choose(Active::Bash, Variant::B));
+    CHECK(farm.variant(Active::Bash) == Variant::B);
+    CHECK_EQ(farm.skill_points(), 2);
+    CHECK(farm.choose(Active::Bash, Variant::A));
+    CHECK(farm.variant(Active::Bash) == Variant::A);
+    CHECK_EQ(farm.skill_points(), 2);
+    CHECK(farm.learn(Skill::Wild));
+    CHECK(farm.choose(Skill::Wild, Variant::B));
+    CHECK_EQ(farm.skill_points(), 0);
+    CHECK(!farm.choose(Active::Seedling, Variant::A)); // no point left
+    CHECK(farm.variant(Active::Seedling) == Variant::None);
+
+    farm.sleep();
+    const Setup run = farm.begin_run();
+    CHECK(run.slots == farm.slots());
+    CHECK(run.skill == Skill::Wild && run.skill_variant == Variant::B);
+    CHECK(run.variant(Active::Bash) == Variant::A && run.variant(Active::Bleed) == Variant::None);
+    farm.end_run(run, false);
+
+    Farm loaded;
+    CHECK(loaded.load(farm.save(), small_map()).empty());
+    CHECK(loaded.slots() == farm.slots() && loaded.variant(Skill::Wild) == Variant::B);
+    // Dr. Aas: forgotten, the rank goes with it, and both points are free again.
+    loaded.set_flag("skill_bash", false);
+    CHECK(loaded.variant(Active::Bash) == Variant::None);
     CHECK_EQ(loaded.skill_points(), 2);
 }
 

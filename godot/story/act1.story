@@ -929,18 +929,7 @@ node aas_unlearn
 
 node aas_unlearn_done
   take money 15
-  clear skill_blade
-  clear skill_ward
-  clear skill_wild
-  clear skill_counter
-  clear skill_bash
-  clear skill_spores
-  clear use_blade
-  clear use_ward
-  clear use_wild
-  clear use_counter
-  clear use_bash
-  clear use_spores
+  clear skills
   : The tea tastes of nothing, as promised. Ben's hands feel oddly polite.
   Dr. Aas: There. Try not to learn the same thing twice. Or do, it's your money.
 

@@ -40,12 +40,21 @@ inline bf::Input bot_input(const bf::World &world, int step, int reaction, bool 
         const bool now = e.state == EnemyState::Act && e.timer >= reaction - spec(e.kind).windup;
         if (e.kind != EnemyKind::Onion && (soon || now) && distance < px(60)) danger = e.dir;
     }
-    // With a skill on R2 it uses that when an attack is coming, towards the attacker, as long as R2 is ready.
-    const bool ready_r2 = world.setup().active != Active::None && p.active_pause == 0 &&
-                          (p.state == PlayerState::Walk || p.state == PlayerState::Charge);
-    if (!danger.zero() && ready_r2) {
+    // With a move on R2 it uses that, as long as R2 is ready: Counter, Bash and Spores when an attack is coming,
+    // towards the attacker; Bleed, Thorns and Seedling as soon as an enemy is close.
+    const Active r2 = world.setup().slots[0];
+    const bool ready_r2 = r2 != Active::None && p.pauses[0] == 0 && (p.state == PlayerState::Walk || p.state == PlayerState::Charge);
+    const bool answers = r2 == Active::Counter || r2 == Active::Bash || r2 == Active::Spores;
+    if (!danger.zero() && ready_r2 && answers) {
         in.aim_x = -danger.x;
         in.aim_y = -danger.y;
+        if (step % 2 == 0) in.buttons = kActive;
+        return in;
+    }
+    if (ready_r2 && !answers && closest && closest_distance < px(40)) {
+        const Vec to = with_length(closest->pos() - p.pos(), kAxisMax);
+        in.aim_x = to.x;
+        in.aim_y = to.y;
         if (step % 2 == 0) in.buttons = kActive;
         return in;
     }

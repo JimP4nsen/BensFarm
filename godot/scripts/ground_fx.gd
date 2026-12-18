@@ -9,6 +9,10 @@ const CASK_LANE := 170.0
 const LEAP := 44.0
 const PRINT := Color(0.16, 0.2, 0.26)  # wet
 const PRINT_STEP := 7.0
+const LEAF := Color("6fc24a")
+const LEAF_DARK := Color("3d7a2c")
+const STEM := Color("4f8a34")
+const SOIL := Color("4a3218")
 
 var sim: WorldSim
 var player_scale := 1.0
@@ -22,6 +26,7 @@ func _draw() -> void:
 	for trail: Array in trails:
 		_trail(trail[0], trail[1])
 	_shadow(sim.get_player_position(), 8.0 * player_scale)
+	_draw_sprouts()  # on the ground, so whoever stands at them is drawn over them
 	var walkers := sim.get_walkers()
 	for i in range(0, walkers.size(), MapView.WALKER_STRIDE):
 		var radius := 7.0 * MapView.CAT_SCALE if char(walkers[i]) == MapView.CAT else 11.0 * MapView.TOWN_ADULT_SCALE
@@ -105,3 +110,32 @@ static func draw_lane(canvas: CanvasItem, at: Vector2, end: Vector2, half: Vecto
 	var clear := Color(colour, 0.0)
 	for side in [-half, half]:
 		canvas.draw_polygon([at, end, end + side, at + side], [colour, colour, clear, clear])
+
+
+## Seedling: a sprout pushes up, sways, snaps at what it bites, and droops as it wilts.
+func _draw_sprouts() -> void:
+	var sprouts := sim.get_sprouts()
+	for i in range(0, sprouts.size(), WorldSim.SPROUT_STRIDE):
+		var at := Vector2(sprouts[i], sprouts[i + 1]).round()
+		var grown := sprouts[i + 2]
+		var left := sprouts[i + 3]
+		var wilt := 1.0 - smoothstep(0.0, 0.15, left)  # the last of its life
+		var height := (4.0 + 8.0 * grown) * (1.0 - 0.5 * wilt)
+		var sway := sin(Engine.get_physics_frames() * 0.12 + at.x) * 1.5 + wilt * 4.0
+		if sprouts[i + 4] > 0.0:
+			sway += 3.0  # it lunges
+		draw_set_transform(at, 0.0, Vector2(1.0, 0.4))
+		draw_circle(Vector2.ZERO, 5.0, Color(SOIL, 0.6))  # the soil it broke
+		draw_set_transform(Vector2.ZERO)
+		var tip := at + Vector2(sway, -height)
+		var leaf := Color(LEAF.lerp(Color("a89a4a"), wilt), 1.0)
+		draw_polyline([at, at + Vector2(sway * 0.4, -height * 0.5), tip], STEM, 2.0)
+		if grown >= 1.0:
+			# Two leaves like jaws at the top.
+			var open := 0.4 + 0.3 * absf(sin(Engine.get_physics_frames() * 0.2 + at.y))
+			for side in [-1.0, 1.0]:
+				var end := tip + Vector2.from_angle(-PI / 2.0 + side * open) * 6.0
+				draw_colored_polygon([tip, tip + (end - tip) * 0.5 + Vector2(side * 2.0, 0), end], leaf)
+				draw_line(tip, end, LEAF_DARK, 1.0)
+		else:
+			draw_circle(tip, 1.5 + grown, leaf)

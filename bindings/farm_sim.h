@@ -63,6 +63,24 @@ public:
     bool knows_active(int active) const { return valid_active(active) && farm_.knows(static_cast<bf::Active>(active)); }
     bool use_skill(int skill) { return skill > 0 && skill < bf::kSkillCount && farm_.use(static_cast<bf::Skill>(skill)); }
     bool use_active(int active) { return valid_active(active) && farm_.use(static_cast<bf::Active>(active)); }
+    // L1 and L2: R2 is slot 0, L1 1, L2 2. The moves on them, and putting a learned one on a slot.
+    PackedInt32Array get_slots() const;
+    bool put_active(int active, int slot) { return valid_active(active) && farm_.put(static_cast<bf::Active>(active), slot); }
+    // Rank 2: WorldSim.VARIANT_*; choosing one costs a point the first time, then swaps for free.
+    int get_skill_variant(int skill) const {
+        return skill > 0 && skill < bf::kSkillCount ? static_cast<int>(farm_.variant(static_cast<bf::Skill>(skill))) : 0;
+    }
+    int get_active_variant(int active) const {
+        return valid_active(active) ? static_cast<int>(farm_.variant(static_cast<bf::Active>(active))) : 0;
+    }
+    bool choose_skill_variant(int skill, int variant) {
+        return skill > 0 && skill < bf::kSkillCount && variant > 0 && variant < bf::kVariantCount &&
+               farm_.choose(static_cast<bf::Skill>(skill), static_cast<bf::Variant>(variant));
+    }
+    bool choose_active_variant(int active, int variant) {
+        return valid_active(active) && variant > 0 && variant < bf::kVariantCount &&
+               farm_.choose(static_cast<bf::Active>(active), static_cast<bf::Variant>(variant));
+    }
     // Experience: in all, the level (from 0), and of this level so far and needed (zero at the last).
     int get_xp() const { return farm_.xp(); }
     int get_level() const { return farm_.level(); }

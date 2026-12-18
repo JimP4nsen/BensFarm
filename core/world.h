@@ -31,6 +31,8 @@ inline constexpr int kEatCarrot = 8;
 inline constexpr int kEatPepper = 16;
 inline constexpr int kOilBlade = 32;
 inline constexpr int kActive = 64; // R2
+// The buttons of the three slots: R2, L1, L2.
+inline constexpr std::array<int, kSlots> kSlotButtons{kActive, 128, 256};
 
 struct Input {
     int x = 0; // -kAxisMax..kAxisMax, right is positive
@@ -57,8 +59,12 @@ struct Setup {
     int cleared = 0;  // rooms of the cellar cleared in this run
     bool oiled = false; // the blade has pepper oil on it, until it sets a root alight
     std::uint32_t layout = 0; // 0: the rooms in the order of kFloors; otherwise shuffles the layouts (room_map)
-    Active active = Active::None; // what R2 does
+    std::array<Active, kSlots> slots{}; // the moves on R2, L1 and L2
     int xp = 0;                   // experience gathered in this run (kXp), counted at home
+    Variant skill_variant = Variant::None;          // of the rope's skill: rank 1, or rank 2 with A or B
+    std::array<Variant, kActiveCount> variants{};   // of each move, by Active
+
+    Variant variant(Active move) const { return variants[static_cast<std::size_t>(move)]; }
 
     bool operator==(const Setup &) const = default;
 };
@@ -83,7 +89,12 @@ struct Player {
     Vec hook;          // end of the rope, while state is Hitch or Fly
     int hooked = 0;    // enemy id, 0: nobody
     int guard = 0;     // steps in which the next blow is stopped (Ward)
-    int active_pause = 0; // until R2 can be used again
+    std::array<int, kSlots> pauses{}; // until the move on R2, L1 or L2 can be used again
+    Variant counter = Variant::None; // while in Counter: its variant
+    Variant bash = Variant::None;    // while in Bash: its variant
+    int cuts = 0;      // quick cuts still to follow the one he is making (Double cut, Riposte)
+    int thorns = 0;    // steps in which whoever strikes him is pricked (Thorns)
+    Variant thorn_variant = Variant::None;
 
     bool operator==(const Player &) const = default;
     Vec pos() const { return {x, y}; }
@@ -119,6 +130,9 @@ struct Enemy {
     int exposed_damage = 0; // damage to the knot or the uprooted body
     Vec fire_origin;
     Vec knot;          // where two roots crossed; only one root owns the hittable knot
+    int bleed = 0;     // steps it still bleeds (Bleed)
+    int hold = kRootSteps; // steps the roots hold it, while Rooted
+    bool spreads = false; // and passes it on when it falls (Spreading)
 
     Vec pos() const { return {x, y}; }
 };
@@ -128,6 +142,20 @@ struct Cloud {
     int x = 0;
     int y = 0;
     int steps = 0; // left
+    int reach = kSporeReach;
+    int life = kSporeSteps; // all its steps
+
+    Vec pos() const { return {x, y}; }
+};
+
+// Seedling (Wild): a sprout that bites what comes near.
+struct Sprout {
+    int x = 0;
+    int y = 0;
+    int steps = 0; // since it was planted
+    int life = kSproutSteps;
+    int every = kSproutEvery; // steps between two bites
+    int bite = 0; // steps since the last bite
 
     Vec pos() const { return {x, y}; }
 };
@@ -217,6 +245,10 @@ enum class EventType : std::uint8_t {
     Bash,       // R2, Ward: the shove lands, in front of Ben
     Spores,     // R2, Wild: a cloud bursts, at its middle
     Fizzle,     // an enemy's attack came to nothing in the spores
+    Bleed,      // Blade: a wound opens (value 0) or bleeds (value 1), at the enemy
+    Thorns,     // Ward: Ben bristles (value 0, at him); value 1: they prick somebody, at them
+    Sprout,     // Wild: a seed is planted, where it will grow
+    Bite,       // and the sprout bites, at what it bit
 };
 
 struct Event {
@@ -246,6 +278,10 @@ public:
     const std::vector<Pickup> &pickups() const { return pickups_; }
     const std::vector<Walker> &walkers() const { return walkers_; }
     const std::vector<Cloud> &clouds() const { return clouds_; }
+    const std::vector<Sprout> &sprouts() const { return sprouts_; }
+    // A swing of Ben's: of his weapon, or one of the skills' cuts.
+    const Swing &swing_spec(int index) const { return swing_of(setup_.held, index); }
+    int counter_steps() const; // how long the Counter stance lasts
     bool room_clear() const { return room_clear_; }
     // What he has now; also what he enters the next room with.
     Setup setup() const;
@@ -296,16 +332,20 @@ private:
     bool try_dodge(Vec move);
     bool try_swing(const Input &input, Vec move);
     bool try_hitch(const Input &input, Vec move);
-    bool try_active(const Input &input, Vec move); // R2
+    bool try_active(const Input &input, Vec move); // R2, L1, L2
+    void use_move(Active move, Vec at);
     void step_bash();
     void step_clouds();
+    void step_sprouts();
+    void step_thorns();
+    void bleed(Enemy &enemy, int steps, bool spreads);
+    Vec ahead(int pixels) const; // a point in front of Ben, up to a wall
     bool in_cloud(const Enemy &enemy) const;
     void start_swing(int index, const Input &input, Vec move);
     void step_swing(const Input &input, Vec move);
     void apply_swing(const Swing &swing);
     const WeaponSpec &weapon() const { return spec(setup_.held); }
-    const Swing &swing_spec(int index) const { return swing_of(setup_.held, index); }
-    void start_cut();
+    void start_cut(int index = kCut);
     void step_hook();
     void step_fly();
     void end_hitch(bool landed = false); // landed: the rope brought Ben and something together
@@ -383,8 +423,9 @@ private:
     int attack_buffer_ = 0;
     int dodge_buffer_ = 0;
     int hitch_buffer_ = 0;
-    int active_buffer_ = 0;
+    std::array<int, kSlots> slot_buffers_{};
     std::vector<Cloud> clouds_;
+    std::vector<Sprout> sprouts_;
 
     int eat_pause_ = 0;
     int last_hurt_by_ = -1;

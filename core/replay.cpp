@@ -11,7 +11,10 @@ std::string format_replay(const Replay &replay) {
     out << "setup " << s.room << ' ' << s.weapon << ' ' << s.health << ' ' << s.food[0] << ' ' << s.food[1] << ' '
         << s.spiced << ' ' << s.loot[0] << ' ' << s.loot[1] << ' ' << s.depth << ' ' << static_cast<int>(s.held) << ' '
         << static_cast<int>(s.skill) << ' ' << s.practice << ' ' << s.cleared << ' ' << s.food[2] << ' ' << s.oiled << ' ' << s.layout << ' '
-        << static_cast<int>(s.active) << ' ' << s.xp << '\n';
+        << static_cast<int>(s.slots[0]) << ' ' << s.xp << ' ' << static_cast<int>(s.slots[1]) << ' '
+        << static_cast<int>(s.slots[2]) << ' ' << static_cast<int>(s.skill_variant);
+    for (std::size_t i = 1; i < kActiveCount; ++i) out << ' ' << static_cast<int>(s.variants[i]);
+    out << '\n';
     std::istringstream map(replay.map);
     for (std::string row; std::getline(map, row);) {
         if (!row.empty() && row.back() == '\r') row.pop_back();
@@ -54,10 +57,22 @@ std::string parse_replay(std::string_view text, Replay &out) {
             words >> s.cleared;
             words >> s.food[2] >> s.oiled; // recorded before the pepper oil: none
             words >> s.layout;             // recorded before shuffled rooms: the fixed order
-            int active = 0;                // recorded before R2: nothing on it, no experience yet
-            if (words >> active && (active < 0 || active >= kActiveCount)) return problem + "unknown skill on R2";
+            // Recorded before R2: nothing on it, no experience yet; before L1, L2 and ranks: none.
+            std::array<int, kSlots> slots{};
+            if (words >> slots[0] && (slots[0] < 0 || slots[0] >= kActiveCount)) return problem + "unknown skill on R2";
             words >> s.xp;
-            s.active = static_cast<Active>(active);
+            for (std::size_t i = 1; i < kSlots; ++i) {
+                if (words >> slots[i] && (slots[i] < 0 || slots[i] >= kActiveCount)) return problem + "unknown skill on L1 or L2";
+            }
+            for (std::size_t i = 0; i < kSlots; ++i) s.slots[i] = static_cast<Active>(slots[i]);
+            int variant = 0;
+            if (words >> variant && (variant < 0 || variant >= kVariantCount)) return problem + "unknown variant";
+            s.skill_variant = static_cast<Variant>(variant);
+            for (std::size_t i = 1; i < kActiveCount; ++i) {
+                variant = 0;
+                if (words >> variant && (variant < 0 || variant >= kVariantCount)) return problem + "unknown variant";
+                s.variants[i] = static_cast<Variant>(variant);
+            }
             s.held = static_cast<Weapon>(held);
             s.skill = static_cast<Skill>(skill);
             words.clear();

@@ -303,7 +303,13 @@ void Talk::run(const Story &story, Farm &farm) {
             collect_choices(*body, farm);
             return;
         case Op::Set: farm.set_flag(st.a, true); break;
-        case Op::Clear: farm.set_flag(st.a, false); break;
+        case Op::Clear:
+            if (st.a == "skills") {
+                farm.forget_skills();
+            } else {
+                farm.set_flag(st.a, false);
+            }
+            break;
         case Op::Give:
         case Op::Take: {
             const int number = st.op == Op::Give ? st.number : -st.number;

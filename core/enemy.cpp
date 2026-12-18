@@ -79,6 +79,13 @@ void World::hit_enemy(Enemy &e, int damage, int poise, Vec knock) {
     if (e.health <= 0) {
         event(EventType::Kill, e.pos(), static_cast<int>(e.kind));
         freeze(4);
+        if (e.bleed > 0 && e.spreads) { // Spreading: those close to it start to bleed
+            e.bleed = 0;
+            for (Enemy &other : enemies_) {
+                if (other.id == e.id || other.health <= 0 || other.bleed > 0 || length(other.pos() - e.pos()) > px(kSpreadReach)) continue;
+                bleed(other, kBleedSteps, true);
+            }
+        }
         if (setup_.room > 0) {
             const Drop &loot = kDrops[static_cast<std::size_t>(e.kind)];
             if (rng_.chance(loot.chance)) {
@@ -112,6 +119,16 @@ void World::step_enemy(Enemy &e) {
     e.pause = std::max(0, e.pause - 1);
     e.shoved = std::max(0, e.shoved - 1);
     if (e.timer % 8 == 0) e.poise_lost = std::max(0, e.poise_lost - 1);
+    if (e.bleed > 0) {
+        --e.bleed;
+        if (e.bleed % kBleedEvery == 0) {
+            event(EventType::Bleed, e.pos(), 1);
+            const Vec knock = e.knock; // a wound does not stop what is flying
+            hit_enemy(e, strength(kBleedDamage), 0, {});
+            e.knock = knock;
+            if (e.health <= 0) return;
+        }
+    }
     if (s.anchored) {
         e.knock = {};
         e.flung = 0;
@@ -164,7 +181,7 @@ void World::step_enemy(Enemy &e) {
     case EnemyState::Hooked: // moved by the rope
         break;
     case EnemyState::Rooted:
-        if (e.timer >= kRootSteps) set_enemy_state(e, EnemyState::Chase);
+        if (e.timer >= e.hold) set_enemy_state(e, EnemyState::Chase);
         break;
     case EnemyState::Sweep: // only roots of the Rootmother
     case EnemyState::Regrow:
@@ -213,8 +230,40 @@ void World::chase(Enemy &e, Vec to_player, int distance) {
 bool World::in_cloud(const Enemy &e) const {
     if (spec(e.kind).anchored) return false; // roots do not breathe
     return std::any_of(clouds_.begin(), clouds_.end(), [&e](const Cloud &c) {
-        return length(e.pos() - c.pos()) <= px(kSporeReach + spec(e.kind).radius);
+        return length(e.pos() - c.pos()) <= px(c.reach + spec(e.kind).radius);
     });
+}
+
+// --- Bleed (Blade) and Seedling (Wild) ----------------------------------------------
+
+void World::bleed(Enemy &e, int steps, bool spreads) {
+    if (spec(e.kind).anchored || e.health <= 0) return; // roots do not bleed
+    e.bleed = std::max(e.bleed, steps);
+    e.spreads = e.spreads || spreads;
+    event(EventType::Bleed, e.pos());
+}
+
+void World::step_sprouts() {
+    for (Sprout &s : sprouts_) {
+        ++s.steps;
+        if (s.steps < kSproutGrow || ++s.bite < s.every || player_.state == PlayerState::Dead) continue;
+        Enemy *closest = nullptr;
+        int best = px(kSproutReach) + 1;
+        for (Enemy &e : enemies_) {
+            if (e.health <= 0 || e.state == EnemyState::Emerge || !vulnerable(e)) continue;
+            const int distance = length(body_point(e, s.pos()) - s.pos()) - px(spec(e.kind).radius);
+            if (distance < best) {
+                best = distance;
+                closest = &e;
+            }
+        }
+        if (!closest) continue;
+        s.bite = 0;
+        const Vec away = closest->pos() - s.pos();
+        event(EventType::Bite, body_point(*closest, s.pos()));
+        hit_enemy(*closest, strength(kSproutDamage), kSproutPoise, with_length(away, speed(120)));
+    }
+    std::erase_if(sprouts_, [](const Sprout &s) { return s.steps >= s.life; });
 }
 
 void World::step_clouds() {

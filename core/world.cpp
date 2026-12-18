@@ -129,7 +129,9 @@ void World::step(Input input) {
     if (pressed & kAttack) attack_buffer_ = kPressBuffer;
     if (pressed & kDodge) dodge_buffer_ = kPressBuffer;
     if (pressed & kHitch) hitch_buffer_ = kPressBuffer;
-    if (pressed & kActive) active_buffer_ = kPressBuffer;
+    for (std::size_t i = 0; i < kSlots; ++i) {
+        if (pressed & kSlotButtons[i]) slot_buffers_[i] = kPressBuffer;
+    }
     if (freeze_ > 0) {
         --freeze_;
         return;
@@ -140,12 +142,13 @@ void World::step(Input input) {
     step_shots();
     step_pickups();
     step_clouds();
+    step_sprouts();
     step_walkers();
     if (waves_) step_waves();
     attack_buffer_ = std::max(0, attack_buffer_ - 1);
     dodge_buffer_ = std::max(0, dodge_buffer_ - 1);
     hitch_buffer_ = std::max(0, hitch_buffer_ - 1);
-    active_buffer_ = std::max(0, active_buffer_ - 1);
+    for (int &buffer : slot_buffers_) buffer = std::max(0, buffer - 1);
 }
 
 void World::event(EventType type, Vec at, int value) {
@@ -348,9 +351,11 @@ std::uint64_t World::checksum() const {
     add_int(static_cast<int>(player_.state));
     add_int(player_.timer);
     add_int(player_.guard);
-    add_int(player_.active_pause);
+    for (const int pause : player_.pauses) add_int(pause);
+    add_int(player_.thorns);
     add_int(setup_.xp);
     for (const Cloud &c : clouds_) add_int(c.steps);
+    for (const Sprout &s : sprouts_) add_int(s.steps + s.bite * 1000);
     add_int(wave_);
     for (const int count : setup_.food) add_int(count);
     add_int(setup_.oiled);
@@ -366,6 +371,7 @@ std::uint64_t World::checksum() const {
         add_int(e.length);
         add_int(e.reach);
         add_int(e.fire);
+        add_int(e.bleed);
         if (!e.knot.zero()) {
             add_int(e.knot.x);
             add_int(e.knot.y);

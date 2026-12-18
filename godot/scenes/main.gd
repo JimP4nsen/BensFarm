@@ -70,6 +70,8 @@ const SPARK := Color("ffe9a0")
 const BLOOD := Color("c8382c")
 const ROPE := Color("e0584c")
 const SPORES := Color("b9c46a")
+const THORNS := Color("8fa65a")
+const SPROUT := Color("6fc24a")
 const STEEL := Color("c9d2da")
 const ROOTS := Color("7a5a2e")
 const WARD := Color("9fd4ff")
@@ -135,7 +137,8 @@ var _muted := {}
 var _after_talk := Callable()
 var _training_weapon := WorldSim.WEAPON_SCYTHE  # what Ben took along, unless he changed it at the rack
 var _training_skill := WorldSim.SKILL_NONE      # what he has learned, unless he tries another at the banner
-var _training_active := WorldSim.ACTIVE_NONE    # the same for R2
+var _training_slots := PackedInt32Array()       # the same for R2, L1, L2: ACTIVE_*
+var _training_variants := PackedInt32Array()    # VARIANT_* of the rope's skill, then of each ACTIVE_* from 1
 var _practice := 0         # 1 + ENEMY_*: training against the kind that finished him, 0: the usual waves
 var _sleep_after_training := false  # he practises after a defeat: leaving the training room ends the day
 var _defeat := []          # lines of what happened, shown while he lies there
@@ -165,6 +168,7 @@ func _ready() -> void:
 	layer.add_child(winch)
 	layer.add_child(talk)
 	layer.add_child(menu)
+	trade.open_menu = func(lines: Array, title: Variant) -> void: menu.open(lines, title, 440)
 	hud.farm = farm
 	talk.farm = farm
 	talk.sfx = sfx
@@ -254,15 +258,14 @@ func enter(map_name: String, game_seed := -1) -> void:
 		text = farm.shape_map(text)  # the hedge and its gate
 	if map_name not in [TRAINING, BOSS]:
 		_training_weapon = farm.get_held_weapon()
-		_training_skill = farm.get_skill()
-		_training_active = farm.get_active()
+		_own_skills()
 		_practice = 0
 	var problem := sim.load_map(text, game_seed)
 	if map_name in [TRAINING, BOSS]:
 		# Her fight from training takes a full flask along if Ben has pepper oil; it costs him none.
 		problem = sim.load_training(text, game_seed, farm.get_weapon(), _training_weapon, _training_skill,
 				_practice if map_name == TRAINING else 0,
-				3 if map_name == BOSS and farm.get_count(FarmSim.OIL) > 0 else 0, _training_active)
+				3 if map_name == BOSS and farm.get_count(FarmSim.OIL) > 0 else 0, _training_slots, _training_variants)
 	_build(map_name, problem)
 
 
@@ -321,8 +324,7 @@ func _say_level(before: int) -> void:
 ## The training room against the kind that finished him, before the day ends. What he kept is settled.
 func practise(kind: int) -> void:
 	_training_weapon = farm.get_held_weapon()
-	_training_skill = farm.get_skill()
-	_training_active = farm.get_active()
+	_own_skills()
 	_practice = kind + 1
 	_sleep_after_training = true
 	enter(TRAINING)
@@ -562,6 +564,10 @@ func _physics_process(_delta: float) -> void:
 		buttons |= WorldSim.BUTTON_HITCH
 	if _pressed("skill_2") and area not in [TOWN, HOME]:
 		buttons |= WorldSim.BUTTON_ACTIVE
+	if _pressed("skill_3") and area not in [TOWN, HOME]:
+		buttons |= WorldSim.BUTTON_L1
+	if _pressed("skill_4") and area not in [TOWN, HOME]:
+		buttons |= WorldSim.BUTTON_L2
 	if _pressed("potion"):
 		buttons |= Items.FOOD_BUTTONS[_food]
 	if aim.is_zero_approx() and pointer.is_finite():
@@ -599,7 +605,7 @@ func _pressed(action: String) -> bool:
 
 ## Confirming in a menu must not also swing the scythe.
 func _mute_held() -> void:
-	for action in ["attack", "dodge", "skill_1", "skill_2", "interact", "potion"]:
+	for action in ["attack", "dodge", "skill_1", "skill_2", "skill_3", "skill_4", "interact", "potion"]:
 		if Input.is_action_pressed(action):
 			_muted[action] = true
 
@@ -734,7 +740,7 @@ func _repair_well(stars: int) -> void:
 func _offer(controls: Node) -> void:
 	hud.prompt = ""
 	hud.rope_button = controls.label("skill_1")
-	hud.active_button = controls.label("skill_2")
+	hud.slot_buttons = [controls.label("skill_2"), controls.label("skill_3"), controls.label("skill_4")]
 	if sim.get_player_state() == WorldSim.STATE_DEAD:
 		if sim.get_player_timer() < DEAD_STEPS:
 			_mute_held()  # still hammering the button from the fight
@@ -922,10 +928,7 @@ func _offer_cellar() -> Array:
 		return ["train with the %s" % Trade.WEAPONS[(_training_weapon + 1) % WorldSim.WEAPON_COUNT].to_lower(),
 				_swap_training_weapon]
 	if area == TRAINING and sim.near_tile(BANNER, REACH):
-		var next := (_training_try() + 1) % TRAINING_TRIES
-		var name: String = Trade.SKILLS[next][0] if next < WorldSim.SKILL_COUNT \
-				else Trade.ACTIVES[next - WorldSim.SKILL_COUNT + 1][0]
-		return ["try %s" % name.to_lower() if next else "try without a skill", _swap_training_skill]
+		return ["try a skill", open_tries]
 	if sim.get_room() == 0 or not sim.is_room_clear():
 		return []
 	if sim.near_tile(DOOR, REACH):
@@ -935,27 +938,40 @@ func _offer_cellar() -> Array:
 	return []
 
 
-## Every skill can be tried here before the point is spent, and the waves begin again.
-func _swap_training_skill() -> void:
-	var next := (_training_try() + 1) % TRAINING_TRIES
-	_training_skill = next if next < WorldSim.SKILL_COUNT else WorldSim.SKILL_NONE
-	_training_active = next - WorldSim.SKILL_COUNT + 1 if next >= WorldSim.SKILL_COUNT else WorldSim.ACTIVE_NONE
+## What he has learned, on his buttons, as the training room starts with it.
+func _own_skills() -> void:
+	_training_skill = farm.get_skill()
+	_training_slots = farm.get_slots()
+	_training_variants = PackedInt32Array([farm.get_skill_variant(_training_skill)])
+	for active in range(1, WorldSim.ACTIVE_COUNT):
+		_training_variants.append(farm.get_active_variant(active))
+
+
+## The banner: every skill can be tried here before a point is spent, at rank 1 or as either variant.
+func open_tries() -> void:
+	menu.open(trade.tries(_try_skill), "Try a skill, for free", 440)
+
+
+## skill or active: the one to try alone (0: none), at this variant; all -1: his own again. The waves begin again.
+func _try_skill(skill: int, active: int, variant: int) -> void:
+	if skill < 0:
+		_own_skills()
+	else:
+		_training_skill = skill
+		_training_slots = PackedInt32Array([active, 0, 0])
+		_training_variants = PackedInt32Array()
+		_training_variants.resize(WorldSim.ACTIVE_COUNT)
+		_training_variants[active] = variant  # 0 is the rope's
 	enter(TRAINING)
 	sfx.play("pickup")
-	if _training_active != WorldSim.ACTIVE_NONE:
-		hud.say("%s (%s): %s" % [Trade.ACTIVES[_training_active][0], hud.active_button, Trade.ACTIVES[_training_active][1]])
+	if skill < 0:
+		hud.say("His own skills")
+	elif active:
+		var line: String = Trade.ACTIVE_VARIANTS[active][variant - 1][0] if variant else Trade.ACTIVES[active][1]
+		hud.say("%s (%s): %s" % [Trade.ACTIVES[active][0], hud.slot_buttons[0], line])
 	else:
-		hud.say("%s: %s" % Trade.SKILLS[_training_skill])
-
-
-## At the banner one skill is tried at a time: none, the three of the rope, then the three of R2.
-const TRAINING_TRIES := WorldSim.SKILL_COUNT + WorldSim.ACTIVE_COUNT - 1
-
-
-func _training_try() -> int:
-	if _training_active != WorldSim.ACTIVE_NONE and _training_skill == WorldSim.SKILL_NONE:
-		return WorldSim.SKILL_COUNT + _training_active - 1
-	return _training_skill
+		var line: String = Trade.SKILL_VARIANTS[skill][variant - 1][0] if variant else Trade.SKILLS[skill][1]
+		hud.say("%s: %s" % [Trade.SKILLS[skill][0], line])
 
 
 ## Here it costs nothing: every weapon, from the start, one after the other, and the waves begin again.
@@ -1039,20 +1055,20 @@ func _react() -> void:
 		var value := events[i + 3]
 		match events[i]:
 			WorldSim.EVENT_SWING:
-				if value == WorldSim.CUT:
+				if value >= WorldSim.CUT:  # the skills' quick cuts, whatever the weapon
 					sfx.play("swing")
 				elif sim.get_weapon() == WorldSim.WEAPON_HAMMER:
 					sfx.play("heave")
 				else:
 					sfx.play("swing_heavy" if value >= 2 else "swing")
 			WorldSim.EVENT_IMPACT:
-				if sim.get_weapon() == WorldSim.WEAPON_HAMMER and value != WorldSim.CUT:  # the scythe makes its noise when it hits
+				if sim.get_weapon() == WorldSim.WEAPON_HAMMER and value < WorldSim.CUT:  # the scythe makes its noise when it hits
 					var heavy := value == 3
 					sfx.play("smash")
 					_fight_fx.burst(at, DUST, 16 if heavy else 8, 130.0 if heavy else 80.0, 4.0)
 					_fight_fx.ring(at, DUST, 52.0 if heavy else 30.0, 18 if heavy else 12, 3.0 if heavy else 2.0)
 					_jolt(6.0 if heavy else 3.5, 70 if heavy else 40, 0.8 if heavy else 0.5)
-				elif value == 3:  # the heavy swing of the others
+				elif value == 3 or value == WorldSim.WIDE_CUT:  # the heavy swing of the others, and the wide cut
 					_fight_fx.ring(sim.get_player_position(), FightFx.CUT, float(sim.get_swing_reach()) + 6.0, 14, 2.0)
 			WorldSim.EVENT_BRACE:
 				sfx.play("brace")
@@ -1085,7 +1101,7 @@ func _react() -> void:
 				_fight_fx.burst(at, SPARK, 6 if big else 3, 130.0 if big else 90.0)
 				if sim.get_player_state() == WorldSim.STATE_SWING:  # Ben's blow: a cut across it, sparks flying on
 					var way := sim.get_player_direction().angle()
-					var thrust := sim.get_weapon() == WorldSim.WEAPON_SPEAR and sim.get_swing() != WorldSim.CUT
+					var thrust := sim.get_weapon() == WorldSim.WEAPON_SPEAR and sim.get_swing() < WorldSim.CUT
 					_fight_fx.slash(at, way if thrust else way + PI / 2.0 + randf_range(-0.5, 0.5),
 							Color("ffd75a") if big else FightFx.CUT, 26.0 if big else 18.0)
 					_fight_fx.spray(at, way, SPARK, 10 if big else 6, 190.0 if big else 140.0)
@@ -1167,8 +1183,30 @@ func _react() -> void:
 			WorldSim.EVENT_SPORES:
 				sfx.play("burst")
 				_fight_fx.burst(at, SPORES, 30, 110.0, 4.0)
-				_fight_fx.ring(at, SPORES, float(sim.get_spore_reach()) * 1.6, 20, 2.5)
+				_fight_fx.ring(at, SPORES, float(value) * 1.6, 20, 2.5)  # value: its reach
 				_jolt(2.0, 40, 0.4)
+			WorldSim.EVENT_BLEED when value == 0:  # a wound opens
+				sfx.play("snip")
+				_fight_fx.number(at, "bleeding", BLOOD)
+				_fight_fx.spray(at, sim.get_player_direction().angle(), BLOOD, 8, 120.0, 0.6, 2.0)
+			WorldSim.EVENT_BLEED:  # and bleeds: the Hit with it shows the number
+				_fight_fx.burst(at, BLOOD, 3, 40.0, 2.0)
+			WorldSim.EVENT_THORNS when value == 1:  # they prick somebody
+				sfx.play("snip")
+				_fight_fx.burst(at, THORNS, 8, 110.0, 2.0)
+				_fight_fx.ring(at, THORNS, 16.0, 8, 1.5)
+			WorldSim.EVENT_THORNS:
+				sfx.play("rustle")
+				_fight_fx.burst(at, THORNS, 14, 90.0, 3.0)
+				_fight_fx.ring(at, THORNS, 28.0, 14, 2.0)
+				_jolt(2.0, 40, 0.4)
+			WorldSim.EVENT_SPROUT:
+				sfx.play("plant")
+				_fight_fx.burst(at, ROOTS, 8, 50.0, 2.0)
+			WorldSim.EVENT_BITE:
+				sfx.play("snip")
+				_fight_fx.burst(at, SPROUT, 6, 90.0, 2.0)
+				_jolt(1.5, 25, 0.3)
 			WorldSim.EVENT_FIZZLE:
 				sfx.play("pop")
 				_fight_fx.number(at, "cough", SPORES)

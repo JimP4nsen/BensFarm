@@ -691,6 +691,10 @@ TEST(the_skill_point_is_told_once_and_dr_aas_takes_a_skill_back) {
     CHECK(!starts(farm, "skill_point")); // once
     CHECK(farm.learn(Skill::Blade));
     CHECK(!has_goal(farm));
+    Setup run = farm.begin_run();
+    run.xp = kLevels[1]; // two more points: a move on L1, at rank 2
+    farm.end_run(run, false);
+    CHECK(farm.learn(Active::Bleed) && farm.put(Active::Bleed, 1) && farm.choose(Active::Bleed, Variant::B));
 
     farm.set_flag("met_aas", true);
     farm.set_flag("today_aas", true);
@@ -702,8 +706,10 @@ TEST(the_skill_point_is_told_once_and_dr_aas_takes_a_skill_back) {
     farm.add_money(1);
     talk(farm, "aas", {"forget a trick", "Pour the tea"});
     CHECK(farm.skill() == Skill::None);
+    CHECK(farm.slots() == (std::array<Active, kSlots>{}) && !farm.knows(Active::Bleed));
+    CHECK(!farm.flag("rank_bleed") && !farm.flag("alt_bleed") && !farm.flag("l1_bleed"));
     CHECK_EQ(farm.money(), 0);
-    CHECK_EQ(farm.skill_points(), 1);
+    CHECK_EQ(farm.skill_points(), 3);
     CHECK(farm.learn(Skill::Wild));
 }
 

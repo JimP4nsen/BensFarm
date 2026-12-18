@@ -12,7 +12,7 @@ namespace godot {
 
 namespace {
 
-constexpr int kEnemyStride = 16;
+constexpr int kEnemyStride = 17;
 constexpr int kShotStride = 6;
 constexpr int kEventStride = 4;
 constexpr int kPickupStride = 5;
@@ -31,25 +31,59 @@ float share(int part, int whole) {
 String WorldSim::load_map(const String &text, int64_t seed) { return load(text, seed, {}); }
 
 String WorldSim::load_training(const String &text, int64_t seed, int level, int held, int skill, int practice, int oil,
-                               int active) {
+                               const PackedInt32Array &slots, const PackedInt32Array &variants) {
     bf::Setup setup;
     setup.weapon = level;
     setup.held = static_cast<bf::Weapon>(std::clamp(held, 0, bf::kWeaponCount - 1));
     setup.skill = static_cast<bf::Skill>(std::clamp(skill, 0, bf::kSkillCount - 1));
     setup.practice = std::clamp(practice, 0, bf::kWaveKinds);
     setup.food[static_cast<std::size_t>(bf::Food::Oil)] = std::clamp(oil, 0, bf::kOilCharges);
-    setup.active = static_cast<bf::Active>(std::clamp(active, 0, bf::kActiveCount - 1));
+    for (int64_t i = 0; i < std::min<int64_t>(slots.size(), bf::kSlots); ++i) {
+        setup.slots[static_cast<std::size_t>(i)] = static_cast<bf::Active>(std::clamp(slots[i], 0, bf::kActiveCount - 1));
+    }
+    const auto variant = [&variants](int64_t i) {
+        return i < variants.size() ? static_cast<bf::Variant>(std::clamp(variants[i], 0, bf::kVariantCount - 1)) : bf::Variant::None;
+    };
+    setup.skill_variant = variant(0);
+    for (int i = 1; i < bf::kActiveCount; ++i) setup.variants[static_cast<std::size_t>(i)] = variant(i);
     return load(text, seed, setup);
 }
 
-float WorldSim::get_active_ready() const { return 1.0f - share(world_.player().active_pause, bf::kActivePause); }
+int WorldSim::get_slot(int slot) const {
+    return slot < 0 || slot >= bf::kSlots ? 0 : static_cast<int>(world_.setup().slots[static_cast<std::size_t>(slot)]);
+}
+
+float WorldSim::get_slot_ready(int slot) const {
+    const int move = get_slot(slot);
+    if (move == 0) return 0.0f;
+    return 1.0f - share(world_.player().pauses[static_cast<std::size_t>(slot)], bf::kActivePauses[static_cast<std::size_t>(move)]);
+}
+
+int WorldSim::get_variant(int active) const {
+    return active <= 0 || active >= bf::kActiveCount ? 0 : static_cast<int>(world_.setup().variant(static_cast<bf::Active>(active)));
+}
+
+float WorldSim::get_thorns() const { return share(world_.player().thorns, bf::kThornSteps); }
+
+PackedFloat32Array WorldSim::get_sprouts() const {
+    PackedFloat32Array out;
+    for (const bf::Sprout &s : world_.sprouts()) {
+        out.push_back(pixels(s.x));
+        out.push_back(pixels(s.y));
+        out.push_back(share(s.steps, bf::kSproutGrow));
+        out.push_back(1.0f - share(s.steps, s.life));
+        out.push_back(s.bite == 0 && s.steps >= bf::kSproutGrow ? 1.0f : 0.0f);
+    }
+    return out;
+}
 
 PackedFloat32Array WorldSim::get_clouds() const {
     PackedFloat32Array out;
     for (const bf::Cloud &c : world_.clouds()) {
         out.push_back(pixels(c.x));
         out.push_back(pixels(c.y));
-        out.push_back(share(c.steps, bf::kSporeSteps));
+        out.push_back(share(c.steps, c.life));
+        out.push_back(static_cast<float>(c.reach));
     }
     return out;
 }
@@ -187,7 +221,7 @@ Vector2 WorldSim::get_hook_position() const { return pixels(world_.player().hook
 
 float WorldSim::get_player_progress() const {
     const bf::Player &p = world_.player();
-    const int steps = p.state == bf::PlayerState::Counter ? bf::kCounterSteps
+    const int steps = p.state == bf::PlayerState::Counter ? world_.counter_steps()
                     : p.state == bf::PlayerState::Bash    ? bf::kBashSteps
                                                           : bf::kDodgeSteps;
     return share(p.timer, steps);
@@ -207,7 +241,7 @@ float WorldSim::get_hitch_ready() const {
 int WorldSim::get_swing() const { return world_.player().swing; }
 
 const bf::Swing &WorldSim::swing() const {
-    return bf::swing_of(world_.setup().held, world_.player().swing);
+    return world_.swing_spec(world_.player().swing);
 }
 
 float WorldSim::get_swing_phase() const {
@@ -254,6 +288,7 @@ PackedFloat32Array WorldSim::get_enemies() const {
         *at++ = pixels(fire.y);
         *at++ = pixels(point.x);
         *at++ = pixels(point.y);
+        *at++ = share(e.bleed, bf::kBleedSteps); // more than one with a deep wound
     }
     return out;
 }
@@ -334,12 +369,19 @@ void WorldSim::spawn_crowd(int count) {
 
 void WorldSim::_bind_methods() {
     BIND(load_map, "text", "seed");
-    ClassDB::bind_method(D_METHOD("load_training", "text", "seed", "level", "held", "skill", "practice", "oil", "active"),
-                         &WorldSim::load_training, DEFVAL(0), DEFVAL(0), DEFVAL(0), DEFVAL(0));
+    ClassDB::bind_method(D_METHOD("load_training", "text", "seed", "level", "held", "skill", "practice", "oil", "slots", "variants"),
+                         &WorldSim::load_training, DEFVAL(0), DEFVAL(0), DEFVAL(0), DEFVAL(PackedInt32Array()),
+                         DEFVAL(PackedInt32Array()));
     BIND(get_weapon);
     BIND(get_skill);
     BIND(get_active);
     BIND(get_active_ready);
+    BIND(get_slot, "slot");
+    BIND(get_slot_ready, "slot");
+    BIND(get_variant, "active");
+    BIND(get_skill_variant);
+    BIND(get_thorns);
+    BIND(get_sprouts);
     BIND(get_run_xp);
     BIND(get_clouds);
     BIND(get_spore_reach);
@@ -441,6 +483,17 @@ void WorldSim::_bind_methods() {
     BIND_NUMBER(ACTIVE_COUNTER, bf::Active::Counter);
     BIND_NUMBER(ACTIVE_BASH, bf::Active::Bash);
     BIND_NUMBER(ACTIVE_SPORES, bf::Active::Spores);
+    BIND_NUMBER(ACTIVE_BLEED, bf::Active::Bleed);
+    BIND_NUMBER(ACTIVE_THORNS, bf::Active::Thorns);
+    BIND_NUMBER(ACTIVE_SEEDLING, bf::Active::Seedling);
+    BIND_NUMBER(SLOTS, bf::kSlots);
+    BIND_NUMBER(BUTTON_L1, bf::kSlotButtons[1]);
+    BIND_NUMBER(BUTTON_L2, bf::kSlotButtons[2]);
+    BIND_NUMBER(VARIANT_NONE, bf::Variant::None);
+    BIND_NUMBER(VARIANT_A, bf::Variant::A);
+    BIND_NUMBER(VARIANT_B, bf::Variant::B);
+    BIND_NUMBER(SPROUT_STRIDE, 5);
+    BIND_NUMBER(CLOUD_STRIDE, 4);
     BIND_NUMBER(ACTIVE_COUNT, bf::kActiveCount);
 
     BIND_NUMBER(ENEMY_TURNIP, bf::EnemyKind::Turnip);
@@ -511,6 +564,10 @@ void WorldSim::_bind_methods() {
     BIND_NUMBER(EVENT_BASH, bf::EventType::Bash);
     BIND_NUMBER(EVENT_SPORES, bf::EventType::Spores);
     BIND_NUMBER(EVENT_FIZZLE, bf::EventType::Fizzle);
+    BIND_NUMBER(EVENT_BLEED, bf::EventType::Bleed);
+    BIND_NUMBER(EVENT_THORNS, bf::EventType::Thorns);
+    BIND_NUMBER(EVENT_SPROUT, bf::EventType::Sprout);
+    BIND_NUMBER(EVENT_BITE, bf::EventType::Bite);
 
     BIND_NUMBER(SKILL_NONE, bf::Skill::None);
     BIND_NUMBER(SKILL_BLADE, bf::Skill::Blade);
@@ -518,6 +575,8 @@ void WorldSim::_bind_methods() {
     BIND_NUMBER(SKILL_WILD, bf::Skill::Wild);
     BIND_NUMBER(SKILL_COUNT, bf::kSkillCount);
     BIND_NUMBER(CUT, bf::kCut);
+    BIND_NUMBER(NOTCH, bf::kNotch);
+    BIND_NUMBER(WIDE_CUT, bf::kWideCut);
 
     BIND_NUMBER(WEAPON_SCYTHE, bf::Weapon::Scythe);
     BIND_NUMBER(WEAPON_HAMMER, bf::Weapon::Hammer);

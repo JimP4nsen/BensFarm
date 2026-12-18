@@ -26,7 +26,8 @@ namespace bf {
 //     friend iwan 4
 //     set soup_done
 //
-// Statements of a node (indented): "Speaker: text" (": text" tells what happens), set/clear <flag>,
+// Statements of a node (indented): "Speaker: text" (": text" tells what happens), set/clear <flag> ("clear
+// skills" forgets every skill, with its rank and its button: Farm::forget_skills),
 // give/take <thing> <number>, friend <person> <points>, goto <node>, end, event <name> (for the game,
 // e.g. to open the shop, after the conversation), sound <name> (played with the next line) and choices
 // "> text -> node" ("-> end" ends). Choices that follow each other form one menu, shown together with

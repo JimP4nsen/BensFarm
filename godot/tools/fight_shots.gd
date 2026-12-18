@@ -3,7 +3,8 @@ extends SceneTree
 ## without playing. Needs a window.
 ##
 ##   godot --path godot --script res://tools/fight_shots.gd -- <folder> [seconds] [seconds between pictures] [scythe|hammer|sword|spear]
-##       [blade|ward|wild|counter|bash|spores]
+##       [blade|ward|wild|<moves>]
+## <moves>: up to three of counter, bash, spores, bleed, thorns, seedling, with commas: on R2, L1, L2.
 
 
 func _initialize() -> void:
@@ -13,7 +14,7 @@ func _initialize() -> void:
 func _run() -> void:
 	var args := OS.get_cmdline_user_args()
 	if args.is_empty():
-		printerr("usage: -- <folder> [seconds] [seconds between pictures] [scythe|hammer|sword|spear] [blade|ward|wild|counter|bash|spores]")
+		printerr("usage: -- <folder> [seconds] [seconds between pictures] [scythe|hammer|sword|spear] [blade|ward|wild|<moves>]")
 		quit(1)
 		return
 	var steps := int((float(args[1]) if args.size() > 1 else 30.0) * 60)
@@ -28,7 +29,10 @@ func _run() -> void:
 	main.enter("training", 5)
 	if args.size() > 4:  # after enter(), which takes what Ben has learned
 		main._training_skill = maxi(0, ["none", "blade", "ward", "wild"].find(args[4]))
-		main._training_active = maxi(0, ["none", "counter", "bash", "spores"].find(args[4]))
+		var moves := args[4].split(",")
+		main._training_slots = PackedInt32Array([0, 0, 0])
+		for slot in mini(moves.size(), WorldSim.SLOTS):
+			main._training_slots[slot] = maxi(0, Trade.ACTIVES.map(func(a: Array) -> String: return a[0].to_lower()).find(moves[slot]))
 		main.enter("training", 5)
 	for i in steps:
 		_play(main.sim, i)
@@ -58,7 +62,8 @@ func _play(sim: WorldSim, step: int) -> void:
 	_hold("dodge", away != Vector2.ZERO and step % 2 == 0)
 	_hold("attack", close and away == Vector2.ZERO and step % 2 == 0)
 	_hold("skill_1", to.length() > 80.0 and to.length() < 130.0 and step % 2 == 0)
-	_hold("skill_2", close and sim.get_active_ready() >= 1.0 and step % 2 == 0)
+	for slot in WorldSim.SLOTS:
+		_hold("skill_%d" % (slot + 2), close and sim.get_slot_ready(slot) >= 1.0 and step % 2 == 0)
 
 
 func _set_axis(negative: String, positive: String, value: float) -> void:
