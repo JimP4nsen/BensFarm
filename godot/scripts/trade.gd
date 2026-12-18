@@ -19,6 +19,13 @@ const SKILLS := [
 	["Ward", "he lands braced: shoves back, stops the next blow"],
 	["Wild", "roots come up and hold what is near"],
 ]
+## By WorldSim.ACTIVE_*: the second skill of each branch, on R2.
+const ACTIVES := [
+	["Nothing", ""],
+	["Counter", "stand ready: a blow is not taken, and answered with a cut"],
+	["Bash", "a shove: what is in front loses its balance, a rolling cask too"],
+	["Spores", "a cloud ahead: nothing in it can start an attack"],
+]
 const MONEY := -1  # for FarmSim.get_need()
 
 var farm: FarmSim
@@ -131,20 +138,34 @@ func weapon_name(weapon: int) -> String:
 
 
 func bag_title() -> String:
-	var lines := [money(), weapon_name(farm.get_held_weapon())]
+	var lines := [money(), weapon_name(farm.get_held_weapon()), level()]
 	for item in FarmSim.ITEM_COUNT:
 		if farm.get_count(item):
 			lines.append("%s: %d" % [Items.NAMES[item], farm.get_count(item)])
 	return "\n".join(lines)
 
 
-## The lines of the bag: once Marta has lent the hammer, which weapon he takes along; the skill point.
+## Ben's level of experience, and how far he is towards the next.
+func level() -> String:
+	var progress := farm.get_level_progress()
+	if progress.y == 0:
+		return "Level %d" % (farm.get_level() + 1)
+	return "Level %d   %d/%d to the next" % [farm.get_level() + 1, progress.x, progress.y]
+
+
+## The lines of the bag: the skills, and once Marta has lent the hammer, which weapon he takes along.
 func bag(open_skills: Callable) -> Array:
 	var lines := [["Close", func() -> void: pass, true]]
-	if farm.get_skill_points() > 0:
-		lines.append(["Choose a skill  (1 point)", open_skills, true])
-	elif farm.get_skill() != WorldSim.SKILL_NONE:
-		lines.append(["Rope: %s" % SKILLS[farm.get_skill()][0], open_skills, true])
+	var points := farm.get_skill_points()
+	if points > 0:
+		lines.append(["Choose a skill  (%d point%s)" % [points, "" if points == 1 else "s"], open_skills, true])
+	elif farm.get_skill() != WorldSim.SKILL_NONE or farm.get_active() != WorldSim.ACTIVE_NONE:
+		var on := []
+		if farm.get_skill() != WorldSim.SKILL_NONE:
+			on.append("Rope: %s" % SKILLS[farm.get_skill()][0])
+		if farm.get_active() != WorldSim.ACTIVE_NONE:
+			on.append("R2: %s" % ACTIVES[farm.get_active()][0])
+		lines.append(["   ".join(on), open_skills, true])
 	var owned := _owned()
 	if owned.size() < 2:
 		return lines  # only the scythe: nothing to choose
@@ -158,21 +179,50 @@ func bag(open_skills: Callable) -> Array:
 
 
 func skills_title() -> String:
-	var text := "When the rope lands...\nTry each at the banner in the training room"
-	if farm.get_skill_points() == 0:
-		text += "\nDr. Aas can make Ben forget one, for a price"
+	var points := farm.get_skill_points()
+	var text := "%s     %d skill point%s\nOne for each level of experience. Try each skill at the banner in the training room" \
+			% [level(), points, "" if points == 1 else "s"]
+	if farm.get_skill() != WorldSim.SKILL_NONE or farm.get_active() != WorldSim.ACTIVE_NONE:
+		text += "\nDr. Aas can make Ben forget them, for a price"
 	return text
 
 
-## The three choices for the first point. Chosen, one stays until Dr. Aas takes it back.
+## Every skill of both buttons: learned ones can be put on their button, the others learned with a point.
+## A learned one stays until Dr. Aas takes it back.
 func skills() -> Array:
 	var lines := [["Close", func() -> void: pass, true]]
 	for skill in range(1, WorldSim.SKILL_COUNT):
 		lines.append([
-			func() -> String: return ("%s: %s" if farm.get_skill() != skill else "> %s: %s") % SKILLS[skill],
-			func() -> void: _sound(farm.learn_skill(skill), "upgrade"),
-			true, func() -> bool: return farm.get_skill_points() > 0])
+			func() -> String: return _skill_line("Rope", SKILLS[skill], farm.knows_skill(skill), farm.get_skill() == skill),
+			_choose_skill.bind(skill), false, func() -> bool: return farm.knows_skill(skill) or farm.get_skill_points() > 0])
+	for active in range(1, WorldSim.ACTIVE_COUNT):
+		lines.append([
+			func() -> String: return _skill_line("R2", ACTIVES[active], farm.knows_active(active), farm.get_active() == active),
+			_choose_active.bind(active), false, func() -> bool: return farm.knows_active(active) or farm.get_skill_points() > 0])
 	return lines
+
+
+func _choose_skill(skill: int) -> void:
+	if farm.knows_skill(skill):
+		_sound(farm.use_skill(skill), "pickup")
+	else:
+		_sound(farm.learn_skill(skill), "upgrade")
+
+
+func _choose_active(active: int) -> void:
+	if farm.knows_active(active):
+		_sound(farm.use_active(active), "pickup")
+	else:
+		_sound(farm.learn_active(active), "upgrade")
+
+
+## "> " on the button, learned, or to learn for a point.
+func _skill_line(button: String, skill: Array, known: bool, used: bool) -> String:
+	if used:
+		return "> %s %s: %s" % [button, skill[0], skill[1]]
+	if known:
+		return "%s %s: %s   (put it on)" % [button, skill[0], skill[1]]
+	return "Learn %s %s: %s" % [button, skill[0], skill[1]]
 
 
 ## What to work towards when the story has nothing to do, for the corner of the screen.

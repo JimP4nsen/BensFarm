@@ -40,6 +40,15 @@ inline bf::Input bot_input(const bf::World &world, int step, int reaction, bool 
         const bool now = e.state == EnemyState::Act && e.timer >= reaction - spec(e.kind).windup;
         if (e.kind != EnemyKind::Onion && (soon || now) && distance < px(60)) danger = e.dir;
     }
+    // With a skill on R2 it uses that when an attack is coming, towards the attacker, as long as R2 is ready.
+    const bool ready_r2 = world.setup().active != Active::None && p.active_pause == 0 &&
+                          (p.state == PlayerState::Walk || p.state == PlayerState::Charge);
+    if (!danger.zero() && ready_r2) {
+        in.aim_x = -danger.x;
+        in.aim_y = -danger.y;
+        if (step % 2 == 0) in.buttons = kActive;
+        return in;
+    }
     if (!danger.zero()) { // across the line of attack
         in.x = -danger.y;
         in.y = danger.x;

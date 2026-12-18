@@ -30,6 +30,7 @@ inline constexpr int kHitch = 4;
 inline constexpr int kEatCarrot = 8;
 inline constexpr int kEatPepper = 16;
 inline constexpr int kOilBlade = 32;
+inline constexpr int kActive = 64; // R2
 
 struct Input {
     int x = 0; // -kAxisMax..kAxisMax, right is positive
@@ -56,11 +57,13 @@ struct Setup {
     int cleared = 0;  // rooms of the cellar cleared in this run
     bool oiled = false; // the blade has pepper oil on it, until it sets a root alight
     std::uint32_t layout = 0; // 0: the rooms in the order of kFloors; otherwise shuffles the layouts (room_map)
+    Active active = Active::None; // what R2 does
+    int xp = 0;                   // experience gathered in this run (kXp), counted at home
 
     bool operator==(const Setup &) const = default;
 };
 
-enum class PlayerState : std::uint8_t { Walk, Swing, Charge, Dodge, Hurt, Hitch, Fly, Dead };
+enum class PlayerState : std::uint8_t { Walk, Swing, Charge, Dodge, Hurt, Hitch, Fly, Dead, Counter, Bash };
 
 struct Player {
     int x = 0; // feet, in sub-pixels
@@ -80,6 +83,7 @@ struct Player {
     Vec hook;          // end of the rope, while state is Hitch or Fly
     int hooked = 0;    // enemy id, 0: nobody
     int guard = 0;     // steps in which the next blow is stopped (Ward)
+    int active_pause = 0; // until R2 can be used again
 
     bool operator==(const Player &) const = default;
     Vec pos() const { return {x, y}; }
@@ -115,6 +119,15 @@ struct Enemy {
     int exposed_damage = 0; // damage to the knot or the uprooted body
     Vec fire_origin;
     Vec knot;          // where two roots crossed; only one root owns the hittable knot
+
+    Vec pos() const { return {x, y}; }
+};
+
+// Spores (Wild): enemies in it cannot attack.
+struct Cloud {
+    int x = 0;
+    int y = 0;
+    int steps = 0; // left
 
     Vec pos() const { return {x, y}; }
 };
@@ -200,6 +213,10 @@ enum class EventType : std::uint8_t {
     Uproot,
     ShotImpact, // at the seed, value 1 if it was reflected
     Interrupt,  // the sword struck an enemy that wound up: its attack is broken off
+    Counter,    // R2, Blade: Ben stands ready; value 1: a blow fell in it and was answered (at the attacker)
+    Bash,       // R2, Ward: the shove lands, in front of Ben
+    Spores,     // R2, Wild: a cloud bursts, at its middle
+    Fizzle,     // an enemy's attack came to nothing in the spores
 };
 
 struct Event {
@@ -228,6 +245,7 @@ public:
     const std::vector<Event> &events() const { return events_; } // of the last step
     const std::vector<Pickup> &pickups() const { return pickups_; }
     const std::vector<Walker> &walkers() const { return walkers_; }
+    const std::vector<Cloud> &clouds() const { return clouds_; }
     bool room_clear() const { return room_clear_; }
     // What he has now; also what he enters the next room with.
     Setup setup() const;
@@ -278,6 +296,10 @@ private:
     bool try_dodge(Vec move);
     bool try_swing(const Input &input, Vec move);
     bool try_hitch(const Input &input, Vec move);
+    bool try_active(const Input &input, Vec move); // R2
+    void step_bash();
+    void step_clouds();
+    bool in_cloud(const Enemy &enemy) const;
     void start_swing(int index, const Input &input, Vec move);
     void step_swing(const Input &input, Vec move);
     void apply_swing(const Swing &swing);
@@ -342,7 +364,7 @@ private:
     bool move_y(int x, int &y, int dy, int half_width, int height) const;
     bool move_player(Vec by);
     bool move_enemy(Enemy &enemy, Vec by) const;
-    void event(EventType type, Vec at, int value = 0) { events_.push_back({type, at.x, at.y, value}); }
+    void event(EventType type, Vec at, int value = 0); // world.cpp; counts the experience of what fell
     void freeze(int steps);
 
     TileMap map_;
@@ -361,6 +383,8 @@ private:
     int attack_buffer_ = 0;
     int dodge_buffer_ = 0;
     int hitch_buffer_ = 0;
+    int active_buffer_ = 0;
+    std::vector<Cloud> clouds_;
 
     int eat_pause_ = 0;
     int last_hurt_by_ = -1;

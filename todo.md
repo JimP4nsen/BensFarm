@@ -8,7 +8,8 @@ floor already passed swaps the layouts of its wave rooms by the day; the newest 
 M5c's story is built: her basket's living wood and supper list come home; the wood grows into a hedge by the pond,
 and Ben cuts Lunch a gate. Its art pass is done (the owner, 2026-12-18), and so is its sound pass (2026-12-18).
 The owner treated the demo gate as passed (2026-12-18) and moved on; its playtests are still open below.
-Expanding M4 has begun: the sword and the spear are built (2026-12-18). Next is experience.
+Expanding M4 has begun: the sword and the spear are built (2026-12-18), and so are experience and a second skill per
+branch on R2 (2026-12-18). Next are variants and the other slots, then special attacks per weapon.
 
 ## What to do next
 
@@ -28,7 +29,9 @@ Expanding M4 has begun: the sword and the spear are built (2026-12-18). Next is 
    See the questions under [M5b](#m5b--make-every-floor-teach-something).
 8. **Try the sword and the spear** in the training room (the rack goes round all four weapons), then at Marta's anvil
    with a save that has `flag hammer`. See the questions under [After the demo passes](#after-the-demo-passes--expand-m4-in-small-batches).
-9. **The demo playtest** of [M5c](#m5c--give-the-win-a-morning-of-its-own) is still worth doing, even though the gate counts as passed.
+9. **Try R2 and levels** (training room: the banner goes on past the three rope skills to Counter, Bash and Spores
+   on R2; at home a level brings a skill point). See the questions under [After the demo passes](#after-the-demo-passes--expand-m4-in-small-batches).
+10. **The demo playtest** of [M5c](#m5c--give-the-win-a-morning-of-its-own) is still worth doing, even though the gate counts as passed.
 
 The plan from M3c onward is a proposal. The moment to aim for comes from [the concept](design/concept/README.md).
 Ben grows peppers to burn the Rootmother's roots, brings living wood home and grows a fence overnight.
@@ -484,7 +487,7 @@ Start with Ben's skill tree and second weapon. Use the same enemies and seed to 
 
 - [ ] Add experience, sword, spear, the rest of the three branches, eight skills with variants and four equipped
       slots. Test each addition against an existing room where it should change the player's approach.
-      Batches: 1. sword and spear (built), 2. experience and more skill points, 3. a second skill per branch on R2,
+      Batches: 1. sword and spear (built), 2. experience and more skill points (built), 3. a second skill per branch on R2 (built),
       4. variants and the other slots, 5. special attacks per weapon (below).
 - [x] **Sword and spear** (built 2026-12-18). Both are rows of `kWeapons` in `combat.h`, each with one thing of its own,
       as the hammer has its fling. **Sword** (`Swing::interrupt`): quick and narrow (2 steps wind-up, 60 degrees to each
@@ -510,6 +513,29 @@ Start with Ben's skill tree and second weapon. Use the same enemies and seed to 
       shows it now; a flash at the lock would be the next step), is it too forgiving for somebody who mashes the button
       (narrow the window), does the spear's tip change where one stands, against an onion and a swarm? Is 10 ore each
       right, and should the story say that Marta forges them (now only the anvil does)?
+- [x] **Experience and R2** (built 2026-12-18, the owner chose new skills on R2 for the extra points). Each kind
+      that falls gives experience (`kXp`: turnip 2, cask 6, onion 3, puffball and spud 4, a root 3
+      as it burns, a snag 12, the Rootmother 60); the run's
+      experience comes home also after a defeat (`Farm::end_run`). Levels at 80, 200, 360, 560, 800, 1100, 1450, 1850
+      (`kLevels`); each level is a skill point. Points = the old `skill_point` + level - skills learned on both buttons.
+      Save version 5 (`xp` line, fixture `tests/saves/v5.txt`); the skills are flags (`skill_counter`, `skill_bash`,
+      `skill_spores`), which one is on a button is a `use_` flag; the bag shows the level and opens the skill list
+      (three for the rope, three for R2; learning one puts it on). Aas's unlearning clears both kinds.
+      **R2** (button `kActive`, a pause of `kActivePause` = 2.5 s after each use): **Counter** (Blade): 0.4 s ready
+      stance; a blow then is not taken, the attacker staggers and a quick cut answers it. **Bash** (Ward): a shove,
+      60 degrees, 40 px: 6 damage and full poise, so a rolling cask stops and a spud's lid does not help; roots do not
+      care. **Spores** (Wild): a cloud 44 px ahead for 4 s; nothing in it starts an attack, and one winding up in it
+      fizzles. Effects: the counter's closing ring, the bash's shock ring, spore puffs, "fizzled"; the HUD has an R2 bar.
+      Bot in training (8 seeds, rolling, scythe; the bot presses R2 at the attacker instead of rolling when it is
+      ready): without 12.5 waves, counter 13.0, bash 12.2, spores 12.7. Never rolling the bot never sees the attack, so
+      all four are 7.5. Tests: `counter_takes_no_blow_and_answers_with_a_cut`, `bash_stops_a_rolling_cask_and_goes_through_a_lid`,
+      `spores_make_an_attack_come_to_nothing`, `what_falls_is_experience`, `r2_and_experience_are_in_the_replay`,
+      `every_r2_skill_helps_the_bot`, `experience_comes_home_also_after_a_defeat_and_every_level_gives_a_point`,
+      `points_buy_skills_for_both_buttons_and_the_bag_chooses_which_is_on_them`; smoke test: banner, R2, skill list.
+- [ ] Owner checks R2 and levels: is the first level (80, about two good runs on floor 1) too soon or too late?
+      Does the counter's window (0.4 s) feel fair, and should it answer seeds by throwing them back? Is the bash too
+      strong against casks (it ends their whole threat)? Do the spores read as a cloud on the Retroid's screen? Should
+      a level be said at home only, or also in the cellar when it is reached (now: at home, after the climb or a defeat)?
 - [ ] **Special attacks per weapon, learned over time** (owner's wish, 2026-12-18), e.g. a whirlwind. Proposal:
       each weapon has its own mastery, which grows with what Ben does with *that* weapon (hits and kills with it,
       counted in the save per weapon, e.g. `mastery scythe 140`). At steps of mastery he learns its specials, two per

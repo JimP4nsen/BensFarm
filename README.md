@@ -56,10 +56,11 @@ Debug builds: F3 timing, F5 training room, F6 the Rootmother, F9 40 enemies (als
 | Aim | right stick, otherwise where Ben looks | mouse, otherwise where Ben looks | |
 | Attack; hold, then release: heavy attack. On the field: plant, water, harvest (hold to go on) | A | J, left click | confirm |
 | Dodge roll | B | Space | back |
-| Use: well, house, bed, pond (fills the can), market cart, anvil (upgrades; once Marta lent the hammer she forges a sword and a spear), door, rope, weapon rack (the next of the four weapons) and banner (another skill) in training; talk; after a defeat: practise | X | E | go on |
-| Bag (not in the cellar): what he has; which weapon he takes along; the skill point | Y | Tab | |
+| Use: well, house, bed, pond (fills the can), market cart, anvil (upgrades; once Marta lent the hammer she forges a sword and a spear), door, rope, weapon rack (the next of the four weapons) and banner (another skill, rope and R2) in training; talk; after a defeat: practise | X | E | go on |
+| Bag (not in the cellar): what he has and his level; which weapon he takes along; skills (a point per level) and which is on each button | Y | Tab | |
 | Rope (skill 1); the skill point decides what happens when it lands | R1 | 1, right click | |
-| Skills 2-4 (not yet) | R2, L1, L2 | 2-4 | |
+| Skill 2: Counter, Bash or Spores, a pause after each | R2 | 2 | |
+| Skills 3-4 (not yet) | L1, L2 | 3-4 | |
 | Choose seeds or compost; in the cellar: food, or the pepper oil once Iwan has shown it | D-pad left / right | K / L | |
 | Eat; oil the blade (the next root it meets catches fire) | D-pad up | Q | |
 | Torch (not yet) | D-pad down | F | |

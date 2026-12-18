@@ -24,6 +24,7 @@ const MAX_RINGS := 16
 const SLASH_STEPS := 7
 const GLINT := Color("fff6d8")  ## over an enemy whose aim is fixed: its attack comes now
 const DUST := Color("cfc3a5")
+const SPORES := Color("b9c46a")
 
 var sim: WorldSim
 
@@ -151,6 +152,7 @@ func _draw() -> void:
 		return
 	for ghost in _ghosts:
 		draw_circle(ghost.at + HEIGHT, 9.0 - ghost.age * 0.5, Color(0.85, 0.95, 1.0, 0.22 * (1.0 - ghost.age / 12.0)))
+	_draw_clouds()
 	_draw_rope()
 	_draw_guard()
 	_draw_cut()
@@ -245,8 +247,30 @@ func _draw_cut() -> void:
 				middle + Vector2.from_angle(a) * inner_a], [colour, colour, colour], [])
 
 
-## Ward: a ring at Ben's feet while the next blow would be stopped.
+## Spores (R2): a drifting cloud that thins out as its time runs out.
+func _draw_clouds() -> void:
+	var clouds := sim.get_clouds()
+	var reach := float(sim.get_spore_reach())
+	for i in range(0, clouds.size(), 3):
+		var at := Vector2(clouds[i], clouds[i + 1])
+		var left := clouds[i + 2]
+		var fade := minf(1.0, left * 5.0) * minf(1.0, (1.0 - left) * 12.0)
+		for puff in 9:
+			var angle := TAU * puff / 9.0 + _steps * 0.01 * (1 if puff % 2 else -1)
+			var spot := at + Vector2(cos(angle) * reach * 0.6, sin(angle) * reach * 0.3 - 8.0)
+			draw_circle(spot, reach * 0.35 + 2.0 * sin(_steps * 0.05 + puff), Color(SPORES, 0.16 * fade))
+		draw_circle(at + Vector2(0, -8), reach * 0.45, Color(SPORES, 0.14 * fade))
+		if _steps % 6 == 0 and _bits.size() < MAX_BITS:  # spores drift up out of it
+			_bits.append({at = at + Vector2(randf_range(-reach, reach) * 0.7, randf_range(-6.0, 2.0)),
+				speed = Vector2(randf_range(-6.0, 6.0), -14.0), age = 0, life = 30, colour = SPORES, size = 1.5})
+
+
+## Ward: a ring at Ben's feet while the next blow would be stopped; Counter: a bright ring closing in while he
+## stands ready.
 func _draw_guard() -> void:
+	if sim.get_player_state() == WorldSim.STATE_COUNTER:
+		var closing := 1.0 - sim.get_player_progress()
+		draw_arc(sim.get_player_position() + Vector2(0, -6), 8.0 + 10.0 * closing, 0.0, TAU, 24, Color(CUT, 0.9), 1.5)
 	if not sim.is_guarding():
 		return
 	var at := sim.get_player_position() + Vector2(0, -2)

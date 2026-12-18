@@ -3,7 +3,7 @@ extends SceneTree
 ## without playing. Needs a window.
 ##
 ##   godot --path godot --script res://tools/fight_shots.gd -- <folder> [seconds] [seconds between pictures] [scythe|hammer|sword|spear]
-##       [blade|ward|wild]
+##       [blade|ward|wild|counter|bash|spores]
 
 
 func _initialize() -> void:
@@ -13,7 +13,7 @@ func _initialize() -> void:
 func _run() -> void:
 	var args := OS.get_cmdline_user_args()
 	if args.is_empty():
-		printerr("usage: -- <folder> [seconds] [seconds between pictures] [scythe|hammer|sword|spear] [blade|ward|wild]")
+		printerr("usage: -- <folder> [seconds] [seconds between pictures] [scythe|hammer|sword|spear] [blade|ward|wild|counter|bash|spores]")
 		quit(1)
 		return
 	var steps := int((float(args[1]) if args.size() > 1 else 30.0) * 60)
@@ -27,7 +27,8 @@ func _run() -> void:
 		main._training_weapon = maxi(0, Trade.WEAPONS.map(func(n: String) -> String: return n.to_lower()).find(args[3]))
 	main.enter("training", 5)
 	if args.size() > 4:  # after enter(), which takes what Ben has learned
-		main._training_skill = ["none", "blade", "ward", "wild"].find(args[4])
+		main._training_skill = maxi(0, ["none", "blade", "ward", "wild"].find(args[4]))
+		main._training_active = maxi(0, ["none", "counter", "bash", "spores"].find(args[4]))
 		main.enter("training", 5)
 	for i in steps:
 		_play(main.sim, i)
@@ -57,6 +58,7 @@ func _play(sim: WorldSim, step: int) -> void:
 	_hold("dodge", away != Vector2.ZERO and step % 2 == 0)
 	_hold("attack", close and away == Vector2.ZERO and step % 2 == 0)
 	_hold("skill_1", to.length() > 80.0 and to.length() < 130.0 and step % 2 == 0)
+	_hold("skill_2", close and sim.get_active_ready() >= 1.0 and step % 2 == 0)
 
 
 func _set_axis(negative: String, positive: String, value: float) -> void:

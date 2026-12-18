@@ -158,8 +158,10 @@ static func _pose(sim: WorldSim, state: int) -> int:
 			if sim.get_player_facing() in [WorldSim.FACING_DOWN, WorldSim.FACING_RIGHT]:
 				swing = 1 - swing
 			return POSE_SWING + swing * 3 + part
-		WorldSim.STATE_CHARGE:
+		WorldSim.STATE_CHARGE, WorldSim.STATE_COUNTER:  # gathering strength, or standing ready
 			return POSE_CHARGE
+		WorldSim.STATE_BASH:  # a shoulder first
+			return POSES_ROLL[0]
 		WorldSim.STATE_DODGE:
 			return POSES_ROLL[mini(int(sim.get_player_progress() * POSES_ROLL.size()), POSES_ROLL.size() - 1)]
 		WorldSim.STATE_HURT:
@@ -191,11 +193,11 @@ static func rope_hand(sim: WorldSim) -> Vector2:
 
 
 func _show_weapon(sim: WorldSim, state: int, facing: int, pose: int) -> void:
-	_weapon.visible = state == WorldSim.STATE_SWING or state == WorldSim.STATE_CHARGE
+	_weapon.visible = state in [WorldSim.STATE_SWING, WorldSim.STATE_CHARGE, WorldSim.STATE_COUNTER]
 	if not _weapon.visible:
 		return
 	_weapon.position = _from_feet(HANDS[facing][pose])
-	if state == WorldSim.STATE_CHARGE:
+	if state in [WorldSim.STATE_CHARGE, WorldSim.STATE_COUNTER]:
 		var side := _big_swing_side(sim)
 		_weapon.flip_v = side < 0.0
 		_weapon.rotation = sim.get_player_direction().angle() - side * 2.2

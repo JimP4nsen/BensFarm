@@ -50,7 +50,7 @@ func set_nintendo_labels(on: bool) -> void:
 func label(action: String) -> String:
 	const NAMES := {
 		"attack": ["A", "J or left click"], "dodge": ["B", "Space"], "interact": ["X", "E"],
-		"skill_1": ["R1", "1 or right click"], "pause": ["Start", "Esc"],
+		"skill_1": ["R1", "1 or right click"], "skill_2": ["R2", "2"], "pause": ["Start", "Esc"],
 		"potion": ["D-pad up", "Q"], "tools": ["D-pad", "K, L"], "journal": ["Select", "M"],
 	}
 	return NAMES[action][0 if uses_pad else 1]

@@ -37,6 +37,7 @@ void World::step_player(const Input &input) {
     p.dodge_pause = std::max(0, p.dodge_pause - 1);
     p.hitch_pause = std::max(0, p.hitch_pause - 1);
     p.guard = std::max(0, p.guard - 1);
+    p.active_pause = std::max(0, p.active_pause - 1);
     p.combo_window = std::max(0, p.combo_window - 1);
     p.moving = false;
     if (!p.knock.zero()) {
@@ -47,14 +48,14 @@ void World::step_player(const Input &input) {
 
     switch (p.state) {
     case PlayerState::Walk:
-        if (try_dodge(move) || try_hitch(input, move) || try_swing(input, move)) break;
+        if (try_dodge(move) || try_hitch(input, move) || try_active(input, move) || try_swing(input, move)) break;
         walk(move, kWalkSpeed);
         break;
     case PlayerState::Swing:
         step_swing(input, move);
         break;
     case PlayerState::Charge:
-        if (try_dodge(move) || try_hitch(input, move)) break;
+        if (try_dodge(move) || try_hitch(input, move) || try_active(input, move)) break;
         if (p.timer == weapon().charge) event(EventType::ChargeReady, p.pos());
         if (!(input.buttons & kAttack)) {
             if (p.timer >= weapon().charge) {
@@ -84,6 +85,13 @@ void World::step_player(const Input &input) {
         break;
     case PlayerState::Fly:
         step_fly();
+        break;
+    case PlayerState::Counter:
+        if (try_dodge(move)) break;
+        if (p.timer >= kCounterSteps) set_player_state(PlayerState::Walk);
+        break;
+    case PlayerState::Bash:
+        step_bash();
         break;
     case PlayerState::Dead:
         break;
@@ -245,6 +253,58 @@ void World::end_hitch(bool landed) {
     set_player_state(PlayerState::Walk);
     if (landed) land();
     player_.hooked = 0;
+}
+
+// --- R2 ------------------------------------------------------------------------
+
+bool World::try_active(const Input &input, Vec move) {
+    if (active_buffer_ == 0 || setup_.active == Active::None || player_.active_pause > 0) return false;
+    active_buffer_ = 0;
+    Player &p = player_;
+    p.dir = aim(input, move);
+    p.facing = facing_of(p.dir, p.facing);
+    p.active_pause = kActivePause;
+    switch (setup_.active) {
+    case Active::None:
+        return false;
+    case Active::Counter:
+        set_player_state(PlayerState::Counter);
+        event(EventType::Counter, p.pos());
+        break;
+    case Active::Bash:
+        p.dir = aim_help(p.dir, kBashReach + kAimHelpExtra, kAimHelpCos);
+        p.facing = facing_of(p.dir, p.facing);
+        set_player_state(PlayerState::Bash);
+        break;
+    case Active::Spores: {
+        Vec at = p.pos();
+        for (int i = 0; i < kSporeAhead; i += 4) { // up to a wall
+            const Vec next = p.pos() + with_length(p.dir, px(i));
+            if (map_.solid(next.x / px(kTileSize), (next.y - 1) / px(kTileSize))) break;
+            at = next;
+        }
+        clouds_.push_back({at.x, at.y, kSporeSteps});
+        event(EventType::Spores, at);
+        break;
+    }
+    }
+    return true;
+}
+
+void World::step_bash() {
+    Player &p = player_;
+    if (p.timer <= kBashWindup + 3) move_player(with_length(p.dir, kBashLunge));
+    if (p.timer == kBashWindup) {
+        event(EventType::Bash, p.pos() + with_length(p.dir, px(kBashReach / 2)));
+        freeze(3);
+        for (Enemy &e : enemies_) {
+            if (e.health <= 0 || e.state == EnemyState::Emerge || spec(e.kind).anchored) continue;
+            const Vec to = e.pos() - p.pos();
+            if (length(to) - px(spec(e.kind).radius) > px(kBashReach) || (!to.zero() && cosine(p.dir, to) < kBashCos)) continue;
+            hit_enemy(e, strength(kBashDamage), kBashPoise, with_length(to.zero() ? p.dir : to, kBashKnock));
+        }
+    }
+    if (p.timer >= kBashSteps) set_player_state(PlayerState::Walk);
 }
 
 // --- Skills --------------------------------------------------------------------
@@ -418,6 +478,20 @@ void World::hurt_player(int damage, Vec push, EnemyKind by, Enemy *who) {
         event(EventType::Guard, p.pos());
         freeze(4);
         if (who) hit_enemy(*who, 0, kWardPoise, with_length(push.zero() ? -p.dir : -push, kWardKnock));
+        return;
+    }
+    if (p.state == PlayerState::Counter) { // Blade, R2: not taken, and answered
+        p.safe = kDodgeSafeSteps;
+        if (who && who->health > 0 && who->pos() != p.pos()) {
+            p.dir = with_length(who->pos() - p.pos(), kUnit);
+            event(EventType::Counter, who->pos(), 1);
+            if (!spec(who->kind).anchored) hit_enemy(*who, 0, spec(who->kind).poise, {}); // stopped mid-leap
+            start_cut();
+        } else {
+            event(EventType::Counter, p.pos(), 1);
+            set_player_state(PlayerState::Walk);
+        }
+        freeze(5);
         return;
     }
     if (p.state == PlayerState::Hitch) end_hitch();

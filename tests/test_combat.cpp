@@ -919,3 +919,150 @@ TEST(every_skill_helps_with_both_weapons) {
         }
     }
 }
+
+// --- R2: the second skill of each branch -------------------------------------------------------
+
+namespace {
+
+World active_hall(Active active, Weapon weapon = Weapon::Scythe) {
+    Setup setup = holding(weapon);
+    setup.active = active;
+    World w;
+    CHECK(w.load_map(hall(), 1, setup).empty());
+    w.stop_waves();
+    return w;
+}
+
+// Steps until the enemy is `left` steps from the end of its windup.
+bool until_late_windup(World &w, int id, int left, int limit = 300) {
+    for (int i = 0; i < limit; ++i) {
+        const Enemy *e = find(w, id);
+        if (e && e->state == EnemyState::Windup && e->timer >= spec(e->kind).windup - left) return true;
+        w.step({});
+    }
+    return false;
+}
+
+} // namespace
+
+TEST(counter_takes_no_blow_and_answers_with_a_cut) {
+    World w = active_hall(Active::Counter);
+    const int id = place(w, EnemyKind::Turnip, 34);
+    steps(w, kEmergeSteps + 1);
+    CHECK(until_late_windup(w, id, 4));
+    w.step(press(kActive));
+    CHECK(w.player().state == PlayerState::Counter);
+    bool answered = false;
+    for (int i = 0; i < 40 && !answered; ++i) {
+        w.step({});
+        for (const Event &e : w.events()) answered |= e.type == EventType::Counter && e.value == 1;
+    }
+    CHECK(answered);
+    CHECK_EQ(w.player().health, kPlayerHealth);
+    CHECK(w.player().state == PlayerState::Swing && w.player().swing == kCut);
+    CHECK(until(w, EventType::Hit, 20) || !find(w, id));
+
+    // Too early, the stance is over before the leap, and R2 needs a pause before the next.
+    World early = active_hall(Active::Counter);
+    const int other = place(early, EnemyKind::Turnip, 34);
+    steps(early, kEmergeSteps + 1);
+    CHECK(until_late_windup(early, other, spec(EnemyKind::Turnip).windup));
+    early.step(press(kActive));
+    steps(early, kCounterSteps + 2);
+    early.step(press(kActive));
+    CHECK(early.player().state != PlayerState::Counter);
+}
+
+TEST(bash_stops_a_rolling_cask_and_goes_through_a_lid) {
+    World w = active_hall(Active::Bash);
+    const int cask = place(w, EnemyKind::Cask, 70);
+    steps(w, kEmergeSteps + 1);
+    bool rolling = false;
+    for (int i = 0; i < 200 && !rolling; ++i) {
+        w.step({});
+        const Enemy *e = find(w, cask);
+        rolling = e->state == EnemyState::Act && length(e->pos() - w.player().pos()) < px(44);
+    }
+    CHECK(rolling);
+    w.step(press(kActive));
+    CHECK(until(w, EventType::Bash, 10));
+    CHECK(find(w, cask)->state == EnemyState::Stagger);
+    CHECK_EQ(w.player().health, kPlayerHealth);
+
+    World lid = active_hall(Active::Bash);
+    const int spud = place(lid, EnemyKind::Spud, 34);
+    steps(lid, kEmergeSteps + 1);
+    lid.step(press(kActive));
+    CHECK(until(lid, EventType::Bash, 10));
+    CHECK(!saw(lid, EventType::Block));
+    CHECK(find(lid, spud)->health < spec(EnemyKind::Spud).health);
+    CHECK(find(lid, spud)->state == EnemyState::Stagger);
+}
+
+TEST(spores_make_an_attack_come_to_nothing) {
+    World w = active_hall(Active::Spores);
+    const int puff = place(w, EnemyKind::Puffball, 30);
+    steps(w, kEmergeSteps + 1);
+    CHECK(until_late_windup(w, puff, spec(EnemyKind::Puffball).windup - 10));
+    w.step(press(kActive));
+    CHECK(saw(w, EventType::Spores) && saw(w, EventType::Fizzle));
+    CHECK(find(w, puff)->state == EnemyState::Chase);
+    const Vec cloud = w.clouds().at(0).pos();
+    for (int i = 0; i < kSporeSteps - 10; ++i) { // no attack starts in the cloud; it may walk out of it
+        w.step({});
+        const Enemy *e = find(w, puff);
+        if (e && e->state == EnemyState::Windup && e->timer == 0) {
+            CHECK(length(e->pos() - cloud) > px(kSporeReach + spec(EnemyKind::Puffball).radius));
+        }
+    }
+    CHECK(w.clouds().size() == 1);
+    steps(w, 20);
+    CHECK(w.clouds().empty());
+}
+
+TEST(what_falls_is_experience) {
+    World w = active_hall(Active::None);
+    place(w, EnemyKind::Turnip, 26);
+    steps(w, kEmergeSteps + 1);
+    for (int i = 0; i < 120 && !w.enemies().empty(); ++i) w.step(press(i % 2 ? 0 : kAttack));
+    CHECK(w.enemies().empty());
+    CHECK_EQ(w.setup().xp, kXp[static_cast<std::size_t>(EnemyKind::Turnip)]);
+}
+
+TEST(r2_and_experience_are_in_the_replay) {
+    Setup setup = holding(Weapon::Sword);
+    setup.active = Active::Bash;
+    setup.xp = 17;
+    const BotRun run = play_bot(5, 12, 60 * 40, setup);
+    Replay read;
+    CHECK(parse_replay(format_replay(run.replay), read).empty());
+    CHECK(read.setup.active == Active::Bash && read.setup.xp == 17);
+    CHECK(run_replay(read).checksum() == read.expect);
+    CHECK(run.world.setup().xp > 17);
+    // Recorded before R2: nothing on it.
+    Replay old;
+    CHECK(parse_replay("setup 1 0 100 0 0 0 0 0 0 1 2 0 0 0 0 0\nrow #@#\n", old).empty());
+    CHECK(old.setup.active == Active::None && old.setup.xp == 0);
+    CHECK(!parse_replay("setup 1 0 100 0 0 0 0 0 0 1 2 0 0 0 0 0 9\nrow #@#\n", old).empty());
+}
+
+// The bot uses R2 when an attack is coming, instead of rolling. None may cost it anything; none may simply win.
+TEST(every_r2_skill_helps_the_bot) {
+    constexpr int kSeeds = 16;
+    for (const int reaction : {12, 1000}) {
+        int waves[kActiveCount]{};
+        for (int active = 0; active < kActiveCount; ++active) {
+            Setup setup;
+            setup.active = static_cast<Active>(active);
+            for (std::uint64_t seed = 1; seed <= kSeeds; ++seed) waves[active] += play_bot(seed, reaction, 60 * 60 * 5, setup).world.wave();
+        }
+        std::printf("  bot, %s, R2: wave %d.%d without, counter %d.%d, bash %d.%d, spores %d.%d\n",
+                    reaction < 100 ? "rolling" : "never rolling", waves[0] / kSeeds, waves[0] % kSeeds * 10 / kSeeds,
+                    waves[1] / kSeeds, waves[1] % kSeeds * 10 / kSeeds, waves[2] / kSeeds, waves[2] % kSeeds * 10 / kSeeds,
+                    waves[3] / kSeeds, waves[3] % kSeeds * 10 / kSeeds);
+        for (int active = 1; active < kActiveCount; ++active) {
+            CHECK(waves[active] * 20 >= waves[0] * 19);
+            for (int other = 1; other < kActiveCount; ++other) CHECK(waves[active] * 3 >= waves[other] * 2);
+        }
+    }
+}

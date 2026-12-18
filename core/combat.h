@@ -119,6 +119,33 @@ inline constexpr int kGuardSteps = 75;
 inline constexpr int kRootReach = 48;
 inline constexpr int kRootSteps = 100;
 
+// --- R2: the second skill of each branch, a move of its own ------------------------------------
+// Learned with a skill point like the first; the bag chooses which one is on R2. A pause after each use.
+enum class Active : std::uint8_t { None = 0, Counter, Bash, Spores };
+inline constexpr int kActiveCount = 4;
+inline constexpr int kActivePause = 150;
+
+// Counter (Blade): Ben stands ready for a moment. A blow that falls on him then is not taken: whoever struck is
+// thrown off balance, and a quick cut answers it. Seeds, bursts and lashes are not taken either, but nobody is there to answer.
+inline constexpr int kCounterSteps = 24;
+
+// Bash (Ward): a shove with the shoulder. What is in front is thrown off balance at once: a rolling cask stops,
+// a spud's lid does not help. Roots do not care.
+inline constexpr int kBashWindup = 5;
+inline constexpr int kBashSteps = 18;
+inline constexpr int kBashReach = 40;
+inline constexpr int kBashCos = 128; // 60 degrees to each side
+inline constexpr int kBashDamage = 6;
+inline constexpr int kBashPoise = 100;
+inline constexpr int kBashKnock = speed(380);
+inline constexpr int kBashLunge = speed(120);
+
+// Spores (Wild): a cloud bursts a little ahead of Ben. Enemies in it cannot start an attack, and one that was
+// winding up loses it. Roots and what they grow from do not breathe.
+inline constexpr int kSporeAhead = 44;
+inline constexpr int kSporeReach = 40;
+inline constexpr int kSporeSteps = 240;
+
 constexpr const Swing &swing_of(Weapon weapon, int index) {
     return index == kCut ? kCutSwing : spec(weapon).swings[static_cast<std::size_t>(index)];
 }
@@ -353,6 +380,9 @@ inline constexpr std::array<Drop, kEnemyKindCount> kDrops{{
     {Loot::Ore, 0, 0},
     {Loot::Ore, 10000, 4}, // a snag, when its last root burns
 }};
+// Experience for each kind that falls (a root: when it burns away), whatever the floor.
+inline constexpr std::array<int, kEnemyKindCount> kXp{2, 6, 3, 4, 4, 3, 60, 12};
+
 inline constexpr std::array<int, kLootCount> kChest{4, 2}; // in the last room
 inline constexpr int kDepthOre = 2; // more in the chest for each level
 constexpr int chest(Loot kind, int depth) {

@@ -107,8 +107,15 @@ inline constexpr int kCan = 12;       // plots the watering can is good for
 inline constexpr int kBigCan = 20;    // after Tobias has worked on it
 inline constexpr int kGrant = 10;     // coins every morning for a friend of the mayor
 inline constexpr int kCarry = 3;      // of each food, taken along into the cellar
-// The flags of the skills, by Skill; None has none.
+// The flags of the skills, by Skill and Active; None has none. A skill that is learned has its skill_ flag; of the
+// learned ones of a button, the one with its use_ flag is on it (none: the first learned).
 inline constexpr std::array<const char *, kSkillCount> kSkillFlags{"", "skill_blade", "skill_ward", "skill_wild"};
+inline constexpr std::array<const char *, kSkillCount> kSkillUses{"", "use_blade", "use_ward", "use_wild"};
+inline constexpr std::array<const char *, kActiveCount> kActiveFlags{"", "skill_counter", "skill_bash", "skill_spores"};
+inline constexpr std::array<const char *, kActiveCount> kActiveUses{"", "use_counter", "use_bash", "use_spores"};
+// Experience for each level, counted from 0: every level gives a skill point. A run on the first floor brings
+// some 30 to 60, the Rootmother 60 on her own.
+inline constexpr std::array<int, 8> kLevels{80, 200, 360, 560, 800, 1100, 1450, 1850};
 
 struct Plot {
     int x = 0; // tile
@@ -126,7 +133,7 @@ enum class Work : std::uint8_t { None, Plant, Water, Feed, Harvest };
 
 class Farm {
 public:
-    static constexpr int kSaveVersion = 4;
+    static constexpr int kSaveVersion = 5;
 
     // A new game. The field is the soil on the map with what grows there.
     void start(const TileMap &map);
@@ -163,15 +170,28 @@ public:
     bool hold(Weapon weapon); // takes it along from now on; false if he does not have it
     Weapon held() const { return held_; }
 
-    // Skills are flags, so the story can take them back (Dr. Aas does, for a price): skill_blade,
-    // skill_ward, skill_wild. The first point comes with the first cleared room (flag skill_point).
-    Skill skill() const;
+    // Skills are flags, so the story can take them back (Dr. Aas does, for a price): skill_blade, skill_ward,
+    // skill_wild for the rope (R1), skill_counter, skill_bash, skill_spores for R2. Points: the first comes with
+    // the first cleared room (flag skill_point), one more with each level of experience.
+    Skill skill() const;   // on R1: what the rope does when it lands
+    Active active() const; // on R2
+    bool knows(Skill skill) const { return skill != Skill::None && flag(kSkillFlags[static_cast<std::size_t>(skill)]); }
+    bool knows(Active active) const { return active != Active::None && flag(kActiveFlags[static_cast<std::size_t>(active)]); }
     int skill_points() const; // not spent yet
-    bool learn(Skill skill);  // false without a free point
+    bool learn(Skill skill);  // false without a free point or if he knows it; puts it on its button
+    bool learn(Active active);
+    bool use(Skill skill);    // puts a learned one on its button
+    bool use(Active active);
+
+    int xp() const { return xp_; }
+    int level() const; // from 0
+    // Experience of this level so far and needed for the next; at the last level both are 0.
+    std::pair<int, int> level_progress() const;
 
     bool flag(const std::string &name) const { return flags_.contains(name); }
     void set_flag(const std::string &name, bool on);
-    // What the story can ask for: money, day, weapon, well (0 or 1), ripe (plots), skill (0 or 1), skill_points,
+    // What the story can ask for: money, day, weapon, well (0 or 1), ripe (plots), skill (0 or 1: anything learned),
+    // skill_points, level, xp,
     // depth (the deepest open floor, from 0), an item, level_<person>.
     // Else nothing.
     std::optional<int> value(std::string_view name) const;
@@ -226,6 +246,7 @@ private:
     std::array<int, kItemCount> items_{};
     int weapon_ = 0;
     Weapon held_ = Weapon::Scythe;
+    int xp_ = 0;
     bool well_ = false;
     int water_ = kCan;
     int depth_ = 0;

@@ -7,6 +7,7 @@
 //   well 1
 //   water 7                    left in the can
 //   depth 1                    open floors of the cellar after the first (before M5b: levels, the same numbers)
+//   xp 140                     experience
 //   item carrot_seed 8
 //   plot 5 14 carrot 1 0       x, y, what grows there (or -), days grown, wet
 //   flag met_marta             what the story remembers
@@ -18,6 +19,7 @@
 //   2: M3: flag, friend
 //   3: water, depth
 //   4: held (before: the scythe)
+//   5: xp (before: none)
 // When the format changes, raise Farm::kSaveVersion, keep reading the older versions, and keep
 // a save of each version in tests/saves.
 
@@ -253,21 +255,72 @@ bool Farm::hold(Weapon weapon) {
 
 // --- Skills ----------------------------------------------------------------------
 
-Skill Farm::skill() const {
-    for (int i = 1; i < kSkillCount; ++i) {
-        if (flag(kSkillFlags[static_cast<std::size_t>(i)])) return static_cast<Skill>(i);
+namespace {
+
+// Of the learned skills of one button: the one in use, else the first learned, else none.
+template <std::size_t N>
+int on_button(const Farm &farm, const std::array<const char *, N> &learned, const std::array<const char *, N> &uses) {
+    int first = 0;
+    for (std::size_t i = 1; i < N; ++i) {
+        if (!farm.flag(learned[i])) continue;
+        if (farm.flag(uses[i])) return static_cast<int>(i);
+        if (first == 0) first = static_cast<int>(i);
     }
-    return Skill::None;
+    return first;
 }
 
+template <std::size_t N>
+int count_learned(const Farm &farm, const std::array<const char *, N> &learned) {
+    return static_cast<int>(std::count_if(learned.begin() + 1, learned.end(), [&farm](const char *f) { return farm.flag(f); }));
+}
+
+template <std::size_t N>
+void put_on_button(Farm &farm, const std::array<const char *, N> &uses, std::size_t chosen) {
+    for (std::size_t i = 1; i < N; ++i) farm.set_flag(uses[i], i == chosen);
+}
+
+} // namespace
+
+Skill Farm::skill() const { return static_cast<Skill>(on_button(*this, kSkillFlags, kSkillUses)); }
+Active Farm::active() const { return static_cast<Active>(on_button(*this, kActiveFlags, kActiveUses)); }
+
 int Farm::skill_points() const {
-    return (flag("skill_point") ? 1 : 0) - (skill() != Skill::None ? 1 : 0);
+    return (flag("skill_point") ? 1 : 0) + level() - count_learned(*this, kSkillFlags) - count_learned(*this, kActiveFlags);
 }
 
 bool Farm::learn(Skill skill) {
-    if (skill == Skill::None || skill_points() <= 0) return false;
+    if (skill == Skill::None || knows(skill) || skill_points() <= 0) return false;
     set_flag(kSkillFlags[static_cast<std::size_t>(skill)], true);
+    return use(skill);
+}
+
+bool Farm::learn(Active active) {
+    if (active == Active::None || knows(active) || skill_points() <= 0) return false;
+    set_flag(kActiveFlags[static_cast<std::size_t>(active)], true);
+    return use(active);
+}
+
+bool Farm::use(Skill skill) {
+    if (!knows(skill)) return false;
+    put_on_button(*this, kSkillUses, static_cast<std::size_t>(skill));
     return true;
+}
+
+bool Farm::use(Active active) {
+    if (!knows(active)) return false;
+    put_on_button(*this, kActiveUses, static_cast<std::size_t>(active));
+    return true;
+}
+
+int Farm::level() const {
+    return static_cast<int>(std::count_if(kLevels.begin(), kLevels.end(), [this](int needed) { return xp_ >= needed; }));
+}
+
+std::pair<int, int> Farm::level_progress() const {
+    const int now = level();
+    if (now >= static_cast<int>(kLevels.size())) return {0, 0};
+    const int from = now == 0 ? 0 : kLevels[static_cast<std::size_t>(now - 1)];
+    return {xp_ - from, kLevels[static_cast<std::size_t>(now)] - from};
 }
 
 // --- Story and people ----------------------------------------------------------
@@ -286,7 +339,9 @@ std::optional<int> Farm::value(std::string_view name) const {
     if (name == "weapon") return weapon_;
     if (name == "well") return well_;
     if (name == "depth") return depth_;
-    if (name == "skill") return skill() != Skill::None;
+    if (name == "skill") return skill() != Skill::None || active() != Active::None;
+    if (name == "level") return level();
+    if (name == "xp") return xp_;
     if (name == "skill_points") return std::max(0, skill_points());
     if (name == "ripe") return static_cast<int>(std::count_if(plots_.begin(), plots_.end(), [](const Plot &p) { return p.ripe(); }));
     if (const auto item = find_item(name)) return count(*item);
@@ -325,6 +380,7 @@ Setup Farm::begin_run(int depth) {
     setup.weapon = weapon_;
     setup.held = held_;
     setup.skill = skill();
+    setup.active = active();
     setup.food = {std::min(carry(), count(Item::Carrot)), std::min(carry(), count(Item::Pepper)),
                   std::min(kOilCharges, count(Item::Oil))};
     add(Item::Carrot, -setup.food[0]);
@@ -342,6 +398,7 @@ void Farm::end_run(const Setup &left, bool died) {
     add(Item::Carrot, left.food[0]);
     add(Item::Pepper, left.food[1]);
     add(Item::Oil, left.food[2]);
+    xp_ += std::max(0, left.xp); // learned is learned, also in a defeat
     const auto kept = [=, this](int number) { return died ? kept_after_defeat(number) : number; };
     add(Item::Ore, kept(left.loot[static_cast<std::size_t>(Loot::Ore)]));
     add(Item::Compost, kept(left.loot[static_cast<std::size_t>(Loot::Compost)]));
@@ -412,7 +469,7 @@ std::string Farm::save() const {
     std::ostringstream out;
     out << "bensfarm " << kSaveVersion << "\nday " << day_ << "\nmoney " << money_ << "\nweapon " << weapon_
         << "\nheld " << kWeaponKeys[static_cast<std::size_t>(held_)] << "\nwell " << well_ << "\nwater " << water_
-        << "\ndepth " << depth_ << '\n';
+        << "\ndepth " << depth_ << "\nxp " << xp_ << '\n';
     for (std::size_t i = 0; i < kItems.size(); ++i) out << "item " << kItems[i].key << ' ' << items_[i] << '\n';
     for (const Plot &p : plots_) {
         if (!p.planted && !p.wet) continue;
@@ -464,6 +521,8 @@ std::string Farm::load(std::string_view text, const TileMap &map) {
             read(farm.water_, 0, kBigCan);
         } else if (first == "depth") {
             read(farm.depth_, 0, kFloorCount - 1);
+        } else if (first == "xp") {
+            read(farm.xp_, 0, kMaxNumber);
         } else if (first == "item") {
             std::string key;
             words >> key;

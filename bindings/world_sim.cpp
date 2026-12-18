@@ -30,14 +30,28 @@ float share(int part, int whole) {
 
 String WorldSim::load_map(const String &text, int64_t seed) { return load(text, seed, {}); }
 
-String WorldSim::load_training(const String &text, int64_t seed, int level, int held, int skill, int practice, int oil) {
+String WorldSim::load_training(const String &text, int64_t seed, int level, int held, int skill, int practice, int oil,
+                               int active) {
     bf::Setup setup;
     setup.weapon = level;
     setup.held = static_cast<bf::Weapon>(std::clamp(held, 0, bf::kWeaponCount - 1));
     setup.skill = static_cast<bf::Skill>(std::clamp(skill, 0, bf::kSkillCount - 1));
     setup.practice = std::clamp(practice, 0, bf::kWaveKinds);
     setup.food[static_cast<std::size_t>(bf::Food::Oil)] = std::clamp(oil, 0, bf::kOilCharges);
+    setup.active = static_cast<bf::Active>(std::clamp(active, 0, bf::kActiveCount - 1));
     return load(text, seed, setup);
+}
+
+float WorldSim::get_active_ready() const { return 1.0f - share(world_.player().active_pause, bf::kActivePause); }
+
+PackedFloat32Array WorldSim::get_clouds() const {
+    PackedFloat32Array out;
+    for (const bf::Cloud &c : world_.clouds()) {
+        out.push_back(pixels(c.x));
+        out.push_back(pixels(c.y));
+        out.push_back(share(c.steps, bf::kSporeSteps));
+    }
+    return out;
 }
 
 int WorldSim::get_chest(int kind) const {
@@ -171,7 +185,13 @@ int WorldSim::get_player_health() const { return world_.player().health; }
 bool WorldSim::is_player_safe() const { return world_.player().safe > 0; }
 Vector2 WorldSim::get_hook_position() const { return pixels(world_.player().hook); }
 
-float WorldSim::get_player_progress() const { return share(world_.player().timer, bf::kDodgeSteps); }
+float WorldSim::get_player_progress() const {
+    const bf::Player &p = world_.player();
+    const int steps = p.state == bf::PlayerState::Counter ? bf::kCounterSteps
+                    : p.state == bf::PlayerState::Bash    ? bf::kBashSteps
+                                                          : bf::kDodgeSteps;
+    return share(p.timer, steps);
+}
 
 float WorldSim::get_charge() const {
     const bf::Player &p = world_.player();
@@ -314,10 +334,15 @@ void WorldSim::spawn_crowd(int count) {
 
 void WorldSim::_bind_methods() {
     BIND(load_map, "text", "seed");
-    ClassDB::bind_method(D_METHOD("load_training", "text", "seed", "level", "held", "skill", "practice", "oil"),
-                         &WorldSim::load_training, DEFVAL(0), DEFVAL(0), DEFVAL(0));
+    ClassDB::bind_method(D_METHOD("load_training", "text", "seed", "level", "held", "skill", "practice", "oil", "active"),
+                         &WorldSim::load_training, DEFVAL(0), DEFVAL(0), DEFVAL(0), DEFVAL(0));
     BIND(get_weapon);
     BIND(get_skill);
+    BIND(get_active);
+    BIND(get_active_ready);
+    BIND(get_run_xp);
+    BIND(get_clouds);
+    BIND(get_spore_reach);
     BIND(is_guarding);
     BIND(get_last_hurt_by);
     BIND(get_next_room);
@@ -409,6 +434,14 @@ void WorldSim::_bind_methods() {
     BIND_NUMBER(STATE_HITCH, bf::PlayerState::Hitch);
     BIND_NUMBER(STATE_FLY, bf::PlayerState::Fly);
     BIND_NUMBER(STATE_DEAD, bf::PlayerState::Dead);
+    BIND_NUMBER(STATE_COUNTER, bf::PlayerState::Counter);
+    BIND_NUMBER(STATE_BASH, bf::PlayerState::Bash);
+    BIND_NUMBER(BUTTON_ACTIVE, bf::kActive);
+    BIND_NUMBER(ACTIVE_NONE, bf::Active::None);
+    BIND_NUMBER(ACTIVE_COUNTER, bf::Active::Counter);
+    BIND_NUMBER(ACTIVE_BASH, bf::Active::Bash);
+    BIND_NUMBER(ACTIVE_SPORES, bf::Active::Spores);
+    BIND_NUMBER(ACTIVE_COUNT, bf::kActiveCount);
 
     BIND_NUMBER(ENEMY_TURNIP, bf::EnemyKind::Turnip);
     BIND_NUMBER(ENEMY_CASK, bf::EnemyKind::Cask);
@@ -474,6 +507,10 @@ void WorldSim::_bind_methods() {
     BIND_NUMBER(EVENT_UPROOT, bf::EventType::Uproot);
     BIND_NUMBER(EVENT_SHOT_IMPACT, bf::EventType::ShotImpact);
     BIND_NUMBER(EVENT_INTERRUPT, bf::EventType::Interrupt);
+    BIND_NUMBER(EVENT_COUNTER, bf::EventType::Counter);
+    BIND_NUMBER(EVENT_BASH, bf::EventType::Bash);
+    BIND_NUMBER(EVENT_SPORES, bf::EventType::Spores);
+    BIND_NUMBER(EVENT_FIZZLE, bf::EventType::Fizzle);
 
     BIND_NUMBER(SKILL_NONE, bf::Skill::None);
     BIND_NUMBER(SKILL_BLADE, bf::Skill::Blade);

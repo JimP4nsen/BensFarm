@@ -129,6 +129,7 @@ void World::step(Input input) {
     if (pressed & kAttack) attack_buffer_ = kPressBuffer;
     if (pressed & kDodge) dodge_buffer_ = kPressBuffer;
     if (pressed & kHitch) hitch_buffer_ = kPressBuffer;
+    if (pressed & kActive) active_buffer_ = kPressBuffer;
     if (freeze_ > 0) {
         --freeze_;
         return;
@@ -138,11 +139,20 @@ void World::step(Input input) {
     step_enemies();
     step_shots();
     step_pickups();
+    step_clouds();
     step_walkers();
     if (waves_) step_waves();
     attack_buffer_ = std::max(0, attack_buffer_ - 1);
     dodge_buffer_ = std::max(0, dodge_buffer_ - 1);
     hitch_buffer_ = std::max(0, hitch_buffer_ - 1);
+    active_buffer_ = std::max(0, active_buffer_ - 1);
+}
+
+void World::event(EventType type, Vec at, int value) {
+    events_.push_back({type, at.x, at.y, value});
+    // What falls teaches Ben something: a kind's experience when it is killed, a root's when it burns away.
+    if (type == EventType::Kill) setup_.xp += kXp[static_cast<std::size_t>(value)];
+    if (type == EventType::Sever && value == 1) setup_.xp += kXp[static_cast<std::size_t>(EnemyKind::Root)];
 }
 
 void World::freeze(int steps) {
@@ -338,6 +348,9 @@ std::uint64_t World::checksum() const {
     add_int(static_cast<int>(player_.state));
     add_int(player_.timer);
     add_int(player_.guard);
+    add_int(player_.active_pause);
+    add_int(setup_.xp);
+    for (const Cloud &c : clouds_) add_int(c.steps);
     add_int(wave_);
     for (const int count : setup_.food) add_int(count);
     add_int(setup_.oiled);

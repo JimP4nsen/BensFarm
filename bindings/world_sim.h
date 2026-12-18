@@ -28,9 +28,17 @@ public:
     const bf::World &world() const { return world_; }
     // Training with Ben's weapon at this level. held: WEAPON_*, skill: SKILL_*, practice: 0 or 1 + ENEMY_*
     // for waves of that kind alone; oil: charges of pepper oil in the flask (the Rootmother from training).
-    String load_training(const String &text, int64_t seed, int level, int held, int skill = 0, int practice = 0, int oil = 0);
+    // active: ACTIVE_*, what R2 does.
+    String load_training(const String &text, int64_t seed, int level, int held, int skill = 0, int practice = 0, int oil = 0,
+                         int active = 0);
     int get_weapon() const { return static_cast<int>(world_.setup().held); } // WEAPON_*
     int get_skill() const { return static_cast<int>(world_.setup().skill); }  // SKILL_*
+    int get_active() const { return static_cast<int>(world_.setup().active); } // ACTIVE_*
+    float get_active_ready() const;  // 0 to 1: R2 can be used again at 1
+    int get_run_xp() const { return world_.setup().xp; } // experience gathered in this run
+    // x, y, share of its time left, per cloud of spores.
+    PackedFloat32Array get_clouds() const;
+    int get_spore_reach() const { return bf::kSporeReach; }
     bool is_guarding() const { return world_.player().guard > 0; }            // Ward: braced
     int get_last_hurt_by() const { return world_.last_hurt_by(); }             // ENEMY_*, -1: nobody
     void stand_below(const String &tile);
@@ -57,7 +65,7 @@ public:
     int get_player_health() const;
     int get_player_max_health() const { return bf::kPlayerHealth; }
     bool is_player_safe() const;         // was just hit and cannot be hit again yet
-    float get_player_progress() const;   // 0 to 1 through a roll
+    float get_player_progress() const;   // 0 to 1 through a roll, the Counter stance or the Bash
     float get_charge() const;            // 0 to 1
     float get_hitch_ready() const;       // 0 to 1
     Vector2 get_hook_position() const;

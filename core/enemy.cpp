@@ -182,7 +182,7 @@ void World::step_enemy(Enemy &e) {
 void World::chase(Enemy &e, Vec to_player, int distance) {
     const EnemySpec &s = spec(e.kind);
     if (!to_player.zero()) e.dir = with_length(to_player, kUnit);
-    if (distance <= px(s.attack_range) && e.pause == 0) {
+    if (distance <= px(s.attack_range) && e.pause == 0 && !in_cloud(e)) {
         const auto attackers = std::count_if(enemies_.begin(), enemies_.end(), [](const Enemy &o) {
             return o.state == EnemyState::Windup || o.state == EnemyState::Act;
         });
@@ -206,6 +206,26 @@ void World::chase(Enemy &e, Vec to_player, int distance) {
     const Vec around = e.id % 2 == 0 ? Vec{-forward.y / 2, forward.x / 2} : Vec{forward.y / 2, -forward.x / 2};
     const Vec by = distance > px(far_off) ? forward : distance < px(near_by) ? -forward : around;
     if (!move_enemy(e, by)) move_enemy(e, around); // past a post, or out of a corner
+}
+
+// --- Spores (Wild, R2) ------------------------------------------------------------
+
+bool World::in_cloud(const Enemy &e) const {
+    if (spec(e.kind).anchored) return false; // roots do not breathe
+    return std::any_of(clouds_.begin(), clouds_.end(), [&e](const Cloud &c) {
+        return length(e.pos() - c.pos()) <= px(kSporeReach + spec(e.kind).radius);
+    });
+}
+
+void World::step_clouds() {
+    for (Cloud &c : clouds_) --c.steps;
+    std::erase_if(clouds_, [](const Cloud &c) { return c.steps <= 0; });
+    for (Enemy &e : enemies_) {
+        if (e.state != EnemyState::Windup || e.health <= 0 || !in_cloud(e)) continue;
+        set_enemy_state(e, EnemyState::Chase);
+        e.pause = std::max(e.pause, spec(e.kind).pause / 2);
+        event(EventType::Fizzle, e.pos());
+    }
 }
 
 void World::act(Enemy &e, Vec to_player, int distance) {

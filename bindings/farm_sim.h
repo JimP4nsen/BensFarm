@@ -56,6 +56,20 @@ public:
     int get_skill() const { return static_cast<int>(farm_.skill()); }
     int get_skill_points() const { return farm_.skill_points(); }
     bool learn_skill(int skill) { return skill > 0 && skill < bf::kSkillCount && farm_.learn(static_cast<bf::Skill>(skill)); }
+    // WorldSim.ACTIVE_*: what R2 does. Several can be learned; use_* puts a learned one on its button.
+    int get_active() const { return static_cast<int>(farm_.active()); }
+    bool learn_active(int active) { return valid_active(active) && farm_.learn(static_cast<bf::Active>(active)); }
+    bool knows_skill(int skill) const { return skill > 0 && skill < bf::kSkillCount && farm_.knows(static_cast<bf::Skill>(skill)); }
+    bool knows_active(int active) const { return valid_active(active) && farm_.knows(static_cast<bf::Active>(active)); }
+    bool use_skill(int skill) { return skill > 0 && skill < bf::kSkillCount && farm_.use(static_cast<bf::Skill>(skill)); }
+    bool use_active(int active) { return valid_active(active) && farm_.use(static_cast<bf::Active>(active)); }
+    // Experience: in all, the level (from 0), and of this level so far and needed (zero at the last).
+    int get_xp() const { return farm_.xp(); }
+    int get_level() const { return farm_.level(); }
+    Vector2i get_level_progress() const {
+        const auto [now, needed] = farm_.level_progress();
+        return {now, needed};
+    }
     Vector2i get_upgrade_price() const; // ore, money; zero at the last level
 
     PackedStringArray load_story(const String &text); // returns what is wrong with it
@@ -115,6 +129,7 @@ protected:
 
 private:
     static bool valid_weapon(int weapon) { return weapon >= 0 && weapon < bf::kWeaponCount; }
+    static bool valid_active(int active) { return active > 0 && active < bf::kActiveCount; }
     static PackedStringArray to_array(const std::vector<std::string> &texts);
 
     bf::Farm farm_;

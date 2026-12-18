@@ -463,6 +463,62 @@ TEST(the_first_cleared_room_gives_a_skill_point_that_a_defeat_keeps) {
     }
 }
 
+TEST(experience_comes_home_also_after_a_defeat_and_every_level_gives_a_point) {
+    Farm farm = small_farm();
+    CHECK_EQ(farm.level(), 0);
+    CHECK(farm.level_progress() == std::pair(0, kLevels[0]));
+    Setup left = farm.begin_run();
+    left.xp = kLevels[0] - 1;
+    farm.end_run(left, true);
+    CHECK_EQ(farm.xp(), kLevels[0] - 1);
+    CHECK_EQ(farm.level(), 0);
+    farm.sleep();
+    left = farm.begin_run();
+    CHECK_EQ(left.xp, 0); // a run counts its own
+    left.xp = 1;
+    farm.end_run(left, false);
+    CHECK_EQ(farm.level(), 1);
+    CHECK_EQ(*farm.value("level"), 1);
+    CHECK(farm.level_progress() == std::pair(0, kLevels[1] - kLevels[0]));
+    CHECK_EQ(farm.skill_points(), 1); // the level's; the first cleared room's comes on its own
+
+    Farm loaded;
+    CHECK(loaded.load(farm.save(), small_map()).empty());
+    CHECK_EQ(loaded.xp(), farm.xp());
+}
+
+TEST(points_buy_skills_for_both_buttons_and_the_bag_chooses_which_is_on_them) {
+    Farm farm = small_farm();
+    farm.set_flag("skill_point", true);
+    Setup left = farm.begin_run();
+    left.xp = kLevels[2]; // three levels: four points in all
+    farm.end_run(left, false);
+    CHECK_EQ(farm.skill_points(), 4);
+    CHECK(farm.learn(Active::Spores));
+    CHECK(!farm.learn(Active::Spores)); // known
+    CHECK(farm.active() == Active::Spores && farm.skill() == Skill::None);
+    CHECK(farm.learn(Skill::Blade));
+    CHECK(farm.learn(Active::Counter));
+    CHECK(farm.active() == Active::Counter); // what he just learned is on the button
+    CHECK(farm.use(Active::Spores));
+    CHECK(farm.active() == Active::Spores);
+    CHECK(!farm.use(Active::Bash)); // not learned
+    CHECK(!farm.use(Skill::Ward));
+    CHECK_EQ(farm.skill_points(), 1);
+    farm.sleep();
+    const Setup run = farm.begin_run();
+    CHECK(run.skill == Skill::Blade && run.active == Active::Spores);
+    farm.end_run(run, false);
+
+    Farm loaded;
+    CHECK(loaded.load(farm.save(), small_map()).empty());
+    CHECK(loaded.active() == Active::Spores && loaded.knows(Active::Counter));
+    // Forgotten, the one on the button goes; the next learned one takes its place.
+    loaded.set_flag("skill_spores", false);
+    CHECK(loaded.active() == Active::Counter);
+    CHECK_EQ(loaded.skill_points(), 2);
+}
+
 TEST(a_cleared_room_is_counted_in_the_setup) {
     World w;
     Setup setup;
@@ -881,9 +937,12 @@ TEST(old_saves_can_still_be_read) {
         CHECK_EQ(farm.depth(), version < 3 ? 0 : 1);
         CHECK(farm.held() == (version < 4 ? Weapon::Scythe : Weapon::Hammer)); // the scythe, before there was a choice
         CHECK_EQ(farm.weapon(), 1);
-        // Level 2 is open in the later saves: those rooms were cleared before there were skill points.
-        CHECK_EQ(farm.skill_points(), version < 3 ? 0 : 1);
-        CHECK(farm.skill() == Skill::None);
+        // Level 2 is open in the later saves: those rooms were cleared before there were skill points. Version 5
+        // has 90 experience (a level, so a second point) and has spent both, on Ward and Bash.
+        CHECK_EQ(farm.xp(), version < 5 ? 0 : 90);
+        CHECK_EQ(farm.skill_points(), version < 3 ? 0 : version < 5 ? 1 : 0);
+        CHECK(farm.skill() == (version < 5 ? Skill::None : Skill::Ward));
+        CHECK(farm.active() == (version < 5 ? Active::None : Active::Bash));
         CHECK(std::any_of(farm.plots().begin(), farm.plots().end(), [](const Plot &p) { return p.planted; }));
     }
 }

@@ -12,6 +12,7 @@ const MESSAGE_STEPS := 100
 var sim: WorldSim
 var prompt := ""      ## a line at the bottom, e.g. what the interact button does here
 var rope_button := ""
+var active_button := ""
 var fighting := false ## shows health and the wave instead of the day and the money
 var farm: FarmSim
 var goal := ""
@@ -132,6 +133,12 @@ func _draw_fight(screen: Vector2) -> void:
 	_text(Vector2(56, 28), rope, Color.WHITE if ready >= 1.0 else Color(1, 1, 1, 0.5))
 	if sim.is_guarding():
 		draw_rect(Rect2(8, 28, 44, 3), Color("9fd4ff"))
+	if sim.get_active() != WorldSim.ACTIVE_NONE:  # R2: its pause runs out like the rope's
+		var r2 := sim.get_active_ready()
+		draw_rect(Rect2(8, 33, 44, 5), DARK)
+		draw_rect(Rect2(9, 34, 42 * r2, 3), Color("e0c060") if r2 >= 1.0 else Color("6e6040"))
+		_text(Vector2(56, 40), "%s  %s" % [active_button, Trade.ACTIVES[sim.get_active()][0]],
+				Color.WHITE if r2 >= 1.0 else Color(1, 1, 1, 0.5))
 
 	var boss := sim.get_boss()
 	if boss.y > 0:  # two cuts, the knot, then the harvest

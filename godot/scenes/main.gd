@@ -134,6 +134,7 @@ var _muted := {}
 var _after_talk := Callable()
 var _training_weapon := WorldSim.WEAPON_SCYTHE  # what Ben took along, unless he changed it at the rack
 var _training_skill := WorldSim.SKILL_NONE      # what he has learned, unless he tries another at the banner
+var _training_active := WorldSim.ACTIVE_NONE    # the same for R2
 var _practice := 0         # 1 + ENEMY_*: training against the kind that finished him, 0: the usual waves
 var _sleep_after_training := false  # he practises after a defeat: leaving the training room ends the day
 var _defeat := []          # lines of what happened, shown while he lies there
@@ -253,13 +254,14 @@ func enter(map_name: String, game_seed := -1) -> void:
 	if map_name not in [TRAINING, BOSS]:
 		_training_weapon = farm.get_held_weapon()
 		_training_skill = farm.get_skill()
+		_training_active = farm.get_active()
 		_practice = 0
 	var problem := sim.load_map(text, game_seed)
 	if map_name in [TRAINING, BOSS]:
 		# Her fight from training takes a full flask along if Ben has pepper oil; it costs him none.
 		problem = sim.load_training(text, game_seed, farm.get_weapon(), _training_weapon, _training_skill,
 				_practice if map_name == TRAINING else 0,
-				3 if map_name == BOSS and farm.get_count(FarmSim.OIL) > 0 else 0)
+				3 if map_name == BOSS and farm.get_count(FarmSim.OIL) > 0 else 0, _training_active)
 	_build(map_name, problem)
 
 
@@ -299,17 +301,27 @@ func next_room() -> void:
 ## Up the rope with everything he found.
 func climb_up() -> void:
 	var before := farm.get_depth()
+	var level := farm.get_level()
 	farm.end_run(sim, false)
 	enter(FARM)
 	Music.play(_song_here(), area, CLIMB_FADE)
 	hud.say("%s is open now" % _floor_name(farm.get_depth()) if farm.get_depth() > before else "Home again")
+	_say_level(level)
 	_tell_home()
+
+
+## After a run: a level of experience gained is a skill point.
+func _say_level(before: int) -> void:
+	if farm.get_level() > before:
+		hud.say("Level %d! A skill point: choose it in the bag" % (farm.get_level() + 1))
+		sfx.play("upgrade", 0.0)
 
 
 ## The training room against the kind that finished him, before the day ends. What he kept is settled.
 func practise(kind: int) -> void:
 	_training_weapon = farm.get_held_weapon()
 	_training_skill = farm.get_skill()
+	_training_active = farm.get_active()
 	_practice = kind + 1
 	_sleep_after_training = true
 	enter(TRAINING)
@@ -417,7 +429,7 @@ func _open_anvil() -> void:
 
 
 func open_skills() -> void:
-	menu.open(trade.skills(), trade.skills_title, 300)
+	menu.open(trade.skills(), trade.skills_title, 440)
 
 
 ## The thief's way on the second morning, until Ben has found it: from the stove out of the door, and from the
@@ -544,6 +556,8 @@ func _physics_process(_delta: float) -> void:
 		buttons |= WorldSim.BUTTON_DODGE
 	if _pressed("skill_1") and area not in [TOWN, HOME]:
 		buttons |= WorldSim.BUTTON_HITCH
+	if _pressed("skill_2") and area not in [TOWN, HOME]:
+		buttons |= WorldSim.BUTTON_ACTIVE
 	if _pressed("potion"):
 		buttons |= Items.FOOD_BUTTONS[_food]
 	if aim.is_zero_approx() and pointer.is_finite():
@@ -581,7 +595,7 @@ func _pressed(action: String) -> bool:
 
 ## Confirming in a menu must not also swing the scythe.
 func _mute_held() -> void:
-	for action in ["attack", "dodge", "skill_1", "interact", "potion"]:
+	for action in ["attack", "dodge", "skill_1", "skill_2", "interact", "potion"]:
 		if Input.is_action_pressed(action):
 			_muted[action] = true
 
@@ -716,6 +730,7 @@ func _repair_well(stars: int) -> void:
 func _offer(controls: Node) -> void:
 	hud.prompt = ""
 	hud.rope_button = controls.label("skill_1")
+	hud.active_button = controls.label("skill_2")
 	if sim.get_player_state() == WorldSim.STATE_DEAD:
 		if sim.get_player_timer() < DEAD_STEPS:
 			_mute_held()  # still hammering the button from the fight
@@ -749,7 +764,9 @@ func _offer_defeat(controls: Node) -> void:
 	var kind := sim.get_last_hurt_by()
 	if _defeat.is_empty():
 		_defeat = _defeat_lines(kind)
+		var level := farm.get_level()
 		farm.end_run(sim, true)  # what he keeps is settled now, whatever he does next
+		_say_level(level)
 	hud.note = _defeat
 	hud.prompt = "%s: wake up at home" % controls.label("attack")
 	var practice := kind >= 0 and kind < WorldSim.WAVE_KINDS  # roots do not come in waves
@@ -901,8 +918,10 @@ func _offer_cellar() -> Array:
 		return ["train with the %s" % Trade.WEAPONS[(_training_weapon + 1) % WorldSim.WEAPON_COUNT].to_lower(),
 				_swap_training_weapon]
 	if area == TRAINING and sim.near_tile(BANNER, REACH):
-		var next := (_training_skill + 1) % WorldSim.SKILL_COUNT
-		return ["try %s" % Trade.SKILLS[next][0].to_lower() if next else "try without a skill", _swap_training_skill]
+		var next := (_training_try() + 1) % TRAINING_TRIES
+		var name: String = Trade.SKILLS[next][0] if next < WorldSim.SKILL_COUNT \
+				else Trade.ACTIVES[next - WorldSim.SKILL_COUNT + 1][0]
+		return ["try %s" % name.to_lower() if next else "try without a skill", _swap_training_skill]
 	if sim.get_room() == 0 or not sim.is_room_clear():
 		return []
 	if sim.near_tile(DOOR, REACH):
@@ -914,10 +933,25 @@ func _offer_cellar() -> Array:
 
 ## Every skill can be tried here before the point is spent, and the waves begin again.
 func _swap_training_skill() -> void:
-	_training_skill = (_training_skill + 1) % WorldSim.SKILL_COUNT
+	var next := (_training_try() + 1) % TRAINING_TRIES
+	_training_skill = next if next < WorldSim.SKILL_COUNT else WorldSim.SKILL_NONE
+	_training_active = next - WorldSim.SKILL_COUNT + 1 if next >= WorldSim.SKILL_COUNT else WorldSim.ACTIVE_NONE
 	enter(TRAINING)
 	sfx.play("pickup")
-	hud.say("%s: %s" % Trade.SKILLS[_training_skill])
+	if _training_active != WorldSim.ACTIVE_NONE:
+		hud.say("%s (%s): %s" % [Trade.ACTIVES[_training_active][0], hud.active_button, Trade.ACTIVES[_training_active][1]])
+	else:
+		hud.say("%s: %s" % Trade.SKILLS[_training_skill])
+
+
+## At the banner one skill is tried at a time: none, the three of the rope, then the three of R2.
+const TRAINING_TRIES := WorldSim.SKILL_COUNT + WorldSim.ACTIVE_COUNT - 1
+
+
+func _training_try() -> int:
+	if _training_active != WorldSim.ACTIVE_NONE and _training_skill == WorldSim.SKILL_NONE:
+		return WorldSim.SKILL_COUNT + _training_active - 1
+	return _training_skill
 
 
 ## Here it costs nothing: every weapon, from the start, one after the other, and the waves begin again.
@@ -1112,6 +1146,29 @@ func _react() -> void:
 			WorldSim.EVENT_BLOCK when value == 1:  # wood: the basket, or a root that does not lie there
 				sfx.play("thud")
 				_fight_fx.burst(at, BARK, 4, 60.0, 2.0)
+			WorldSim.EVENT_COUNTER when value == 1:  # a blow fell into the stance: answered
+				sfx.play("guard")
+				_fight_fx.number(at, "countered", FightFx.CUT)
+				_fight_fx.ring(at, FightFx.CUT, 26.0, 12, 2.0)
+				_fight_fx.burst(at, SPARK, 12, 150.0)
+				_lights.flash(at, SPARK, 0.6, 10)
+				_jolt(3.0, 60, 0.7)
+			WorldSim.EVENT_COUNTER:
+				sfx.play("brace")
+			WorldSim.EVENT_BASH:
+				sfx.play("smash")
+				_fight_fx.ring(at, WARD, 34.0, 14, 3.0)
+				_fight_fx.spray(at, sim.get_player_direction().angle(), DUST, 14, 170.0, 0.7, 3.0)
+				_jolt(5.0, 70, 0.8)
+			WorldSim.EVENT_SPORES:
+				sfx.play("burst")
+				_fight_fx.burst(at, SPORES, 30, 110.0, 4.0)
+				_fight_fx.ring(at, SPORES, float(sim.get_spore_reach()) * 1.6, 20, 2.5)
+				_jolt(2.0, 40, 0.4)
+			WorldSim.EVENT_FIZZLE:
+				sfx.play("pop")
+				_fight_fx.number(at, "cough", SPORES)
+				_fight_fx.burst(at, SPORES, 8, 60.0, 2.0)
 			WorldSim.EVENT_INTERRUPT:  # the sword struck first: the attack is broken off
 				sfx.play("guard")
 				_fight_fx.number(at, "broken", SPARK)

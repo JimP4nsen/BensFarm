@@ -177,6 +177,15 @@ void FarmSim::_bind_methods() {
     BIND(get_skill);
     BIND(get_kept_after_defeat, "number");
     BIND(get_skill_points);
+    BIND(get_active);
+    BIND(learn_active, "active");
+    BIND(knows_skill, "skill");
+    BIND(knows_active, "active");
+    BIND(use_skill, "skill");
+    BIND(use_active, "active");
+    BIND(get_xp);
+    BIND(get_level);
+    BIND(get_level_progress);
     BIND(learn_skill, "skill");
     BIND(get_upgrade_price);
     BIND(load_story, "text");
