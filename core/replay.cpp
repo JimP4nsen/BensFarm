@@ -14,7 +14,7 @@ std::string format_replay(const Replay &replay) {
         << static_cast<int>(s.slots[0]) << ' ' << s.xp << ' ' << static_cast<int>(s.slots[1]) << ' '
         << static_cast<int>(s.slots[2]) << ' ' << static_cast<int>(s.skill_variant);
     for (std::size_t i = 1; i < kActiveCount; ++i) out << ' ' << static_cast<int>(s.variants[i]);
-    out << ' ' << s.special << ' ' << s.mastery << '\n';
+    out << ' ' << s.special << ' ' << s.mastery << ' ' << s.food[3] << ' ' << s.crate_potion << '\n';
     std::istringstream map(replay.map);
     for (std::string row; std::getline(map, row);) {
         if (!row.empty() && row.back() == '\r') row.pop_back();
@@ -78,6 +78,8 @@ std::string parse_replay(std::string_view text, Replay &out) {
             if (words >> special && (special < 0 || special > 1)) return problem + "unknown special";
             s.special = special == 1;
             words >> s.mastery;
+            words >> s.food[3]; // older replays carry no potion
+            words >> s.crate_potion;
             s.held = static_cast<Weapon>(held);
             s.skill = static_cast<Skill>(skill);
             words.clear();

@@ -248,6 +248,33 @@ node fence_planted
   : Then every bud turns towards the field, as if somebody had called its name.
   Ben: Tomorrow, then.
 
+# Stamina: yesterday Ben worked until he fell. Dr. Aas found him and carried him home; Farm::collapse took her fee
+# (a fifth of his coins), the game says how much. Told when he wakes, after the morning.
+node collapsed
+  [!today_collapsed] end
+  [today_told_collapsed] end
+  set today_told_collapsed
+  [!met_aas] goto collapsed_note
+  [aas_carried] goto collapsed_again
+  set aas_carried
+  : Ben wakes in his own bed with his boots still on. There is a wet cloth on his forehead and a glass of water by the bed.
+  Dr. Aas: Awake. Good. You were lying face down in your field, arguing with a carrot. The carrot was winning.
+  Dr. Aas: I carried you home. You are heavier than you look. My fee is out of your purse; the carrying was extra.
+  [met_lunch] : Lunch sits at the foot of the bed, holding one of Ben's boots like something it has won.
+  Dr. Aas: Eat something at your table before you work, and stop before your hands do. Good day.
+
+node collapsed_again
+  : Ben wakes in his own bed again. The glass of water is there again. Beside it stands a smaller one, labelled IN CASE.
+  Dr. Aas: Twice. I have started a chart about you. Eat. Rest. Stop before you fall over, not after.
+  [met_lunch] : Lunch has both boots this time.
+  Dr. Aas: The fee is the same. My back is not.
+
+node collapsed_note
+  : Ben wakes in his own bed with his boots still on. He does not remember the way home.
+  : On the table lies a note in a tidy, slanting hand.
+  The note: Found you in your field. Carried you home. Fee taken from your purse.
+  The note: Eat, then work, then sleep. In that order. S. Aas, apothecary.
+
 node morning_hedge
   set told_hedge
   sound grow

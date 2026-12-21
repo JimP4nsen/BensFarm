@@ -41,9 +41,13 @@ std::string World::load_map(std::string_view text, std::uint64_t seed, const Set
     const Vec start = place_on(map_.spawn_x(), map_.spawn_y());
     player_.x = start.x;
     player_.y = start.y;
+    Rng crate_rng(seed ^ 0x4352415445ull);
     for (int y = 0; y < map_.height(); ++y) {
         for (int x = 0; x < map_.width(); ++x) {
             const char tile = map_.at(x, y);
+            if (setup_.room > 0 && tile == '%') {
+                crates_.push_back({x, y, static_cast<int>(crate_rng.uniform(0, 99)), place_on(x, y)});
+            }
             if (tile == 'e') gates_.push_back(place_on(x, y));
             if (tile >= '5' && tile <= '9') {
                 Walker walker;
@@ -178,6 +182,11 @@ void World::freeze(int steps) {
 }
 
 // A body covers [x - half_width, x + half_width) and [y - height, y).
+bool World::player_overlaps_tile(int x, int y) const {
+    return x >= tile_of(player_.x - kBodyHalfWidth) && x <= tile_of(player_.x + kBodyHalfWidth - 1) &&
+           y >= tile_of(player_.y - kBodyHeight) && y <= tile_of(player_.y - 1);
+}
+
 bool World::move_x(int &x, int y, int dx, int half_width, int height) const {
     if (dx == 0) return true;
     x += dx;
@@ -306,6 +315,23 @@ void World::drop_food(int food, Vec at) {
     pickups_.push_back({next_id_++, Loot::Ore, food, at.x, at.y});
 }
 
+void World::break_crate(const Crate &crate) {
+    map_.break_crate(crate.x, crate.y);
+    event(EventType::CrateBreak, crate.at);
+    // Keep crate loot from changing the enemy IDs used for steering around obstacles.
+    const int id = -1 - crate.y * map_.width() - crate.x;
+    Loot loot = Loot::Ore;
+    int food = -1;
+    if (crate.roll < 10 && !setup_.crate_potion) {
+        setup_.crate_potion = true;
+        food = static_cast<int>(Food::HealthPotion);
+    } else if (crate.roll >= 45) {
+        if (crate.roll >= 65) return;
+        loot = Loot::Compost;
+    }
+    pickups_.push_back({id, loot, food, crate.at.x, crate.at.y});
+}
+
 int World::level() const { return floor_spec(setup_.depth).level; }
 
 void World::step_pickups() {
@@ -381,9 +407,17 @@ std::uint64_t World::checksum() const {
     add_int(player_.land.x);
     add_int(player_.land.y);
     add_int(wave_);
-    for (const int count : setup_.food) add_int(count);
+    for (std::size_t i = 0; i < static_cast<std::size_t>(Food::HealthPotion); ++i) add_int(setup_.food[i]);
     add_int(setup_.oiled);
+    // Keep the checksum of replays recorded before potions.
+    if (const int potions = setup_.food[static_cast<std::size_t>(Food::HealthPotion)]; potions != 0) add_int(potions);
     for (const int count : setup_.loot) add_int(count);
+    if (setup_.crate_potion) add_int(1);
+    for (const Crate &crate : crates_) {
+        add_int(crate.x);
+        add_int(crate.y);
+        add_int(crate.roll);
+    }
     add_int(static_cast<int>(pickups_.size()));
     for (const Enemy &e : enemies_) {
         add_int(e.id);

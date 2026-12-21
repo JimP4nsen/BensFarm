@@ -33,6 +33,7 @@ inline constexpr int kOilBlade = 32;
 inline constexpr int kActive = 64; // R2
 // The buttons of the three slots: R2, L1, L2.
 inline constexpr std::array<int, kSlots> kSlotButtons{kActive, 128, 256};
+inline constexpr int kDrinkPotion = 512;
 
 struct Input {
     int x = 0; // -kAxisMax..kAxisMax, right is positive
@@ -65,6 +66,7 @@ struct Setup {
     std::array<Variant, kActiveCount> variants{};   // of each move, by Active
     bool special = false; // he knows the special attack of the weapon he holds
     int mastery = 0;      // damage of that weapon's blows that landed in this run, counted at home
+    bool crate_potion = false; // a crate has already dropped a potion in this run
 
     Variant variant(Active move) const { return variants[static_cast<std::size_t>(move)]; }
 
@@ -277,6 +279,7 @@ enum class EventType : std::uint8_t {
     Jam,        // it jammed on a frame: he strains at the chain and can be hurt; at the stone
     Haul,       // he hauls it back up its furrow; at the stone
     Splash,     // Ben steps into water (value 0) or out of it (value 1); at him
+    CrateBreak,
 };
 
 struct Event {
@@ -299,6 +302,8 @@ public:
     void step(Input input);
 
     const TileMap &map() const { return map_; }
+    bool change_meadow(int x, int y, char tile) { return map_.change_meadow(x, y, tile); }
+    bool player_overlaps_tile(int x, int y) const;
     const Player &player() const { return player_; }
     const std::vector<Enemy> &enemies() const { return enemies_; }
     const std::vector<Shot> &shots() const { return shots_; }
@@ -366,6 +371,8 @@ public:
     void no_crits() { crit_chance_ = 0; } // for tests that count damage exactly; the dice are not rolled then
     void drop(Loot kind, Vec at);
     void drop_food(int food, Vec at);
+    struct Crate { int x, y, roll; Vec at; };
+    void break_crate(const Crate &crate);
 
 private:
     // player.cpp
@@ -470,6 +477,7 @@ private:
     std::vector<Shot> shots_;
     std::vector<Event> events_;
     std::vector<Pickup> pickups_;
+    std::vector<Crate> crates_;
     std::vector<Walker> walkers_;
     Setup setup_; // health is in player_
     Rng rng_;

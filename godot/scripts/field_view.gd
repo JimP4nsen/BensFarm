@@ -6,6 +6,7 @@ const TILE := MapView.TILE
 const CROPS := preload("res://art/crops.png")
 const FRAME := Vector2(32, 36)
 const NOWHERE := Vector2i(-1, -1)
+const CROP_LEAN := 0.04  # in the wind (NatureView.sway)
 
 static var _damp_soil: ImageTexture
 
@@ -69,6 +70,7 @@ func _add_plant(tile: Vector2i) -> Sprite2D:
 	sprite.offset = Vector2(-FRAME.x / 2.0, -FRAME.y)
 	sprite.scale = Vector2.ONE * MapView.DETAIL_SCALE
 	sprite.position = Vector2(tile.x + 0.5, tile.y + 1) * TILE
+	sprite.material = NatureView.sway(CROP_LEAN)
 	_things.add_child(sprite)
 	return sprite
 

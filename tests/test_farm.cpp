@@ -104,6 +104,189 @@ TEST(a_new_farm_takes_its_field_from_the_map) {
     CHECK_EQ(farm.day(), 1);
 }
 
+TEST(reclaimed_meadow_keeps_resources_crops_and_partial_work_after_reload) {
+    const std::string text = "#######\r\n#@?0\\.#\r\n#######\r\n";
+    TileMap map;
+    CHECK(map.load(text).empty());
+    Farm farm;
+    farm.start(map);
+    CHECK(farm.work(1, 1, Item::CarrotSeed) == Work::None);
+    for (int i = 0; i < 3; ++i) CHECK(farm.work(2, 1, Item::CarrotSeed) == Work::Chop);
+    CHECK_EQ(farm.count(Item::Wood), 3);
+    CHECK(farm.work(2, 1, Item::CarrotSeed, Work::Chop) == Work::None);
+    CHECK(farm.work(2, 1, Item::CarrotSeed) == Work::Till);
+    CHECK(farm.work(2, 1, Item::CarrotSeed) == Work::Plant);
+    CHECK(farm.work(2, 1, Item::CarrotSeed) == Work::Water);
+    CHECK(farm.work(4, 1, Item::CarrotSeed) == Work::Till);
+    CHECK(farm.work(3, 1, Item::CarrotSeed) == Work::BreakRock);
+    farm.sleep();
+    Farm loaded;
+    CHECK(loaded.load(farm.save(), map).empty());
+    CHECK(loaded == farm);
+    CHECK(loaded.work_at(4, 1, Item::CarrotSeed) == Work::Plant);
+    CHECK(loaded.work(3, 1, Item::CarrotSeed) == Work::BreakRock);
+    CHECK_EQ(loaded.count(Item::Stone), 2);
+    TileMap shaped;
+    CHECK(shaped.load(shape_farm(loaded, text)).empty());
+    CHECK(shaped.soil(2, 1) && shaped.soil(4, 1) && !shaped.solid(3, 1));
+}
+
+TEST(buildings_use_clear_meadow_and_refund_their_cost_on_removal) {
+    const std::string text = "########\n#@\\?\\\\.#\n########\n";
+    TileMap map;
+    CHECK(map.load(text).empty());
+    Farm farm;
+    farm.start(map);
+    CHECK(!farm.build(2, 1, Build::Fence));
+    farm.add(Item::Wood, 3);
+    farm.add(Item::Stone, 1);
+    CHECK(!farm.build(3, 1, Build::Fence));
+    CHECK(farm.work(4, 1, Item::CarrotSeed) == Work::Till);
+    CHECK(!farm.build(4, 1, Build::Path));
+    CHECK(farm.build(2, 1, Build::Fence));
+    CHECK(!farm.build(2, 1, Build::Gate));
+    CHECK(farm.build(5, 1, Build::Path));
+    CHECK_EQ(farm.count(Item::Stone), 0);
+    CHECK(farm.build(2, 1, Build::Remove));
+    CHECK(farm.build(2, 1, Build::Gate));
+    CHECK_EQ(farm.count(Item::Wood), 1);
+    Farm loaded;
+    CHECK(loaded.load(farm.save(), map).empty());
+    CHECK(loaded == farm);
+    CHECK(loaded.work_at(2, 1, Item::CarrotSeed) == Work::None);
+    CHECK(map.load(shape_farm(loaded, text)).empty());
+    CHECK_EQ(map.at(2, 1), '\'');
+    CHECK(!map.solid(2, 1));
+    CHECK_EQ(map.at(5, 1), ',');
+    CHECK(loaded.build(5, 1, Build::Remove));
+    CHECK_EQ(loaded.count(Item::Stone), 1);
+}
+
+TEST(fences_preserve_a_walkable_route_through_the_meadow) {
+    TileMap map;
+    CHECK(map.load("#######\n#..#..#\n#@.\\..#\n#..#..#\n#######\n").empty());
+    CHECK(!map.fence_preserves_access(3, 2));
+    CHECK(!map.fence_preserves_access(2, 2));
+    CHECK(map.fence_preserves_access(2, 1));
+    CHECK(map.change_meadow(3, 2, '\''));
+    CHECK(!map.solid(3, 2));
+}
+
+TEST(the_coop_lays_eggs_in_the_morning_and_keeps_them_when_moved) {
+    const std::string text = "#######\n#@\\\\\\.#\n#######\n";
+    TileMap map;
+    CHECK(map.load(text).empty());
+    Farm farm;
+    farm.start(map);
+    farm.add(Item::Wood, 18);
+    CHECK(farm.build(2, 1, Build::Coop));
+    CHECK(!farm.build(3, 1, Build::Coop));
+    CHECK_EQ(farm.count(Item::Wood), 9);
+    CHECK_EQ(farm.collect_eggs(), 0);
+    farm.sleep();
+    CHECK_EQ(farm.coop_eggs(), 2);
+    CHECK(farm.build(2, 1, Build::Remove));
+    farm.sleep();
+    CHECK_EQ(farm.coop_eggs(), 2);
+    CHECK_EQ(farm.collect_eggs(), 0);
+    CHECK(farm.build(3, 1, Build::Coop));
+    for (int day = 0; day < 4; ++day) farm.sleep();
+    Farm loaded;
+    CHECK(loaded.load(farm.save(), map).empty());
+    CHECK(loaded == farm);
+    CHECK_EQ(loaded.collect_eggs(), kEggBasket);
+    CHECK_EQ(loaded.collect_eggs(), 0);
+    CHECK(loaded.sell(Item::Egg, 2));
+    CHECK_EQ(loaded.count(Item::Egg), kEggBasket - 2);
+    CHECK_EQ(loaded.money(), kStartMoney + 12);
+}
+
+TEST(rain_waters_existing_and_new_crops_without_spending_the_can) {
+    Farm farm = small_farm();
+    for (int day = 1; day < 5; ++day) {
+        CHECK(!farm.raining());
+        farm.sleep();
+    }
+    CHECK(farm.raining());
+    CHECK(!farm.thirsty(4, 1));
+    CHECK(farm.work(1, 1, Item::CarrotSeed) == Work::Plant);
+    CHECK(!farm.thirsty(1, 1));
+    CHECK_EQ(farm.water(), kCan);
+    Farm loaded;
+    CHECK(loaded.load(farm.save(), small_map()).empty());
+    CHECK(loaded == farm);
+    loaded.sleep();
+    CHECK(!loaded.raining());
+    CHECK_EQ(plot_at(loaded, 1).grown, 1);
+    CHECK(plot_at(loaded, 4).ripe());
+}
+
+TEST(apple_trees_age_and_replenish_fruit_after_reload) {
+    const std::string text = "#####\n#@\\.#\n#####\n";
+    TileMap map;
+    CHECK(map.load(text).empty());
+    Farm farm;
+    farm.start(map);
+    CHECK(farm.buy(Item::Sapling, 1));
+    CHECK(farm.build(2, 1, Build::AppleTree));
+    CHECK_EQ(farm.count(Item::Sapling), 0);
+    CHECK_EQ(farm.apple_stage(2, 1), 0);
+    for (int day = 0; day < 3; ++day) farm.sleep();
+    CHECK_EQ(farm.apple_stage(2, 1), 1);
+    Farm loaded;
+    CHECK(loaded.load(farm.save(), map).empty());
+    CHECK(loaded == farm);
+    loaded.sleep();
+    CHECK_EQ(loaded.apple_stage(2, 1), 2);
+    CHECK(loaded.work(2, 1, Item::CarrotSeed) == Work::PickApples);
+    CHECK_EQ(loaded.count(Item::Apple), kAppleYield);
+    CHECK(loaded.work(2, 1, Item::CarrotSeed) == Work::None);
+    loaded.sleep();
+    loaded.sleep();
+    CHECK_EQ(loaded.apple_stage(2, 1), 2);
+    CHECK(loaded.sell(Item::Apple, 1));
+    CHECK_EQ(loaded.money(), 9);
+    CHECK(loaded.build(2, 1, Build::Remove));
+    CHECK_EQ(loaded.count(Item::Sapling), 1);
+    CHECK(loaded.build(2, 1, Build::AppleTree));
+    CHECK_EQ(loaded.apple_stage(2, 1), 0);
+}
+
+TEST(preserving_shed_processes_one_batch_overnight_and_keeps_it_in_the_save) {
+    const std::string text = "#######\n#@\\\\\\.#\n#######\n";
+    TileMap map;
+    CHECK(map.load(text).empty());
+    Farm farm;
+    farm.start(map);
+    farm.add(Item::Wood, 24);
+    farm.add(Item::Apple, 2);
+    farm.add(Item::Cabbage, 2);
+    CHECK(!farm.start_preserves(Preserve::Jam));
+    CHECK(farm.build(2, 1, Build::PreservingShed));
+    CHECK(!farm.build(3, 1, Build::PreservingShed));
+    CHECK_EQ(farm.count(Item::Wood), 12);
+    CHECK(farm.start_preserves(Preserve::Jam));
+    CHECK_EQ(farm.count(Item::Apple), 0);
+    CHECK(!farm.start_preserves(Preserve::Pickles));
+    CHECK(!farm.build(2, 1, Build::Remove));
+    CHECK(!farm.collect_preserves());
+    Farm loaded;
+    CHECK(loaded.load(farm.save(), map).empty());
+    CHECK(loaded == farm);
+    loaded.sleep();
+    CHECK(loaded.preserves_ready());
+    CHECK(loaded.collect_preserves() == Item::AppleJam);
+    CHECK(!loaded.collect_preserves());
+    CHECK(loaded.start_preserves(Preserve::Pickles));
+    loaded.sleep();
+    CHECK(loaded.collect_preserves() == Item::PickledCabbage);
+    CHECK(loaded.sell(Item::AppleJam, 1));
+    CHECK(loaded.sell(Item::PickledCabbage, 1));
+    CHECK_EQ(loaded.money(), kStartMoney + 29 + 54);
+    CHECK(loaded.build(2, 1, Build::Remove));
+    CHECK_EQ(loaded.count(Item::Wood), 24);
+}
+
 TEST(plant_water_harvest) {
     Farm farm = small_farm();
     const int seeds = farm.count(Item::CarrotSeed);
@@ -122,7 +305,10 @@ TEST(plant_water_harvest) {
 
 TEST(dry_plants_wait) {
     Farm farm = small_farm();
-    for (int day = 0; day < 5; ++day) farm.sleep();
+    for (int day = 1; day < 5; ++day) {
+        CHECK(!farm.raining());
+        farm.sleep();
+    }
     CHECK(plot_at(farm, 4).planted);
     CHECK_EQ(plot_at(farm, 4).grown, 1);
 }
@@ -141,6 +327,80 @@ TEST(the_can_runs_dry_and_can_be_filled) {
     CHECK_EQ(farm.water(), kCan);
     CHECK(farm.work(kCan, 0, Item::CarrotSeed) == Work::Water);
 }
+
+TEST(work_tires_ben_until_he_collapses_and_sleep_makes_him_fresh) {
+    TileMap map;
+    CHECK(map.load("#############\n#@??????????#\n#############\n").empty()); // eleven trees
+    Farm farm;
+    farm.start(map);
+    farm.add_money(100 - kStartMoney);
+    CHECK_EQ(farm.stamina(), kStamina);
+    int chops = 0;
+    for (int x = 2; x <= 12; ++x) {
+        while (farm.work(x, 1, Item::CarrotSeed, Work::Chop) == Work::Chop) ++chops;
+    }
+    CHECK_EQ(chops, kStamina / kWorkCost[static_cast<std::size_t>(Work::Chop)]);
+    CHECK(farm.exhausted());
+    CHECK(farm.work_at(10, 1, Item::CarrotSeed) == Work::None); // not even the next blow
+    CHECK(farm.work_at(2, 1, Item::CarrotSeed) == Work::None);  // nor the cleared ground
+    CHECK_EQ(farm.count(Item::Wood), chops / 3 * 3);
+
+    // A save in the middle of the day keeps how tired he is.
+    Farm loaded;
+    CHECK(loaded.load(farm.save(), map).empty());
+    CHECK(loaded == farm);
+
+    CHECK_EQ(farm.collapse(), 20); // a fifth of his 100 coins
+    CHECK_EQ(farm.money(), 80);
+    CHECK_EQ(farm.day(), 2);
+    CHECK_EQ(farm.minute(), kMorning);
+    CHECK_EQ(farm.stamina(), kStamina);
+    CHECK(farm.flag("today_collapsed")); // the story tells who carried him home
+    CHECK(farm.work_at(10, 1, Item::CarrotSeed) == Work::Chop);
+    farm.sleep();
+    CHECK(!farm.flag("today_collapsed"));
+
+    farm.add_money(1000);
+    CHECK_EQ(farm.collapse(), kCollapseMost);
+    farm.work(10, 1, Item::CarrotSeed);
+    CHECK(farm.stamina() < kStamina);
+    farm.sleep();
+    CHECK_EQ(farm.stamina(), kStamina);
+}
+
+TEST(food_eaten_at_home_gives_stamina_back) {
+    Farm farm = small_farm();
+    farm.add(Item::Carrot, 2);
+    CHECK(!farm.can_eat(Item::Carrot)); // rested: nothing to gain
+    CHECK(farm.work(1, 1, Item::CarrotSeed) == Work::Plant);
+    CHECK(farm.work(4, 1, Item::CarrotSeed) == Work::Water);
+    CHECK_EQ(farm.stamina(), kStamina - 2);
+    CHECK(farm.eat(Item::Carrot));
+    CHECK_EQ(farm.stamina(), kStamina); // never more than full
+    CHECK_EQ(farm.count(Item::Carrot), 1);
+    CHECK(!farm.eat(Item::Carrot));
+
+    TileMap trees;
+    CHECK(trees.load("########\n#@?????#\n########\n").empty());
+    Farm tired;
+    tired.start(trees);
+    for (int x = 2; x <= 6; ++x) {
+        while (tired.work(x, 1, Item::CarrotSeed, Work::Chop) == Work::Chop) {}
+    }
+    const int left = tired.stamina();
+    tired.add(Item::AppleJam, 1);
+    tired.add(Item::Pepper, 1);
+    tired.add(Item::Ore, 1);
+    CHECK(!tired.eat(Item::Pepper) && !tired.eat(Item::Ore)); // not food for the table
+    CHECK(tired.eat(Item::AppleJam));
+    CHECK_EQ(tired.stamina(), left + kFoodStamina[static_cast<std::size_t>(Item::AppleJam)]);
+    CHECK_EQ(tired.count(Item::AppleJam), 0);
+}
+
+// Planting, watering and harvesting a can's worth of plots: the field alone never tires him out.
+static_assert(kStamina - kCan * (kWorkCost[static_cast<std::size_t>(Work::Plant)] +
+                                 kWorkCost[static_cast<std::size_t>(Work::Water)] +
+                                 kWorkCost[static_cast<std::size_t>(Work::Harvest)]) > kTired);
 
 TEST(the_cellar_opens_floor_by_floor) {
     Farm farm = small_farm();
@@ -549,9 +809,15 @@ TEST(points_buy_skills_for_both_buttons_and_the_bag_chooses_which_is_on_them) {
     left.xp = kLevels[2]; // three levels: four points in all
     farm.end_run(left, false);
     CHECK_EQ(farm.skill_points(), 4);
+    // The tree: a branch's first move needs its rope skill, its second move the first.
+    CHECK(!farm.unlocked(Active::Spores) && !farm.learn(Active::Spores));
+    CHECK(farm.learn(Skill::Wild));
+    CHECK(farm.unlocked(Active::Spores) && !farm.unlocked(Active::Seedling) && !farm.unlocked(Active::Counter));
+    CHECK(farm.needs(Active::Seedling).active == Active::Spores && farm.needs(Active::Bash).skill == Skill::Ward);
     CHECK(farm.learn(Active::Spores));
     CHECK(!farm.learn(Active::Spores)); // known
-    CHECK(farm.active() == Active::Spores && farm.skill() == Skill::None);
+    CHECK(farm.unlocked(Active::Seedling));
+    CHECK(farm.active() == Active::Spores && farm.skill() == Skill::Wild);
     CHECK(farm.learn(Skill::Blade));
     CHECK(farm.learn(Active::Counter));
     CHECK(farm.active() == Active::Spores && farm.slots()[1] == Active::Counter); // onto the first free button
@@ -561,7 +827,7 @@ TEST(points_buy_skills_for_both_buttons_and_the_bag_chooses_which_is_on_them) {
     CHECK(farm.active() == Active::Spores);
     CHECK(!farm.use(Active::Bash)); // not learned
     CHECK(!farm.use(Skill::Ward));
-    CHECK_EQ(farm.skill_points(), 1);
+    CHECK_EQ(farm.skill_points(), 0);
     farm.sleep();
     const Setup run = farm.begin_run();
     CHECK(run.skill == Skill::Blade && run.slots[0] == Active::Spores);
@@ -573,42 +839,43 @@ TEST(points_buy_skills_for_both_buttons_and_the_bag_chooses_which_is_on_them) {
     // Forgotten, the one on the button goes; the others stay where they are.
     loaded.set_flag("skill_spores", false);
     CHECK(loaded.active() == Active::None && loaded.slots()[1] == Active::Counter);
-    CHECK_EQ(loaded.skill_points(), 2);
+    CHECK_EQ(loaded.skill_points(), 1);
 }
 
 TEST(three_buttons_hold_any_moves_and_a_second_point_makes_a_skill_rank_two) {
     Farm farm = small_farm();
     farm.set_flag("skill_point", true);
     Setup left = farm.begin_run();
-    left.xp = kLevels[5]; // seven points in all
+    left.xp = kLevels[7]; // nine points in all
     farm.end_run(left, false);
-    CHECK_EQ(farm.skill_points(), 7);
-    for (const Active a : {Active::Bleed, Active::Thorns, Active::Seedling, Active::Bash}) CHECK(farm.learn(a));
+    CHECK_EQ(farm.skill_points(), 9);
+    for (const Skill s : {Skill::Blade, Skill::Ward, Skill::Wild}) CHECK(farm.learn(s)); // the roots of the tree
+    CHECK(farm.skill() == Skill::Wild);
+    for (const Active a : {Active::Counter, Active::Bash, Active::Spores, Active::Bleed}) CHECK(farm.learn(a));
     // The first three fill R2, L1, L2; the fourth waits in the bag.
-    CHECK(farm.slots() == (std::array<Active, kSlots>{Active::Bleed, Active::Thorns, Active::Seedling}));
-    CHECK(farm.put(Active::Bash, 2));
-    CHECK(farm.slots() == (std::array<Active, kSlots>{Active::Bleed, Active::Thorns, Active::Bash}));
-    CHECK(farm.put(Active::Bleed, 1)); // R2 and L1 swap
-    CHECK(farm.slots() == (std::array<Active, kSlots>{Active::Thorns, Active::Bleed, Active::Bash}));
-    CHECK(farm.put(Active::Seedling, 0)); // from the bag: Thorns is put away
-    CHECK(farm.slots() == (std::array<Active, kSlots>{Active::Seedling, Active::Bleed, Active::Bash}));
-    CHECK(!farm.put(Active::Counter, 0)); // not learned
-    CHECK(!farm.put(Active::Bash, 3));
+    CHECK(farm.slots() == (std::array<Active, kSlots>{Active::Counter, Active::Bash, Active::Spores}));
+    CHECK(farm.put(Active::Bleed, 2));
+    CHECK(farm.slots() == (std::array<Active, kSlots>{Active::Counter, Active::Bash, Active::Bleed}));
+    CHECK(farm.put(Active::Counter, 1)); // R2 and L1 swap
+    CHECK(farm.slots() == (std::array<Active, kSlots>{Active::Bash, Active::Counter, Active::Bleed}));
+    CHECK(farm.put(Active::Spores, 0)); // from the bag: Bash is put away
+    CHECK(farm.slots() == (std::array<Active, kSlots>{Active::Spores, Active::Counter, Active::Bleed}));
+    CHECK(!farm.put(Active::Thorns, 0)); // not learned
+    CHECK(!farm.put(Active::Bleed, 3));
 
     // Rank 2: a point the first time, then the variants swap for free. Only what he knows.
-    CHECK_EQ(farm.skill_points(), 3);
-    CHECK(!farm.choose(Skill::Blade, Variant::A));
+    CHECK_EQ(farm.skill_points(), 2);
+    CHECK(!farm.choose(Active::Seedling, Variant::A));
     CHECK(farm.choose(Active::Bash, Variant::B));
     CHECK(farm.variant(Active::Bash) == Variant::B);
-    CHECK_EQ(farm.skill_points(), 2);
+    CHECK_EQ(farm.skill_points(), 1);
     CHECK(farm.choose(Active::Bash, Variant::A));
     CHECK(farm.variant(Active::Bash) == Variant::A);
-    CHECK_EQ(farm.skill_points(), 2);
-    CHECK(farm.learn(Skill::Wild));
+    CHECK_EQ(farm.skill_points(), 1);
     CHECK(farm.choose(Skill::Wild, Variant::B));
     CHECK_EQ(farm.skill_points(), 0);
-    CHECK(!farm.choose(Active::Seedling, Variant::A)); // no point left
-    CHECK(farm.variant(Active::Seedling) == Variant::None);
+    CHECK(!farm.choose(Active::Spores, Variant::A)); // no point left
+    CHECK(farm.variant(Active::Spores) == Variant::None);
 
     farm.sleep();
     const Setup run = farm.begin_run();
@@ -682,6 +949,85 @@ TEST(food_works_and_is_not_wasted) {
     for (int i = 0; i < 100; ++i) w.step({0, 0, 0, 0, i % 2 ? kEatPepper : 0});
     CHECK(w.setup().spiced);
     CHECK_EQ(w.setup().food[1], 1); // the second would do nothing
+}
+
+TEST(health_potions_are_brewed_packed_and_used) {
+    Farm farm = small_farm();
+    farm.add(Item::Carrot, 2);
+    CHECK(!farm.brew_health_potion());
+    CHECK_EQ(farm.count(Item::Carrot), 2);
+    farm.add(Item::Apple, 2);
+    CHECK(farm.brew_health_potion());
+    CHECK(farm.brew_health_potion());
+    CHECK_EQ(farm.count(Item::Carrot), 0);
+    CHECK_EQ(farm.count(Item::Apple), 0);
+
+    constexpr auto potion = static_cast<std::size_t>(Food::HealthPotion);
+    const Setup packed = farm.begin_run();
+    CHECK_EQ(packed.food[potion], 1);
+    CHECK_EQ(farm.count(Item::HealthPotion), 1);
+    CHECK_EQ(next_room(packed).food[potion], 1);
+    Farm defeated = farm;
+    defeated.end_run(packed, true);
+    CHECK_EQ(defeated.count(Item::HealthPotion), 2);
+
+    const std::string map = "HHHHH\nH:@:H\nHHHHH\n";
+    const Input drink{0, 0, 0, 0, kDrinkPotion};
+    World world;
+    CHECK(world.load_map(map, 1, packed).empty());
+    world.step(drink);
+    CHECK_EQ(world.setup().food[potion], 1);
+
+    for (const int health : {20, 75}) {
+        Setup wounded = packed;
+        wounded.health = health;
+        CHECK(world.load_map(map, 1, wounded).empty());
+        world.step(drink);
+        CHECK_EQ(world.player().health, std::min(kPlayerHealth, health + kPotionHeal));
+        CHECK_EQ(world.setup().food[potion], 0);
+    }
+    farm.end_run(world.setup(), false);
+    CHECK_EQ(farm.count(Item::HealthPotion), 1);
+}
+
+TEST(cellar_crates_break_once_and_drop_at_most_one_potion_per_run) {
+    constexpr auto potion = static_cast<std::size_t>(Food::HealthPotion);
+    const std::string map = "HHHHHHH\nH:@%::H\nH::::eH\nHHHHHHH\n";
+    Setup setup;
+    setup.room = 1;
+    const auto swing = [](World &w) {
+        int breaks = 0;
+        for (int step = 0; step < 45; ++step) {
+            w.step({0, 0, kAxisMax, 0, step == 0 ? kAttack : 0});
+            for (const Event &e : w.events()) breaks += e.type == EventType::CrateBreak;
+        }
+        return breaks;
+    };
+    bool empty = false;
+    bool materials = false;
+    bool found_potion = false;
+    for (std::uint64_t seed = 1; seed <= 100 && !(empty && materials && found_potion); ++seed) {
+        World world;
+        CHECK(world.load_map(map, seed, setup).empty());
+        CHECK_EQ(world.map().at(3, 1), '%');
+        CHECK_EQ(swing(world), 1);
+        CHECK_EQ(world.map().at(3, 1), ':');
+        CHECK_EQ(swing(world), 0);
+        const Setup left = world.setup();
+        const int loot = left.loot[0] + left.loot[1];
+        empty |= loot == 0 && left.food[potion] == 0;
+        materials |= loot > 0;
+        if (left.food[potion] == 0) continue;
+        found_potion = true;
+        CHECK(left.crate_potion);
+        Setup next = next_room(left);
+        next.food[potion] = 0; // the first potion has been drunk
+        CHECK(world.load_map(map, seed, next).empty());
+        CHECK_EQ(swing(world), 1);
+        CHECK_EQ(world.setup().food[potion], 0);
+        CHECK_EQ(world.setup().loot[0], left.loot[0] + 1);
+    }
+    CHECK(empty && materials && found_potion);
 }
 
 TEST(a_better_scythe_hits_harder) {
@@ -1040,9 +1386,11 @@ TEST(old_saves_can_still_be_read) {
         CHECK_EQ(farm.day(), 7);
         CHECK_EQ(farm.money(), 123);
         CHECK_EQ(farm.count(Item::Ore), 4);
+        CHECK_EQ(farm.count(Item::HealthPotion), version < 12 ? 0 : 2);
         CHECK(farm.flag("arrived") && farm.flag("well_done")); // the story does not start again
         CHECK_EQ(farm.friendship(Person::Marta), version < 2 ? 0 : 7);
         CHECK_EQ(farm.water(), version < 3 ? kCan : 5);
+        CHECK_EQ(farm.stamina(), version < 13 ? kStamina : 60);
         CHECK_EQ(farm.depth(), version < 3 ? 0 : 1);
         CHECK(farm.held() == (version < 4 ? Weapon::Scythe : Weapon::Hammer)); // the scythe, before there was a choice
         CHECK_EQ(farm.weapon(), 1);

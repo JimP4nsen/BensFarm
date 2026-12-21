@@ -547,11 +547,12 @@ inline constexpr int kPickupTaken = 8;
 
 // Food he can eat in the cellar, and Iwan's pepper oil: a charge of it oils the blade, and the next strike that
 // meets a root lying on the floor sets it alight, as a brazier would (a pinned root and a cold knot too).
-enum class Food : std::uint8_t { Carrot = 0, Pepper, Oil };
-inline constexpr int kFoodCount = 3;
+enum class Food : std::uint8_t { Carrot = 0, Pepper, Oil, HealthPotion };
+inline constexpr int kFoodCount = 4;
 inline constexpr int kOilCharges = 3; // in a full flask, cooked from one pepper
 inline constexpr int kEatPause = 30;
 inline constexpr int kCarrotHeal = 30;
+inline constexpr int kPotionHeal = 60;
 inline constexpr int kPepperDamage = 50; // percent more, for the rest of the run
 // Percent more for each level of the scythe. Every level saves hits that can be counted: +1 an onion
 // in two, +2 a turnip in one, +3 a cask in one combo. Smaller steps were not felt at all.

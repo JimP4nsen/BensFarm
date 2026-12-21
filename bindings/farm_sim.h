@@ -7,6 +7,7 @@
 #include <godot_cpp/variant/packed_string_array.hpp>
 #include <godot_cpp/variant/string.hpp>
 #include <godot_cpp/variant/vector2i.hpp>
+#include <godot_cpp/variant/vector3i.hpp>
 
 #include "convert.h"
 #include "farm.h"
@@ -31,9 +32,37 @@ public:
 
     bool step() { return farm_.step(); } // true: midnight
     void sleep() { farm_.sleep(); }
+    // Stamina: work tires Ben; at 0 he collapses (collapse returns the coins he lost) and wakes the next morning.
+    int get_stamina() const { return farm_.stamina(); }
+    bool is_exhausted() const { return farm_.exhausted(); }
+    int collapse() { return farm_.collapse(); }
+    // Food eaten at home gives stamina back: how much an item gives (0: not eaten), whether he can, and eating it.
+    int get_food_stamina(int item) const;
+    bool can_eat(int item) const;
+    bool eat(int item);
 
     int work_at(int x, int y, int item) const; // WORK_*
     int work(int x, int y, int item, int only);
+    bool update_meadow(const Ref<WorldSim> &sim, int x, int y) const {
+        return sim.is_valid() && sim->change_meadow(x, y, farm_.meadow_tile(x, y));
+    }
+    bool can_build(int x, int y, int piece) const;
+    int get_build_cost(int piece) const;
+    int get_build_material(int piece) const;
+    String build(const Ref<WorldSim> &sim, int x, int y, int piece);
+    bool has_coop() const { return farm_.has_coop(); }
+    int get_coop_eggs() const { return farm_.coop_eggs(); }
+    int collect_eggs() { return farm_.collect_eggs(); }
+    int get_apple_stage(int x, int y) const { return farm_.apple_stage(x, y); }
+    bool is_raining() const { return farm_.raining(); }
+    int get_preserve_batch() const { return static_cast<int>(farm_.preserve_batch()); }
+    bool preserves_ready() const { return farm_.preserves_ready(); }
+    Vector3i get_preserve_recipe(int recipe) const; // ingredient, amount, product
+    bool can_preserve(int recipe) const;
+    bool start_preserves(int recipe);
+    int collect_preserves();
+    bool can_brew_health_potion() const { return farm_.can_brew_health_potion(); }
+    bool brew_health_potion() { return farm_.brew_health_potion(); }
 
     bool buy(int item, int count);
     bool sell(int item, int count);
@@ -59,6 +88,8 @@ public:
     // WorldSim.ACTIVE_*: what R2 does. Several can be learned; use_* puts a learned one on its button.
     int get_active() const { return static_cast<int>(farm_.active()); }
     bool learn_active(int active) { return valid_active(active) && farm_.learn(static_cast<bf::Active>(active)); }
+    // The skill tree: a move can be learned once what is below it on its branch is (bf::Farm::needs).
+    bool is_unlocked(int active) const { return valid_active(active) && farm_.unlocked(static_cast<bf::Active>(active)); }
     bool knows_skill(int skill) const { return skill > 0 && skill < bf::kSkillCount && farm_.knows(static_cast<bf::Skill>(skill)); }
     bool knows_active(int active) const { return valid_active(active) && farm_.knows(static_cast<bf::Active>(active)); }
     bool use_skill(int skill) { return skill > 0 && skill < bf::kSkillCount && farm_.use(static_cast<bf::Skill>(skill)); }

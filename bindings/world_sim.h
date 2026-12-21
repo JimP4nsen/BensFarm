@@ -26,6 +26,7 @@ public:
     // For FarmSim: a map with what Ben brings along.
     String load(const String &text, int64_t seed, const bf::Setup &setup);
     const bf::World &world() const { return world_; }
+    bool change_meadow(int x, int y, char tile) { return world_.change_meadow(x, y, tile); }
     // Training with Ben's weapon at this level. held: WEAPON_*, skill: SKILL_*, practice: 0 or 1 + ENEMY_*
     // for waves of that kind alone; oil: charges of pepper oil in the flask (the Rootmother from training).
     // slots: ACTIVE_* on R2, L1, L2; variants: VARIANT_* of the rope's skill, then of each ACTIVE_* from 1.

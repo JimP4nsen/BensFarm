@@ -37,15 +37,15 @@ func advance(farm: FarmSim, sim: WorldSim, item: int, pressed: bool, aim := Vect
 	available = false
 	if not aim.is_zero_approx() or pointer.is_finite():
 		tiles.clear()
-		var aimed := _tile(pointer) if pointer.is_finite() else standing + Vector2i(aim.normalized().round())
-		var offset := (aimed - standing).abs()
-		if offset.x <= 1 and offset.y <= 1 and _is_soil(sim, aimed):
+		var aimed := aimed_tile(sim, aim, pointer)
+		if aimed != FieldView.NOWHERE and _is_work_tile(farm, sim, aimed):
 			tiles.append(aimed)
 			target = aimed
 
 	for tile in tiles:
 		var work := farm.work_at(tile.x, tile.y, item)
-		if work != FarmSim.WORK_NONE and (_job == 0 or (work == _job and tile != _last)):
+		var repeated_hit := work in [FarmSim.WORK_CHOP, FarmSim.WORK_BREAK_ROCK]
+		if work != FarmSim.WORK_NONE and (_job == 0 or (work == _job and (tile != _last or repeated_hit))):
 			target = tile
 			available = true
 			break
@@ -54,7 +54,7 @@ func advance(farm: FarmSim, sim: WorldSim, item: int, pressed: bool, aim := Vect
 	if not pressed:
 		return
 	if _job == 0 and not busy:  # a fresh press
-		if target == FieldView.NOWHERE and not _is_soil(sim, ahead) and not _is_soil(sim, standing):
+		if target == FieldView.NOWHERE and not _is_work_tile(farm, sim, ahead) and not _is_work_tile(farm, sim, standing):
 			return
 		busy = true
 		if not available:
@@ -66,10 +66,18 @@ func advance(farm: FarmSim, sim: WorldSim, item: int, pressed: bool, aim := Vect
 		_work(farm, item)
 
 
+## Forgets the job the button was held for, as letting go does: after Ben left the field without letting go.
+func reset() -> void:
+	_job = 0
+	_pause = 0
+	busy = false
+	_last = FieldView.NOWHERE
+
+
 func _work(farm: FarmSim, item: int) -> void:
 	_job = farm.work(target.x, target.y, item, maxi(_job, 0))
 	_last = target
-	_pause = PAUSE
+	_pause = 18 if _job in [FarmSim.WORK_CHOP, FarmSim.WORK_BREAK_ROCK] else PAUSE
 	worked.emit(target, _job)
 
 
@@ -77,5 +85,15 @@ static func _tile(at: Vector2) -> Vector2i:
 	return Vector2i((at / MapView.TILE).floor())
 
 
-static func _is_soil(sim: WorldSim, tile: Vector2i) -> bool:
-	return sim.get_tile(tile.x, tile.y) in ["s", "c", "l", "p", "m"]
+static func aimed_tile(sim: WorldSim, aim: Vector2, pointer: Vector2) -> Vector2i:
+	var standing := _tile(sim.get_player_position() - Vector2(0, 3))
+	var direction := sim.get_player_direction() if aim.is_zero_approx() else aim
+	var aimed := _tile(pointer) if pointer.is_finite() else standing + Vector2i(direction.normalized().round())
+	var offset := (aimed - standing).abs()
+	return aimed if offset.x <= 1 and offset.y <= 1 else FieldView.NOWHERE
+
+
+static func _is_work_tile(farm: FarmSim, sim: WorldSim, tile: Vector2i) -> bool:
+	var ground := sim.get_tile(tile.x, tile.y)
+	return ground in ["s", "c", "l", "p", "m", "?", "0", "\\"] or (
+			ground == "T" and farm.get_apple_stage(tile.x, tile.y) >= 0)

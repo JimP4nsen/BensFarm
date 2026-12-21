@@ -6,6 +6,16 @@ const TILE := 16
 const TILES := preload("res://art/tiles.png")
 const EDGES := preload("res://art/edges.png")
 const FENCE := preload("res://art/fence.png")
+const COOP := "("
+const COOP_ART := preload("res://art/coop.png")
+const HEN_ART := preload("res://art/hens.png")
+const APPLE_TREES := preload("res://art/apple_trees.png")
+const APPLE_FRAME := Vector2(60, 80)
+const PRESERVING_SHED := "K"  # the same solid tile marks the stove on the house map
+const PRESERVING_SHED_ART := preload("res://art/preserving_shed.png")
+const SHED_FRAME := Vector2(68, 72)
+const WORKBENCH := "`"
+static var _wooden_gate: ImageTexture
 ## The broken stretch of the field's fence and what grows there, in 32 × 48 frames.
 const HEDGE := preload("res://art/hedge.png")
 const HEDGE_FRAMES := {"-": 0, ")": 2, "/": 3}
@@ -15,7 +25,6 @@ const HEDGE_TILES := "-)/"
 const GARDEN := preload("res://art/garden.png")
 const MEADOW := preload("res://art/meadow.png")
 const PONDLIFE := preload("res://art/pondlife.png")
-const DUCK := preload("res://art/duck.png")
 const REEDS := preload("res://art/reeds.png")
 ## One atlas per depth. Each contains floor, wall cap, wall face and enemy gate tiles.
 const CELLAR_ATLASES: Array[Texture2D] = [
@@ -26,6 +35,8 @@ const CELLAR_ATLASES: Array[Texture2D] = [
 	preload("res://art/cellar_rootbed.png"),
 ]
 const CellarFixtures := preload("res://scripts/cellar_fixtures.gd")
+const SUPPLY_CRATE := preload("res://art/supply_crate.png")
+const CRATE_FRAME := Vector2(40, 40)
 const CELLAR_WALLS := "Hbhwdknixg[]"  # the letters after H: something stands or hangs in front of it
 const CELLAR_COLUMNS := {":": 0, "P": 0, "o": 0, "U": 0, "Y": 0, "q": 0, "v": 0, "z": 0, "O": 0, "e": 3, "&": 0, "*": 0, "^": 0, "=": 0, "$": 0, "|": 0, "<": 0, ">": 0, "\"": 0}  # the wall: 1 from above, 2 its front
 const HOUSE := preload("res://art/house.png")
@@ -51,6 +62,8 @@ const TOWN_ADULT_SCALE := 0.9
 const CAT_SCALE := 0.8
 const PROP_SCALES := {"V": 1.2, "a": 1.12, ";": 0.85, "W": 0.85, "A": 0.9}
 const CONTACT_SHADOWS := {
+	COOP: Vector2(26, 8),
+	WORKBENCH: Vector2(35, 9),
 	"a": Vector2(34, 8), "V": Vector2(37, 10), "K": Vector2(34, 10), "Q": Vector2(56, 13),
 	"!": Vector2(19, 8), ";": Vector2(19, 8), "h": Vector2(46, 10), "x": Vector2(34, 10),
 	"b": Vector2(25, 10), "*": Vector2(25, 10), "i": Vector2(44, 9), "Y": Vector2(25, 9),
@@ -69,8 +82,13 @@ const TREES := [
 ]
 const WOODLAND := preload("res://art/woodland.png")
 const WOODLAND_FRAME := Vector2(128, 136)
+## How far trees, thickets and the hedge lean in the wind (NatureView.sway): texture pixels per pixel of height.
+const TREE_LEAN := 0.014
+const THICKET_LEAN := 0.008
+const APPLE_LEAN := 0.02
 const FERN_RECT := Rect2(256, 136, 32, 24)
 const PROPS := {
+	WORKBENCH: preload("res://art/workbench.png"),
 	"r": preload("res://art/rock.png"),
 	"C": preload("res://art/cottage.png"),
 	"B": preload("res://art/barn.png"),
@@ -127,10 +145,46 @@ const FLOOR_DETAILS := {
 	"z": preload("res://art/cracks.png"),
 	"O": preload("res://art/chalk_ring.png"),
 }
+## Things lying about on the open floor of a cellar room (a map with the rope up, `U`), and large faint stains under
+## them. Not in the maps: the view scatters them by the tile, the same every time. Flat and walkable, no rules.
+## A column per decoration and a row per floor, tinted to match its stone.
+const CLUTTER := preload("res://art/cellar_clutter.png")
+const CLUTTER_FRAME := 32
+const STAINS := preload("res://art/cellar_stains.png")
+const STAIN_FRAME := Vector2(128, 96)
+enum { PEBBLES, RUBBLE, PUDDLE, MOSS, SHARDS, BONES, LEAVES, ROOT, BUTTONS, GRAIN, CANDLE, SOIL }
+enum { DAMP, WORN, SOOT, MOSS_STAIN }
+## By floor: each thing as often as it is listed. Stores at the top, damp slate, moss, old sandstone, her roots.
+const CLUTTER_MIX := [
+	[PEBBLES, PEBBLES, PEBBLES, RUBBLE, SHARDS, SHARDS, GRAIN, GRAIN, GRAIN, LEAVES, CANDLE, BONES, PUDDLE],
+	[PUDDLE, PUDDLE, PUDDLE, PEBBLES, PEBBLES, PEBBLES, MOSS, MOSS, BUTTONS, BUTTONS, RUBBLE, SHARDS, BONES],
+	[MOSS, MOSS, MOSS, BUTTONS, BUTTONS, BUTTONS, LEAVES, LEAVES, PEBBLES, PEBBLES, PUDDLE, ROOT],
+	[RUBBLE, RUBBLE, RUBBLE, PEBBLES, PEBBLES, PEBBLES, BONES, BONES, SHARDS, SHARDS, SOIL, ROOT, CANDLE],
+	[ROOT, ROOT, ROOT, ROOT, SOIL, SOIL, SOIL, LEAVES, LEAVES, PEBBLES, PEBBLES, MOSS, BONES],
+]
+const STAIN_MIX := [[WORN, DAMP, SOOT], [DAMP, DAMP, WORN], [MOSS_STAIN, MOSS_STAIN, DAMP], [WORN, SOOT, WORN],
+		[DAMP, MOSS_STAIN, SOOT]]
+## 2 x 2 tiles, against a side or the bottom wall (the top wall has its fixtures).
+const HEAPS := preload("res://art/cellar_heaps.png")
+const HEAP_FRAME := 64
+enum { RUBBLE_HEAP, BROKEN_BARREL, EMPTY_SACK, BIG_PUDDLE, ROOT_MAT, PLANKS }
+const HEAP_MIX := [[BROKEN_BARREL, EMPTY_SACK, PLANKS, RUBBLE_HEAP], [BIG_PUDDLE, RUBBLE_HEAP, PLANKS, BROKEN_BARREL],
+		[BIG_PUDDLE, ROOT_MAT, RUBBLE_HEAP, EMPTY_SACK], [RUBBLE_HEAP, RUBBLE_HEAP, PLANKS, ROOT_MAT],
+		[ROOT_MAT, ROOT_MAT, RUBBLE_HEAP, BIG_PUDDLE]]
+const HEAP_CHANCE := 45
+const HEAP_SPACING := 6
+const HEAPS_AT_MOST := 6
+const CLUTTER_CHANCE := 30  # in a hundred, of the tiles where something may lie
+const STAIN_CHANCE := 6
+const STAIN_SPACING := 7  # tiles between the middles of two stains
+const STAINS_AT_MOST := 7
 const WELL_BROKEN := preload("res://art/well_broken.png")
 ## Two frames side by side: closed and open.
 const OPENING := {"d": preload("res://art/door.png"), "k": preload("res://art/chest.png")}
 const COLUMNS := {
+	COOP: 0,
+	PRESERVING_SHED: 0,
+	WORKBENCH: 0, "'": 0,
 	".": 0, "X": 0, "C": 0, "B": 0, "T": 0, "{": 0, "r": 0, "f": 0, "-": 0, ")": 0, "/": 0, "I": 0, "M": 0, "G": 0, "N": 0, "y": 0, "t": 0,
 	",": 1, "@": 1, "W": 1, "S": 1, "A": 1, "E": 1, "1": 1, "2": 1, "3": 1, "4": 1,
 	"5": 1, "6": 1, "7": 1, "8": 1, "9": 1,
@@ -148,6 +202,15 @@ const SIDES := [Vector2i.UP, Vector2i.RIGHT, Vector2i.DOWN, Vector2i.LEFT]
 
 var things := Node2D.new()
 var props := {}  ## cell -> Sprite2D of what stands there, for Lights
+var _fences := {}
+var _orchard := {}
+var _farm: FarmSim
+var _shed_cell := Vector2i(-1, -1)
+var _shed: Sprite2D
+var _coop_cell := Vector2i(-1, -1)
+var _hens: Array[Sprite2D] = []
+var _hen_tiles: Array[Vector2i] = []
+var _build_preview: Sprite2D
 var house_frame := Rect2()  ## The visible room, in simulation coordinates.
 var house_floor := Rect2()  ## The floor and its side trim, for cast shadow clipping.
 
@@ -169,10 +232,15 @@ var _walkers := {} # tile -> Sprite2D
 var _indoors := false
 var _marks := {}   # tile -> Mark, over a person's head
 var _steps := 0
+var _clutter_row := 0
+var _clutter: Array[Vector3i] = []  # x, y of the tile, the thing
+var _stains: Array[Vector3i] = []   # x, y of the middle tile, the kind
+var _heaps: Array[Vector3i] = []    # x, y of the top left tile, the heap
 
 
-func build(sim: WorldSim, integrate_cellar_fixtures: bool, cellar_depth := 0) -> void:
+func build(sim: WorldSim, integrate_cellar_fixtures: bool, cellar_depth := 0, farm: FarmSim = null) -> void:
 	_sim = sim
+	_farm = farm
 	_cellar_atlas = CELLAR_ATLASES[clampi(cellar_depth, 0, CELLAR_ATLASES.size() - 1)]
 	if integrate_cellar_fixtures:
 		_cellar_fixtures = CellarFixtures.new()
@@ -229,10 +297,19 @@ func build(sim: WorldSim, integrate_cellar_fixtures: bool, cellar_depth := 0) ->
 				sprite.set_meta("flat", true)
 				props[cell] = sprite
 			elif tile == "T" or tile == "{":
-				props[cell] = _add_woodland(tile, cell, feet)
+				if tile == "T" and _farm and _farm.get_apple_stage(x, y) >= 0:
+					_add_apple_tree(cell, _farm.get_apple_stage(x, y))
+				else:
+					props[cell] = _add_woodland(tile, cell, feet)
 			elif tile == "U":
 				_exit_rope = _add_prop(EXIT_ROPE, feet)
 				_exit_rope.hide()
+			elif tile == "%" and not _indoors:
+				var crate := _add_prop(SUPPLY_CRATE, feet - Vector2(0, TILE / 4.0), Rect2(Vector2.ZERO, CRATE_FRAME))
+				crate.set_meta("contact_size", Vector2(24, 10))
+				props[cell] = crate
+			elif tile == PRESERVING_SHED and _farm:
+				_add_preserving_shed(cell)
 			elif PROPS.has(tile):
 				var sprite := _add_prop(SUPPLY_SHELF, feet, SUPPLY_SHELF_FRONT) if supply_shelf else _add_prop(PROPS[tile], feet)
 				sprite.scale *= float(PROP_SCALES.get(tile, 1.0))
@@ -243,13 +320,10 @@ func build(sim: WorldSim, integrate_cellar_fixtures: bool, cellar_depth := 0) ->
 					_cellar_fixtures.place(tile, sprite)
 				if tile == "W":
 					_well = sprite
-			elif tile == "f":
-				var connections := 0
-				for side in SIDES.size():
-					if _tile(cell + SIDES[side]) in ["f", ")"]:
-						connections |= 1 << side
-				var region := Rect2(connections * TERRAIN_FRAME, 0, TERRAIN_FRAME, FENCE.get_height())
-				_add_prop(FENCE, feet, region)
+			elif tile in ["f", "'"]:
+				_add_fence(cell, tile)
+			elif tile == COOP:
+				_add_coop(cell)
 			elif OPENING.has(tile):
 				var frame: Vector2 = OPENING[tile].get_size() / Vector2(2, 1)
 				var sprite := _add_prop(OPENING[tile], feet, Rect2(Vector2.ZERO, frame))
@@ -262,6 +336,8 @@ func build(sim: WorldSim, integrate_cellar_fixtures: bool, cellar_depth := 0) ->
 					_cellar_fixtures.place(tile, sprite)
 			elif HEDGE_FRAMES.has(tile):
 				var sprite := _add_prop(HEDGE, feet, Rect2(HEDGE_FRAMES[tile] * TERRAIN_FRAME, 0, TERRAIN_FRAME, HEDGE.get_height()))
+				if tile == ")":
+					sprite.material = NatureView.sway(THICKET_LEAN)
 				_hedge_cells.append(cell)
 				if tile == "-":
 					_broken.append(sprite)
@@ -293,7 +369,93 @@ func build(sim: WorldSim, integrate_cellar_fixtures: bool, cellar_depth := 0) ->
 	if _indoors:
 		house_frame = floor_bounds.grow_individual(4, TILE + HOUSE_WALL_RISE, 4, 0)
 		house_floor = house_floor.grow_individual(3, 0, 3, 0)
+	elif sim.find_tile("U").x >= 0:
+		_scatter_clutter(clampi(cellar_depth, 0, CLUTTER_MIX.size() - 1))
 	queue_redraw()
+
+
+## Chooses once, when the room is built, so a crate that breaks later does not make room for something new.
+func _scatter_clutter(row: int) -> void:
+	_clutter_row = row
+	var size := _sim.get_map_size()
+	# The floor in front of a door or chest stays empty, as the wall beside it stays bare.
+	var openings: Array[Vector2i] = []
+	for tile in ["d", "k"]:
+		var at := _sim.find_tile(tile)
+		if at.x >= 0:
+			openings.append(at)
+	var taken := {}
+	for y in size.y:
+		for x in size.x:
+			var cell := Vector2i(x, y)
+			if _heaps.size() >= HEAPS_AT_MOST or _scatter_hash(cell, 5) % 100 >= HEAP_CHANCE or not _heap_fits(cell):
+				continue
+			if _near(cell, "U", 3) or _near(cell, "@", 3) \
+					or _heaps.any(func(h: Vector3i) -> bool: return Vector2(h.x - x, h.y - y).length() < HEAP_SPACING):
+				continue
+			var heaps: Array = HEAP_MIX[row]
+			_heaps.append(Vector3i(x, y, heaps[(_scatter_hash(cell, 6) / 11) % heaps.size()]))
+			for dy in range(-1, 3):
+				for dx in range(-1, 3):
+					taken[cell + Vector2i(dx, dy)] = true
+	for y in size.y:
+		for x in size.x:
+			var cell := Vector2i(x, y)
+			if not _open_floor(cell, 1, 1) or openings.any(func(o: Vector2i) -> bool: return absi(x - o.x) <= 2 and y - o.y <= 3):
+				continue
+			if _near(cell, "U", 2) or _near(cell, "@", 2) or taken.has(cell):
+				continue
+			var roll := _scatter_hash(cell, 1)
+			if roll % 100 >= CLUTTER_CHANCE or SIDES.any(func(s: Vector2i) -> bool: return taken.has(cell + s)) \
+					or taken.has(cell + Vector2i(-1, -1)) or taken.has(cell + Vector2i(1, -1)):
+				continue
+			taken[cell] = true
+			var mix: Array = CLUTTER_MIX[row]
+			_clutter.append(Vector3i(x, y, mix[(roll / 100) % mix.size()]))
+	for y in size.y:
+		for x in size.x:
+			var cell := Vector2i(x, y)
+			if _stains.size() >= STAINS_AT_MOST or _scatter_hash(cell, 2) % 100 >= STAIN_CHANCE or not _open_floor(cell, 2, 1):
+				continue
+			if _stains.any(func(s: Vector3i) -> bool: return Vector2(s.x - x, s.y - y).length() < STAIN_SPACING):
+				continue
+			var kinds: Array = STAIN_MIX[row]
+			_stains.append(Vector3i(x, y, kinds[(_scatter_hash(cell, 3) / 7) % kinds.size()]))
+
+
+## Two by two tiles of bare floor from `cell` on, with bare floor above and a straight piece of the left, right or
+## bottom wall along one side; the rest of the tiles round it bare floor too.
+func _heap_fits(cell: Vector2i) -> bool:
+	var wall := func(dx: int, dy: int) -> bool: return _sim.get_tile(cell.x + dx, cell.y + dy) in CELLAR_WALLS
+	var bare := func(dx: int, dy: int) -> bool: return _sim.get_tile(cell.x + dx, cell.y + dy) == ":"
+	for dy in range(-1, 3):
+		for dx in range(-1, 3):
+			if not bare.call(dx, dy) and (dy < 0 or (dx in [0, 1] and dy in [0, 1]) or not wall.call(dx, dy)):
+				return false
+	return (wall.call(-1, 0) and wall.call(-1, 1)) or (wall.call(2, 0) and wall.call(2, 1)) \
+			or (wall.call(0, 2) and wall.call(1, 2))
+
+
+## The cell and all within `across` tiles to the sides and `down` tiles up and down are bare floor: no wall, and
+## nothing that must stay clear or lies there already.
+func _open_floor(cell: Vector2i, across: int, down: int) -> bool:
+	for dy in range(-down, down + 1):
+		for dx in range(-across, across + 1):
+			if _sim.get_tile(cell.x + dx, cell.y + dy) != ":":
+				return false
+	return true
+
+
+func _near(cell: Vector2i, tile: String, reach: int) -> bool:
+	var at := _sim.find_tile(tile)
+	return at.x >= 0 and absi(cell.x - at.x) <= reach and absi(cell.y - at.y) <= reach
+
+
+## Stable from run to run and between platforms, unlike `hash()`.
+func _scatter_hash(cell: Vector2i, salt: int) -> int:
+	var h := (cell.x * 73856093) ^ (cell.y * 19349663) ^ (salt * 83492791)
+	h = (h ^ (h >> 13)) * 1274126177
+	return absi(h ^ (h >> 16)) & 0x7fffffff
 
 
 ## Opens the way on and starts lowering the rope back up after a cellar fight.
@@ -403,6 +565,7 @@ func _feet(cell: Vector2i) -> Vector2:
 ## Updates the people and cellar exits once per physics step.
 func show_people(ben: Vector2) -> void:
 	_steps += 1
+	_show_hens()
 	var bob := absf(sin(_steps * 0.08)) * 3.0
 	_show_walkers(ben, bob)
 	for tile: String in _people:
@@ -563,6 +726,8 @@ func _draw() -> void:
 		for x in size.x:
 			var cell := Vector2i(x, y)
 			var tile := _tile(cell)
+			if tile == "%" and not _indoors:
+				tile = ":"
 			if tile in CELLAR_WALLS or CELLAR_COLUMNS.has(tile):
 				var front := _is_cellar_face(cell, size.y)
 				var column: int = CELLAR_COLUMNS.get(tile, 2 if front else 1)
@@ -580,13 +745,16 @@ func _draw() -> void:
 			if terrain == 1 or terrain == 3:
 				_draw_edges(cell, area, terrain)
 			if tile == ".":
-				if hash(cell) % 5 == 0 and SIDES.any(func(side: Vector2i) -> bool: return _tile(cell + side) in ["T", "{"]):
+				if _sim.get_tile(x, y) == "\\" and posmod(x * 13 + y * 7, 11) < 4:
+					_draw_detail(MEADOW, area.get_center())
+				elif hash(cell) % 5 == 0 and SIDES.any(func(side: Vector2i) -> bool: return _tile(cell + side) in ["T", "{"]):
 					var fern_size := FERN_RECT.size * DETAIL_SCALE
 					draw_texture_rect_region(WOODLAND, Rect2(area.get_center() - fern_size * 0.5, fern_size), FERN_RECT)
 				elif (x * 19 + y * 7) % 23 < 2:
 					_draw_detail(MEADOW, area.get_center())
 			elif terrain == 3:
 				_draw_pondlife(cell, tile, area, variation)
+	_draw_clutter()
 	for cell in cellar_faces:
 		CellarFixtures.draw_wall_segment(self, _cellar_atlas, cell.x, (cell.y + 1) * TILE)
 		_draw_wall_roots(cell, size.y)
@@ -610,6 +778,31 @@ func _draw() -> void:
 				draw_circle(Vector2.ZERO, 1.0, Color(0.13, 0.18, 0.14, 0.35))
 	draw_set_transform(Vector2.ZERO)
 	_draw_contact_shadows()
+
+
+func _draw_clutter() -> void:
+	var stain_size := STAIN_FRAME * DETAIL_SCALE
+	for stain in _stains:
+		var center := Vector2(stain.x + 0.5, stain.y + 0.5) * TILE
+		var region := Rect2(Vector2(stain.z, _clutter_row) * STAIN_FRAME, STAIN_FRAME)
+		draw_texture_rect_region(STAINS, Rect2(center - stain_size / 2.0, stain_size), region)
+	var heap_size := Vector2.ONE * HEAP_FRAME * DETAIL_SCALE
+	for heap in _heaps:
+		var area := Rect2(Vector2(heap.x + 1, heap.y + 1) * TILE - heap_size / 2.0, heap_size)
+		if _scatter_hash(Vector2i(heap.x, heap.y), 7) % 2 == 1:
+			area = Rect2(area.position + Vector2(heap_size.x, 0), Vector2(-heap_size.x, heap_size.y))
+		draw_texture_rect_region(HEAPS, area, Rect2(Vector2(heap.z, _clutter_row) * HEAP_FRAME, Vector2.ONE * HEAP_FRAME))
+	var size := Vector2.ONE * CLUTTER_FRAME * DETAIL_SCALE
+	for thing in _clutter:
+		# A little off the middle of its tile, so a room does not look laid out on a grid.
+		var roll := _scatter_hash(Vector2i(thing.x, thing.y), 4)
+		var center := Vector2(thing.x + 0.5, thing.y + 0.5) * TILE + Vector2(roll % 7 - 3, (roll / 7) % 5 - 2)
+		var region := Rect2(Vector2(thing.z, _clutter_row) * CLUTTER_FRAME, Vector2.ONE * CLUTTER_FRAME)
+		# Every other one mirrored, for variety.
+		var area := Rect2(center - size / 2.0, size)
+		if (roll / 35) % 2 == 1:
+			area = Rect2(area.position + Vector2(size.x, 0), Vector2(-size.x, size.y))
+		draw_texture_rect_region(CLUTTER, area, region)
 
 
 func _is_cellar_face(cell: Vector2i, height: int) -> bool:
@@ -730,8 +923,8 @@ func _draw_edges(cell: Vector2i, area: Rect2, terrain: int) -> void:
 
 func _draw_pondlife(cell: Vector2i, tile: String, area: Rect2, variation: int) -> void:
 	if tile == "u":
-		_draw_detail(DUCK, area.get_center())
-	elif variation < 2 and _tile(cell + Vector2i.UP) not in ["~", "u"]:
+		return  # the duck's start: NatureView lets it swim
+	if variation < 2 and _tile(cell + Vector2i.UP) not in ["~", "u"]:
 		_draw_detail(REEDS, area.get_center())
 	elif (cell.x + 3 * cell.y) % 11 == 0:
 		_draw_detail(PONDLIFE, area.get_center())
@@ -756,7 +949,18 @@ func _add_woodland(tile: String, cell: Vector2i, feet: Vector2) -> Sprite2D:
 		else:
 			sprite = _add_prop(TREES[species], feet + offset)
 	sprite.flip_h = bool((variation >> 24) & 1)
+	sprite.material = NatureView.sway(THICKET_LEAN if tile == "{" else TREE_LEAN)
 	return sprite
+
+
+func break_crate(at: Vector2) -> void:
+	var cell := Vector2i((at / TILE).floor())
+	var crate: Sprite2D = props.get(cell)
+	if crate:
+		crate.region_rect.position.x = CRATE_FRAME.x
+		crate.set_meta("flat", true)
+		crate.reparent(self)
+		move_child(crate, things.get_index())
 
 
 func _add_prop(texture: Texture2D, feet: Vector2, region := Rect2()) -> Sprite2D:
@@ -784,10 +988,202 @@ func _draw_region(texture: Texture2D, area: Rect2, column: int, row: int, size :
 
 func _tile(cell: Vector2i) -> String:
 	var tile := _sim.get_tile(cell.x, cell.y)
+	match tile:
+		"?": return "T"
+		"0": return "r"
+		"\\": return "."
 	# The start has no ground of its own: in a cellar it looks like the tile beside it.
 	if tile == "@" and _sim.get_tile(cell.x - 1, cell.y) == ":":
 		return ":"
 	return tile
+
+
+func show_clearing(cell: Vector2i, cleared: bool, tree: bool) -> void:
+	var prop: Sprite2D = props.get(cell)
+	if prop:
+		var motion := create_tween()
+		if cleared:
+			props.erase(cell)
+			motion.set_parallel()
+			motion.tween_property(prop, "rotation", 1.15 if tree else 0.2, 0.26)
+			motion.tween_property(prop, "modulate:a", 0.0, 0.26)
+			motion.chain().tween_callback(prop.queue_free)
+		else:
+			motion.tween_property(prop, "rotation", 0.065, 0.05)
+			motion.tween_property(prop, "rotation", 0.0, 0.13)
+	if cleared and not _hens.is_empty():
+		_find_hen_tiles()
+	queue_redraw()
+
+
+func _fence_region(cell: Vector2i) -> Rect2:
+	var connections := 0
+	for side in SIDES.size():
+		if _tile(cell + SIDES[side]) in ["f", "'", ")"]:
+			connections |= 1 << side
+	return Rect2(connections * TERRAIN_FRAME, 0, TERRAIN_FRAME, FENCE.get_height())
+
+
+func _add_fence(cell: Vector2i, tile: String) -> void:
+	var feet := Vector2(cell.x + 0.5, cell.y + 1) * TILE
+	_fences[cell] = _add_prop(FENCE, feet, _fence_region(cell)) if tile == "f" else _add_prop(_gate_texture(), feet)
+
+
+func refresh_building(cell: Vector2i) -> void:
+	for offset: Vector2i in [Vector2i.ZERO, Vector2i.UP, Vector2i.RIGHT, Vector2i.DOWN, Vector2i.LEFT]:
+		var at := cell + offset
+		if _fences.has(at):
+			_fences[at].queue_free()
+			_fences.erase(at)
+		var tile := _tile(at)
+		if tile in ["f", "'"]:
+			_add_fence(at, tile)
+	if _tile(cell) == COOP:
+		_add_coop(cell)
+	elif cell == _coop_cell:
+		props[cell].queue_free()
+		props.erase(cell)
+		_coop_cell = Vector2i(-1, -1)
+		for hen in _hens:
+			hen.queue_free()
+		_hens.clear()
+		_hen_tiles.clear()
+	elif not _hens.is_empty():
+		_find_hen_tiles()
+	refresh_apple_tree(cell)
+	if _tile(cell) == PRESERVING_SHED and _farm:
+		_add_preserving_shed(cell)
+	elif cell == _shed_cell:
+		_shed.queue_free()
+		_shed = null
+		props.erase(cell)
+		_shed_cell = Vector2i(-1, -1)
+	queue_redraw()
+
+
+func _add_preserving_shed(cell: Vector2i) -> void:
+	_shed_cell = cell
+	_shed = _add_prop(PRESERVING_SHED_ART, Vector2(cell.x + 0.5, cell.y + 1) * TILE,
+			Rect2(Vector2.ZERO, SHED_FRAME))
+	_shed.set_meta("contact_size", Vector2(28, 8))
+	props[cell] = _shed
+	show_preserving_shed()
+
+
+func show_preserving_shed() -> void:
+	if not _shed:
+		return
+	var frame := 0
+	if _farm.get_preserve_batch() != 0:
+		frame = 2 if _farm.preserves_ready() else 1
+	_shed.region_rect = Rect2(Vector2(frame * SHED_FRAME.x, 0), SHED_FRAME)
+
+
+func _add_apple_tree(cell: Vector2i, stage: int) -> void:
+	var region := Rect2(Vector2(stage * APPLE_FRAME.x, 0), APPLE_FRAME)
+	var tree := _add_prop(APPLE_TREES, Vector2(cell.x + 0.5, cell.y + 1) * TILE, region)
+	tree.set_meta("contact_size", Vector2(14, 4))
+	tree.material = NatureView.sway(APPLE_LEAN)
+	_orchard[cell] = tree
+	props[cell] = tree
+
+
+func refresh_apple_tree(cell: Vector2i) -> void:
+	if not _farm:
+		return
+	var stage := _farm.get_apple_stage(cell.x, cell.y)
+	if _orchard.has(cell):
+		var tree: Sprite2D = _orchard[cell]
+		if stage >= 0:
+			tree.region_rect = Rect2(Vector2(stage * APPLE_FRAME.x, 0), APPLE_FRAME)
+		else:
+			tree.queue_free()
+			_orchard.erase(cell)
+			props.erase(cell)
+	elif stage >= 0:
+		_add_apple_tree(cell, stage)
+
+
+func _add_coop(cell: Vector2i) -> void:
+	_coop_cell = cell
+	props[cell] = _add_prop(COOP_ART, Vector2(cell.x + 0.5, cell.y + 1) * TILE)
+	for i in 2:
+		_hens.append(_add_prop(HEN_ART, Vector2.ZERO, Rect2(i * 28, 0, 28, 28)))
+	_find_hen_tiles()
+	_show_hens()
+
+
+func _find_hen_tiles() -> void:
+	_hen_tiles.clear()
+	for side in [Vector2i.DOWN, Vector2i.RIGHT, Vector2i.LEFT, Vector2i.UP]:
+		var tile: Vector2i = _coop_cell + side
+		if _sim.get_tile(tile.x, tile.y) in [".", "\\", ",", "'", "s", "c", "l", "p", "m"]:
+			_hen_tiles.append(tile)
+
+
+func _show_hens() -> void:
+	for i in _hens.size():
+		var hen := _hens[i]
+		hen.visible = not _hen_tiles.is_empty()
+		if not hen.visible:
+			continue
+		var at := (Vector2(_hen_tiles[i % _hen_tiles.size()]) + Vector2(0.5, 0.6)) * TILE
+		var phase := _steps * 0.035 + i * PI
+		hen.position = (at + Vector2(sin(phase) * 4.0, cos(phase * 2.0) * 1.5 + i * 2.0)).round()
+		hen.flip_h = cos(phase) < 0
+		hen.rotation = 0.15 * smoothstep(0.78, 1.0, cos(phase * 3.0)) * (-1.0 if hen.flip_h else 1.0)
+
+
+func show_build_preview(cell: Vector2i, piece: int, available: bool) -> void:
+	if cell.x < 0 or piece == FarmSim.BUILD_REMOVE or piece == 0:
+		if _build_preview:
+			_build_preview.hide()
+		return
+	var texture: Texture2D
+	var region := Rect2()
+	match piece:
+		FarmSim.BUILD_PATH:
+			texture = TILES
+			region = Rect2(TERRAIN_FRAME, _variation(cell) * TERRAIN_FRAME, TERRAIN_FRAME, TERRAIN_FRAME)
+		FarmSim.BUILD_FENCE:
+			texture = FENCE
+			region = _fence_region(cell)
+		FarmSim.BUILD_GATE:
+			texture = _gate_texture()
+		FarmSim.BUILD_COOP:
+			texture = COOP_ART
+		FarmSim.BUILD_APPLE_TREE:
+			texture = APPLE_TREES
+			region = Rect2(Vector2.ZERO, APPLE_FRAME)
+		FarmSim.BUILD_PRESERVING_SHED:
+			texture = PRESERVING_SHED_ART
+			region = Rect2(Vector2.ZERO, SHED_FRAME)
+	if not _build_preview:
+		_build_preview = _add_prop(texture, Vector2.ZERO, region)
+		_build_preview.z_index = 1
+	_build_preview.texture = texture
+	_build_preview.region_enabled = region.has_area()
+	_build_preview.region_rect = region
+	var frame := region.size if region.has_area() else texture.get_size()
+	_build_preview.offset = Vector2(-frame.x / 2.0, -frame.y)
+	_build_preview.position = Vector2(cell.x + 0.5, cell.y + 1) * TILE
+	_build_preview.modulate = Color(1.0, 1.0, 1.0, 0.55) if available else Color(1.0, 0.42, 0.34, 0.45)
+	_build_preview.show()
+
+
+static func _gate_texture() -> Texture2D:
+	if not _wooden_gate:
+		var image := Image.create_empty(32, 48, false, Image.FORMAT_RGBA8)
+		for x in [2, 24]:
+			image.fill_rect(Rect2i(x, 24, 6, 24), Color("543324"))
+			image.fill_rect(Rect2i(x + 1, 25, 4, 19), Color("906044"))
+			image.fill_rect(Rect2i(x, 22, 6, 4), Color("bd8955"))
+		image.fill_rect(Rect2i(8, 29, 5, 3), Color("805333"))
+		image.fill_rect(Rect2i(8, 38, 5, 3), Color("805333"))
+		image.fill_rect(Rect2i(11, 28, 3, 15), Color("a67044"))
+		image.fill_rect(Rect2i(23, 32, 2, 3), Color("d0ab71"))
+		_wooden_gate = ImageTexture.create_from_image(image)
+	return _wooden_gate
 
 
 func _variation(cell: Vector2i) -> int:

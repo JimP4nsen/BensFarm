@@ -16,6 +16,7 @@ inline constexpr int kTileSize = 16; // pixels
 //   : cellar floor   H cellar wall   P post   e gate where enemies come up (cellar floor)
 //   b brazier   h shelf   w roots (all in front of a cellar wall)   o mushrooms (cellar floor)
 //   d door to the next room   k chest (in front of a cellar wall)   U the rope up to the well (cellar floor)
+//   % cellar crate or house rug (walkable)
 //   S market cart   A anvil   E road to the next map (walkable)   y signpost   N notice board   t street lamp
 //   I inn   M smithy   G shop (like C: the middle of the front, the rest of the house is X)
 //   1 Marta   2 Iwan   3 Grete   4 Lo (solid, they stand on a path)
@@ -40,6 +41,10 @@ public:
     int width() const { return width_; }
     int height() const { return static_cast<int>(rows_.size()); }
     char at(int x, int y) const;        // '#' outside the map
+    void break_crate(int x, int y);
+    // Farm meadow tiles: '?' tree, '0' rock, '\\' grass. Clearing opens the grass for cultivation.
+    bool change_meadow(int x, int y, char tile);
+    bool fence_preserves_access(int x, int y) const;
     bool solid(int x, int y) const;     // outside the map is solid
     bool soil(int x, int y) const;      // something can be planted here
     bool hookable(int x, int y) const;  // the rope holds on to it: posts, fences, the hedge, frames and beams

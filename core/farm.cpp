@@ -1,15 +1,21 @@
 // The farm. The save is text, one item per line, the first word says what it is:
-//   bensfarm 4                 version
+//   bensfarm 13                version
 //   day 3
 //   money 45
 //   weapon 1
 //   held hammer                the weapon he takes along: scythe, hammer, sword, spear
 //   well 1
 //   water 7                    left in the can
+//   stamina 100                what Ben has left for work today (full in the morning)
 //   depth 1                    open floors of the cellar after the first (before M5b: levels, the same numbers)
 //   xp 140                     experience
 //   mastery scythe 1200        damage of a weapon's blows that landed (only those above 0)
 //   item carrot_seed 8
+//   meadow 10 29 -1           x, y, hits left (0 for grass, -1 for tilled soil)
+//   build 11 29 fence         a piece Ben built on the meadow
+//   coop_eggs 2                eggs waiting for Ben to collect
+//   orchard 12 29 3            apple tree position and days toward ripe fruit
+//   preserve jam 8             active shed recipe and first day it can be collected
 //   plot 5 14 carrot 1 0       x, y, what grows there (or -), days grown, wet
 //   flag met_marta             what the story remembers
 //   friend marta 7             points
@@ -22,6 +28,13 @@
 //   4: held (before: the scythe)
 //   5: xp (before: none)
 //   6: mastery (before: none)
+//   7: meadow, wood and stone
+//   8: constructions
+//   9: coop, eggs
+//   10: apple orchard, rain (determined from the day)
+//   11: preserving shed and batches
+//   12: health potions
+//   13: stamina (before: full)
 // When the format changes, raise Farm::kSaveVersion, keep reading the older versions, and keep
 // a save of each version in tests/saves.
 
@@ -38,6 +51,12 @@ namespace {
 constexpr std::array<std::string_view, kWeaponCount> kWeaponKeys{"scythe", "hammer", "sword", "spear"};
 
 constexpr int kMaxNumber = 1'000'000'000;
+
+constexpr int meadow_hits(char tile) {
+    if (tile == '?') return 3;
+    if (tile == '0') return 2;
+    return 0;
+}
 
 const char *crop_key(Crop crop) { return spec(spec(crop).fruit).key; }
 
@@ -82,6 +101,7 @@ void Farm::start(const TileMap &map) {
     money_ = kStartMoney;
     add(Item::CarrotSeed, kStartSeeds);
     plots_ = soil_of(map);
+    start_meadow(map);
     for (Plot &plot : plots_) {
         const char tile = map.at(plot.x, plot.y);
         plot.wet = tile == 'm';
@@ -107,14 +127,143 @@ void Farm::sleep() {
     if (friend_level(Person::Quill) >= 2) money_ += kGrant;
     if (friend_level(Person::Wick) >= 2) add(Item::Compost, 1); // Wick finds it, better not to ask where
     if (flag("wood_planted")) set_flag("fence_grown", true);
+    if (has_coop()) coop_eggs_ = std::min(kEggBasket, coop_eggs_ + kEggsPerMorning);
+    for (auto &[tile, land] : meadow_) {
+        if (land.building == Build::AppleTree && land.apple_days < kAppleRipe) ++land.apple_days;
+    }
     ++day_;
+    water_from_rain();
     minute_ = kMorning;
     steps_ = 0;
+    stamina_ = kStamina;
     descended_ = false;
     std::erase_if(flags_, [](const std::string &flag) { return flag.starts_with(kToday); });
 }
 
+int Farm::collapse() {
+    const int lost = std::min(kCollapseMost, money_ / kCollapseShare);
+    money_ -= lost;
+    sleep();
+    set_flag(std::string(kToday) + "collapsed", true);
+    return lost;
+}
+
+bool Farm::can_eat(Item item) const {
+    return kFoodStamina[static_cast<std::size_t>(item)] > 0 && count(item) > 0 && stamina_ < kStamina;
+}
+
+bool Farm::eat(Item item) {
+    if (!can_eat(item)) return false;
+    add(item, -1);
+    stamina_ = std::min(kStamina, stamina_ + kFoodStamina[static_cast<std::size_t>(item)]);
+    return true;
+}
+
+void Farm::water_from_rain() {
+    if (!raining()) return;
+    for (Plot &plot : plots_) {
+        if (plot.planted && !plot.ripe()) plot.wet = true;
+    }
+}
+
 // --- The field -----------------------------------------------------------------
+
+void Farm::start_meadow(const TileMap &map) {
+    for (int y = 0; y < map.height(); ++y) {
+        for (int x = 0; x < map.width(); ++x) {
+            const char tile = map.at(x, y);
+            if (tile == '?' || tile == '0' || tile == '\\') {
+                meadow_.emplace(std::pair{x, y}, Meadow{tile, meadow_hits(tile)});
+            }
+        }
+    }
+}
+
+char Farm::meadow_tile(int x, int y) const {
+    const auto it = meadow_.find({x, y});
+    if (it == meadow_.end()) return '\0';
+    const Meadow &land = it->second;
+    if (land.hits > 0) return land.original;
+    return land.hits == 0 ? kBuildings[static_cast<std::size_t>(land.building)].tile : 's';
+}
+
+bool Farm::can_build(int x, int y, Build piece) const {
+    const auto it = meadow_.find({x, y});
+    if (it == meadow_.end() || it->second.hits != 0) return false;
+    if (piece == Build::Remove) {
+        return it->second.building != Build::None &&
+               (it->second.building != Build::PreservingShed || preserve_batch_ == Preserve::None);
+    }
+    if (piece == Build::None || it->second.building != Build::None ||
+        (piece == Build::Coop && has_coop()) || (piece == Build::PreservingShed && has_preserving_shed())) return false;
+    const auto &recipe = kBuildings[static_cast<std::size_t>(piece)];
+    return count(recipe.material) >= recipe.cost;
+}
+
+bool Farm::build(int x, int y, Build piece) {
+    if (!can_build(x, y, piece)) return false;
+    Meadow &land = meadow_.at({x, y});
+    if (piece == Build::Remove) {
+        const auto &recipe = kBuildings[static_cast<std::size_t>(land.building)];
+        add(recipe.material, recipe.cost);
+        land.building = Build::None;
+        land.apple_days = 0;
+    } else {
+        const auto &recipe = kBuildings[static_cast<std::size_t>(piece)];
+        add(recipe.material, -recipe.cost);
+        land.building = piece;
+    }
+    return true;
+}
+
+bool Farm::has_building(Build piece) const {
+    return std::any_of(meadow_.begin(), meadow_.end(),
+        [piece](const auto &cell) { return cell.second.building == piece; });
+}
+
+int Farm::collect_eggs() {
+    if (!has_coop()) return 0;
+    const int eggs = std::exchange(coop_eggs_, 0);
+    add(Item::Egg, eggs);
+    return eggs;
+}
+
+int Farm::apple_stage(int x, int y) const {
+    const auto it = meadow_.find({x, y});
+    if (it == meadow_.end() || it->second.building != Build::AppleTree) return -1;
+    const int days = it->second.apple_days;
+    if (days < kAppleYoung) return 0;
+    return days < kAppleRipe ? 1 : 2;
+}
+
+bool Farm::can_preserve(Preserve recipe) const {
+    if (recipe == Preserve::None || preserve_batch_ != Preserve::None || !has_preserving_shed()) return false;
+    const auto &spec = kPreserves[static_cast<std::size_t>(recipe)];
+    return count(spec.ingredient) >= spec.amount;
+}
+
+bool Farm::start_preserves(Preserve recipe) {
+    if (!can_preserve(recipe)) return false;
+    const auto &spec = kPreserves[static_cast<std::size_t>(recipe)];
+    add(spec.ingredient, -spec.amount);
+    preserve_batch_ = recipe;
+    preserve_ready_day_ = day_ + 1;
+    return true;
+}
+
+std::optional<Item> Farm::collect_preserves() {
+    if (!preserves_ready() || !has_preserving_shed()) return {};
+    const Item result = kPreserves[static_cast<std::size_t>(preserve_batch_)].result;
+    add(result, 1);
+    preserve_batch_ = Preserve::None;
+    preserve_ready_day_ = 0;
+    return result;
+}
+void Farm::add_plot(int x, int y) {
+    const auto place = std::lower_bound(plots_.begin(), plots_.end(), std::pair{y, x},
+        [](const Plot &p, const std::pair<int, int> &tile) { return std::pair{p.y, p.x} < tile; });
+    plots_.insert(place, Plot{x, y});
+}
 
 const Plot *Farm::find_plot(int x, int y) const {
     const auto it = std::find_if(plots_.begin(), plots_.end(), [=](const Plot &p) { return p.x == x && p.y == y; });
@@ -126,8 +275,17 @@ Plot *Farm::find_plot(int x, int y) {
 }
 
 Work Farm::work_at(int x, int y, Item in_hand) const {
+    if (exhausted()) return Work::None;
     const Plot *plot = find_plot(x, y);
-    if (!plot) return Work::None;
+    if (!plot) {
+        switch (meadow_tile(x, y)) {
+        case '?': return Work::Chop;
+        case '0': return Work::BreakRock;
+        case '\\': return Work::Till;
+        case 'T': return apple_stage(x, y) == 2 ? Work::PickApples : Work::None;
+        default: return Work::None;
+        }
+    }
     if (plot->ripe()) return Work::Harvest;
     if (!plot->planted) {
         const bool is_seed =
@@ -146,11 +304,30 @@ bool Farm::thirsty(int x, int y) const {
 Work Farm::work(int x, int y, Item in_hand, Work only) {
     const Work what = work_at(x, y, in_hand);
     if (what == Work::None || (only != Work::None && what != only)) return Work::None;
+    stamina_ = std::max(0, stamina_ - kWorkCost[static_cast<std::size_t>(what)]);
+    if (what == Work::Chop || what == Work::BreakRock) {
+        if (--meadow_.at({x, y}).hits == 0) {
+            if (what == Work::Chop) add(Item::Wood, 3);
+            else add(Item::Stone, 2);
+        }
+        return what;
+    }
+    if (what == Work::Till) {
+        meadow_.at({x, y}).hits = -1;
+        add_plot(x, y);
+        return what;
+    }
+    if (what == Work::PickApples) {
+        meadow_.at({x, y}).apple_days = kAppleYoung;
+        add(Item::Apple, kAppleYield);
+        return what;
+    }
     Plot &plot = *find_plot(x, y);
     switch (what) {
     case Work::Plant:
         plot.planted = true;
         plot.grown = 0;
+        if (raining()) plot.wet = true;
         for (std::size_t i = 0; i < kCrops.size(); ++i) {
             if (kCrops[i].seed == in_hand) plot.crop = static_cast<Crop>(i);
         }
@@ -169,7 +346,7 @@ Work Farm::work(int x, int y, Item in_hand, Work only) {
         plot.planted = false;
         plot.grown = 0;
         break;
-    case Work::None:
+    default:
         break;
     }
     return what;
@@ -387,8 +564,20 @@ bool Farm::learn(Skill skill) {
     return use(skill);
 }
 
+Farm::Needs Farm::needs(Active active) const {
+    const int id = static_cast<int>(active);
+    if (active == Active::None) return {};
+    if (id <= kBranches) return {static_cast<Skill>(id), Active::None};  // the branch's rope skill
+    return {Skill::None, static_cast<Active>(id - kBranches)};          // the branch's first move
+}
+
+bool Farm::unlocked(Active active) const {
+    const Needs first = needs(active);
+    return first.skill != Skill::None ? knows(first.skill) : first.active == Active::None || knows(first.active);
+}
+
 bool Farm::learn(Active active) {
-    if (active == Active::None || knows(active) || skill_points() <= 0) return false;
+    if (active == Active::None || knows(active) || !unlocked(active) || skill_points() <= 0) return false;
     const auto before = slots();
     set_flag(kActiveFlags[static_cast<std::size_t>(active)], true);
     const char *name = kActiveNames[static_cast<std::size_t>(active)];
@@ -439,6 +628,7 @@ std::optional<int> Farm::value(std::string_view name) const {
     if (name == "skill") return skill() != Skill::None || active() != Active::None;
     if (name == "level") return level();
     if (name == "xp") return xp_;
+    if (name == "stamina") return stamina_;
     if (name == "skill_points") return std::max(0, skill_points());
     if (name == "ripe") return static_cast<int>(std::count_if(plots_.begin(), plots_.end(), [](const Plot &p) { return p.ripe(); }));
     if (const auto item = find_item(name)) return count(*item);
@@ -455,7 +645,7 @@ int Farm::friend_level(Person person) const {
 }
 
 bool Farm::can_give(Person person, Item item) const {
-    return count(item) > 0 && item >= Item::Carrot && item != Item::Oil && !flag(present_flag(person));
+    return count(item) > 0 && item >= Item::Carrot && item <= Item::Ore && !flag(present_flag(person));
 }
 
 int Farm::give_present(Person person, Item item) {
@@ -465,6 +655,18 @@ int Farm::give_present(Person person, Item item) {
     befriend(person, points);
     set_flag(present_flag(person), true);
     return points;
+}
+
+bool Farm::can_brew_health_potion() const {
+    return count(Item::Carrot) >= 1 && count(Item::Apple) >= 1;
+}
+
+bool Farm::brew_health_potion() {
+    if (!can_brew_health_potion()) return false;
+    add(Item::Carrot, -1);
+    add(Item::Apple, -1);
+    add(Item::HealthPotion, 1);
+    return true;
 }
 
 // --- The cellar ----------------------------------------------------------------
@@ -482,10 +684,11 @@ Setup Farm::begin_run(int depth) {
     for (std::size_t i = 1; i < kActiveCount; ++i) setup.variants[i] = variant(static_cast<Active>(i));
     setup.special = knows_special(held_);
     setup.food = {std::min(carry(), count(Item::Carrot)), std::min(carry(), count(Item::Pepper)),
-                  std::min(kOilCharges, count(Item::Oil))};
+                  std::min(kOilCharges, count(Item::Oil)), std::min(1, count(Item::HealthPotion))};
     add(Item::Carrot, -setup.food[0]);
     add(Item::Pepper, -setup.food[1]);
     add(Item::Oil, -setup.food[2]);
+    add(Item::HealthPotion, -setup.food[3]);
     descended_ = true;
     return setup;
 }
@@ -498,6 +701,7 @@ void Farm::end_run(const Setup &left, bool died) {
     add(Item::Carrot, left.food[0]);
     add(Item::Pepper, left.food[1]);
     add(Item::Oil, left.food[2]);
+    add(Item::HealthPotion, left.food[3]);
     xp_ += std::max(0, left.xp); // learned is learned, also in a defeat
     mastery_[static_cast<std::size_t>(left.held)] += std::max(0, left.mastery);
     const auto kept = [=, this](int number) { return died ? kept_after_defeat(number) : number; };
@@ -553,6 +757,18 @@ std::string shape_room(std::string_view map, const Setup &setup) {
 
 std::string shape_farm(const Farm &farm, std::string_view map) {
     std::string shaped(map);
+    int x = 0;
+    int y = 0;
+    for (char &tile : shaped) {
+        if (tile == '\r') continue;
+        if (tile == '\n') {
+            if (x != 0) ++y;
+            x = 0;
+            continue;
+        }
+        if (const char land = farm.meadow_tile(x, y); land != '\0') tile = land;
+        ++x;
+    }
     if (!farm.flag("fence_grown")) return shaped;
     std::vector<std::size_t> stretch;
     for (std::size_t i = 0; i < shaped.size(); ++i) {
@@ -570,11 +786,25 @@ std::string Farm::save() const {
     std::ostringstream out;
     out << "bensfarm " << kSaveVersion << "\nday " << day_ << "\nmoney " << money_ << "\nweapon " << weapon_
         << "\nheld " << kWeaponKeys[static_cast<std::size_t>(held_)] << "\nwell " << well_ << "\nwater " << water_
-        << "\ndepth " << depth_ << "\nxp " << xp_ << '\n';
+        << "\nstamina " << stamina_ << "\ndepth " << depth_ << "\nxp " << xp_ << '\n';
     for (std::size_t i = 0; i < kWeaponCount; ++i) {
         if (mastery_[i] > 0) out << "mastery " << kWeaponKeys[i] << ' ' << mastery_[i] << '\n';
     }
     for (std::size_t i = 0; i < kItems.size(); ++i) out << "item " << kItems[i].key << ' ' << items_[i] << '\n';
+    if (coop_eggs_ > 0) out << "coop_eggs " << coop_eggs_ << '\n';
+    for (const auto &[tile, land] : meadow_) {
+        if (land.hits != meadow_hits(land.original)) {
+            out << "meadow " << tile.first << ' ' << tile.second << ' ' << land.hits << '\n';
+        }
+        if (land.building != Build::None) {
+            out << "build " << tile.first << ' ' << tile.second << ' '
+                << kBuildings[static_cast<std::size_t>(land.building)].key << '\n';
+        }
+        if (land.apple_days > 0) out << "orchard " << tile.first << ' ' << tile.second << ' ' << land.apple_days << '\n';
+    }
+    if (preserve_batch_ != Preserve::None) {
+        out << "preserve " << kPreserves[static_cast<std::size_t>(preserve_batch_)].key << ' ' << preserve_ready_day_ << '\n';
+    }
     for (const Plot &p : plots_) {
         if (!p.planted && !p.wet) continue;
         out << "plot " << p.x << ' ' << p.y << ' ' << (p.planted ? crop_key(p.crop) : "-") << ' ' << p.grown << ' '
@@ -591,6 +821,7 @@ std::string Farm::save() const {
 std::string Farm::load(std::string_view text, const TileMap &map) {
     Farm farm;
     farm.plots_ = soil_of(map);
+    farm.start_meadow(map);
     std::istringstream lines{std::string(text)};
     int number = 0;
     int version = 0;
@@ -623,6 +854,8 @@ std::string Farm::load(std::string_view text, const TileMap &map) {
             words >> farm.well_;
         } else if (first == "water") {
             read(farm.water_, 0, kBigCan);
+        } else if (first == "stamina") {
+            read(farm.stamina_, 0, kStamina);
         } else if (first == "depth") {
             read(farm.depth_, 0, kFloorCount - 1);
         } else if (first == "xp") {
@@ -639,6 +872,48 @@ std::string Farm::load(std::string_view text, const TileMap &map) {
             const auto item = find_item(key);
             if (!item) return problem + "unknown item " + key;
             read(farm.items_[static_cast<std::size_t>(*item)], 0, kMaxNumber);
+        } else if (first == "coop_eggs") {
+            read(farm.coop_eggs_, 0, kEggBasket);
+        } else if (first == "meadow") {
+            int x, y, hits;
+            if (!(words >> x >> y >> hits)) return problem + "bad meadow tile";
+            const auto it = farm.meadow_.find({x, y});
+            if (it == farm.meadow_.end()) continue; // the map no longer has meadow here
+            Meadow &land = it->second;
+            if (hits < -1 || hits > meadow_hits(land.original) || land.hits != meadow_hits(land.original)) {
+                return problem + "bad meadow condition";
+            }
+            land.hits = hits;
+            if (hits == -1) farm.add_plot(x, y);
+        } else if (first == "build") {
+            int x, y;
+            std::string key;
+            if (!(words >> x >> y >> key)) return problem + "bad building";
+            const auto piece = find_key<Build>(kBuildings, key);
+            if (!piece || *piece == Build::None) return problem + "unknown building " + key;
+            const auto it = farm.meadow_.find({x, y});
+            if (it == farm.meadow_.end()) continue; // the map no longer has meadow here
+            Meadow &land = it->second;
+            if (land.hits != 0 || land.building != Build::None) return problem + "building needs clear meadow";
+            if (*piece == Build::Coop && farm.has_coop()) return problem + "only one coop can be placed";
+            if (*piece == Build::PreservingShed && farm.has_preserving_shed()) return problem + "only one shed can be placed";
+            land.building = *piece;
+        } else if (first == "preserve") {
+            std::string key;
+            words >> key;
+            const auto recipe = find_key<Preserve>(kPreserves, key);
+            if (!recipe || *recipe == Preserve::None || farm.preserve_batch_ != Preserve::None) {
+                return problem + "bad preserves";
+            }
+            farm.preserve_batch_ = *recipe;
+            read(farm.preserve_ready_day_, 1, kMaxNumber + 1);
+        } else if (first == "orchard") {
+            int x, y, days;
+            if (!(words >> x >> y >> days) || days < 0 || days > kAppleRipe) return problem + "bad apple growth";
+            const auto it = farm.meadow_.find({x, y});
+            if (it == farm.meadow_.end()) continue; // the map no longer has meadow here
+            if (it->second.building != Build::AppleTree) return problem + "apple growth needs a tree";
+            it->second.apple_days = days;
         } else if (first == "plot") {
             Plot plot;
             std::string key;
@@ -673,6 +948,7 @@ std::string Farm::load(std::string_view text, const TileMap &map) {
         if (!words) return problem + "bad value";
     }
     if (!complete) return "the save is incomplete";
+    if (farm.preserve_batch_ != Preserve::None && !farm.has_preserving_shed()) return "preserves need a shed";
     // Whoever has opened a deeper level has cleared rooms before there were skill points.
     if (farm.depth_ > 0) farm.set_flag("skill_point", true);
     if (version < 2) { // from before the story: Ben has arrived long ago, and what led to the well is over
@@ -683,6 +959,7 @@ std::string Farm::load(std::string_view text, const TileMap &map) {
             }
         }
     }
+    farm.water_from_rain();
     *this = std::move(farm);
     return {};
 }

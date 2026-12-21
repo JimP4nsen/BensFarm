@@ -18,7 +18,7 @@ var fighting := false ## shows health and the wave instead of the day and the mo
 var farm: FarmSim
 var goal := ""
 var shows_can := false ## how much water is left
-var slots: Array = [] ## of [column of items.png, count], bottom left
+var slots: Array = [] ## of [item, count], bottom left
 var slot := 0         ## the chosen one
 var slot_hint := ""
 var note: Array = []  ## lines above the prompt: what is at stake at the rope, or what happened after a defeat
@@ -97,22 +97,49 @@ func _draw_note(screen: Vector2) -> void:
 func _draw_farm(screen: Vector2) -> void:
 	var minute := farm.get_minute() / 10 * 10
 	var time := "Day %d   %d:%02d" % [farm.get_day(), minute / 60, minute % 60]
+	if farm.is_raining():
+		time += "   Rain"
 	draw_rect(Rect2(8, 8, maxf(_width(time), 60) + 12, 32), Color(DARK, 0.75))
 	_text(Vector2(14, 20), time)
 	_icon(Items.COIN, Vector2(13, 25), 12)
 	_text(Vector2(29, 35), str(farm.get_money()), Color("ffe9a0"))
+	var width := maxf(_width(time), 60) + 12
+	_draw_stamina(Vector2(8, 43), width)
 	if shows_can:
 		var full := farm.get_water() / float(farm.get_can_size())
-		draw_rect(Rect2(8, 43, maxf(_width(time), 60) + 12, 18), Color(DARK, 0.75))
-		draw_texture_rect(CAN, Rect2(11, 44, 20, 15), false)
-		draw_rect(Rect2(35, 49, 42, 6), DARK)
-		draw_rect(Rect2(36, 50, 40 * full, 4), Color("5aaed8"))
-		draw_rect(Rect2(36, 50, 40 * full, 1), Color("a9e2f2"))
+		draw_rect(Rect2(8, 63, width, 18), Color(DARK, 0.75))
+		draw_texture_rect(CAN, Rect2(11, 64, 20, 15), false)
+		draw_rect(Rect2(35, 69, 42, 6), DARK)
+		draw_rect(Rect2(36, 70, 40 * full, 4), Color("5aaed8"))
+		draw_rect(Rect2(36, 70, 40 * full, 1), Color("a9e2f2"))
 		if full == 0.0:
-			draw_rect(Rect2(35, 49, 42, 6), Color("ff6a5a"), false, 1.0)
+			draw_rect(Rect2(35, 69, 42, 6), Color("ff6a5a"), false, 1.0)
 	if goal != "":
 		draw_rect(Rect2(screen.x - 20 - _width(goal), 8, _width(goal) + 12, 17), Color(DARK, 0.75))
 		_text(Vector2(screen.x - 14 - _width(goal), 20), goal)
+
+
+## How much work Ben has left in him today, beside a bolt: green, yellow below half, red and pulsing when he is
+## tired. When it is empty he collapses.
+func _draw_stamina(at: Vector2, width: float) -> void:
+	var share := farm.get_stamina() / float(FarmSim.STAMINA)
+	var tired := farm.get_stamina() < FarmSim.TIRED
+	draw_rect(Rect2(at, Vector2(width, 18)), Color(DARK, 0.75))
+	var bolt := PackedVector2Array([Vector2(13, 2), Vector2(7, 10), Vector2(11, 10), Vector2(9, 16), Vector2(16, 7),
+			Vector2(12, 7), Vector2(14, 2)])
+	for i in bolt.size():
+		bolt[i] += at
+	var colour := Color("e8705e") if tired else Color("e0c060") if share < 0.5 else Color("8fcf5a")
+	draw_colored_polygon(bolt, Color("ffd75a") if not tired else colour)
+	bolt.append(bolt[0])
+	draw_polyline(bolt, DARK, 1.0)
+	if tired:
+		colour = colour.lerp(Color.WHITE, 0.2 + 0.2 * sin(_message_age * 0.2))
+	draw_rect(Rect2(at + Vector2(27, 6), Vector2(42, 6)), DARK)
+	draw_rect(Rect2(at + Vector2(28, 7), Vector2(40 * share, 4)), colour)
+	draw_rect(Rect2(at + Vector2(28, 7), Vector2(40 * share, 1)), colour.lightened(0.4))
+	if share == 0.0:
+		draw_rect(Rect2(at + Vector2(27, 6), Vector2(42, 6)), Color("ff6a5a"), false, 1.0)
 
 
 func _draw_slots(screen: Vector2) -> void:
@@ -129,7 +156,12 @@ func _draw_slots(screen: Vector2) -> void:
 
 
 func _icon(column: int, at: Vector2, side: float, alpha := 1.0) -> void:
-	draw_texture_rect_region(Items.ICONS, Rect2(at, Vector2(side, side)), Items.region(column), Color(1, 1, 1, alpha))
+	var rect := Rect2(at, Vector2(side, side))
+	var tint := Color(1, 1, 1, alpha)
+	if column == FarmSim.HEALTH_POTION:
+		draw_texture_rect(Items.POTION_ICON, rect, false, tint)
+	else:
+		draw_texture_rect_region(Items.ICONS, rect, Items.region(column), tint)
 
 
 func _draw_fight(screen: Vector2) -> void:

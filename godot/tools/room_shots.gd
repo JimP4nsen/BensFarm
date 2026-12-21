@@ -1,12 +1,13 @@
 extends SceneTree
-## Saves a picture of every hand-made layout of the cellar's wave rooms (kLayouts in core/combat.h), two seconds
-## after Ben came down.
+## Saves a picture of every hand-made room of the cellar's floors (the layouts of kLayouts in core/combat.h, the root
+## rooms and the larder), two seconds after Ben came down, and of the first room of each floor with that floor's stone
+## and clutter.
 ## Needs a window.
 ##
 ##   godot --path godot --script res://tools/room_shots.gd -- <folder>
 
 const SAVE := "user://room_shots.save"
-const LAYOUTS := ["cellar_1", "cellar_2", "cellar_3", "cellar_4", "cellar_5"]
+const LAYOUTS := ["cellar_1", "cellar_2", "cellar_3", "cellar_4", "cellar_5", "roots_1", "roots_2", "larder"]
 
 var main: Node
 var folder := ""
@@ -34,6 +35,17 @@ func _run() -> void:
 		main.enter(layout, 5)
 		await wait(120)
 		await shot(layout)
+	# A fresh morning with every floor open before each descent, as one run a day closes the well.
+	var morning: String = main.farm.get_save()
+	morning = RegEx.create_from_string("(?m)^well \\d+$").sub(morning, "well 1")
+	morning = RegEx.create_from_string("(?m)^depth \\d+$").sub(morning, "depth 4")
+	for depth in 5:
+		var problem: String = main.farm.load_save(morning, main._map_text("farm"))
+		if problem != "":
+			printerr(problem)
+		main.descend(depth, 5)
+		await wait(120)
+		await shot("floor_%d" % (depth + 1))
 	main.save.remove()
 	quit()
 

@@ -506,9 +506,12 @@ void WorldSim::_bind_methods() {
     BIND_NUMBER(FOOD_CARROT, bf::Food::Carrot);
     BIND_NUMBER(FOOD_PEPPER, bf::Food::Pepper);
     BIND_NUMBER(FOOD_OIL, bf::Food::Oil);
+    BIND_NUMBER(FOOD_HEALTH_POTION, bf::Food::HealthPotion);
+    BIND_NUMBER(POTION_HEAL, bf::kPotionHeal);
     BIND_NUMBER(BUTTON_EAT_CARROT, bf::kEatCarrot);
     BIND_NUMBER(BUTTON_EAT_PEPPER, bf::kEatPepper);
     BIND_NUMBER(BUTTON_OIL_BLADE, bf::kOilBlade);
+    BIND_NUMBER(BUTTON_DRINK_POTION, bf::kDrinkPotion);
 
     BIND_NUMBER(BUTTON_ATTACK, bf::kAttack);
     BIND_NUMBER(BUTTON_DODGE, bf::kDodge);
@@ -611,6 +614,7 @@ void WorldSim::_bind_methods() {
     BIND_NUMBER(EVENT_FIERCE, bf::EventType::Fierce);
     BIND_NUMBER(EVENT_TANGLE, bf::EventType::Tangle);
     BIND_NUMBER(EVENT_BASKET_BREAK, bf::EventType::BasketBreak);
+    BIND_NUMBER(EVENT_CRATE_BREAK, bf::EventType::CrateBreak);
     BIND_NUMBER(EVENT_UPROOT, bf::EventType::Uproot);
     BIND_NUMBER(EVENT_SHOT_IMPACT, bf::EventType::ShotImpact);
     BIND_NUMBER(EVENT_INTERRUPT, bf::EventType::Interrupt);

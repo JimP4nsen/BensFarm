@@ -213,6 +213,11 @@ void World::apply_swing(const Swing &swing) {
         const int limit = distance <= px(4) ? std::min(swing.cos_arc, 0) : swing.cos_arc;
         return distance <= px(swing.reach) && cosine(player_.dir, to) >= limit;
     };
+    std::erase_if(crates_, [&](const Crate &crate) {
+        if (!hits(crate.at, 7)) return false;
+        break_crate(crate);
+        return true;
+    });
     for (Enemy &e : enemies_) {
         const int radius = e.kind == EnemyKind::Rootmother && e.health == 1 ? 12 : spec(e.kind).radius;
         const Vec at = body_point(e, player_.pos());
@@ -485,6 +490,11 @@ void World::step_quake() {
     }
     const int run = std::min(p.crack, px((p.timer - kQuakeWindup + 1) * kQuakeSpeed));
     const Vec end = p.pos() + with_length(p.dir, run);
+    std::erase_if(crates_, [&](const Crate &crate) {
+        if (length(crate.at - closest_on_line(p.pos(), end, crate.at)) > px(kQuakeWidth + 7)) return false;
+        break_crate(crate);
+        return true;
+    });
     for (Enemy &e : enemies_) {
         if (e.last_swing == swings_ || e.health <= 0 || e.state == EnemyState::Emerge) continue;
         const Vec at = body_point(e, p.pos());
@@ -691,7 +701,12 @@ void World::eat(int pressed) {
     int &carrots = setup_.food[static_cast<std::size_t>(Food::Carrot)];
     int &peppers = setup_.food[static_cast<std::size_t>(Food::Pepper)];
     int &oil = setup_.food[static_cast<std::size_t>(Food::Oil)];
-    if ((pressed & kEatCarrot) && carrots > 0 && player_.health < kPlayerHealth) {
+    int &potions = setup_.food[static_cast<std::size_t>(Food::HealthPotion)];
+    if ((pressed & kDrinkPotion) && potions > 0 && player_.health < kPlayerHealth) {
+        --potions;
+        player_.health = std::min(kPlayerHealth, player_.health + kPotionHeal);
+        event(EventType::Eat, player_.pos(), static_cast<int>(Food::HealthPotion));
+    } else if ((pressed & kEatCarrot) && carrots > 0 && player_.health < kPlayerHealth) {
         --carrots;
         player_.health = std::min(kPlayerHealth, player_.health + kCarrotHeal);
         event(EventType::Eat, player_.pos(), static_cast<int>(Food::Carrot));

@@ -1,6 +1,7 @@
 # Bens Farm: Roadmap and Handover
 
-Last updated 2026-12-18. M2 passed. M3 and M3b are built and still need the owner's playthrough. M4 is built (hammer,
+Last updated 2026-12-21 (stamina with food at the table and Dr. Aas, the skill tree as a picture with locks, life
+outdoors checked on the Retroid: see their sections). M2 passed. M3 and M3b are built and still need the owner's playthrough. M4 is built (hammer,
 first skill point, the choice at the rope, practice after a defeat) and waits for its playtest. M5a's boss fight is
 built, and so is Iwan's pepper oil (2026-12-18). M5b is built in a fixed order: five floors, the snag (a root in the floor) on
 floors 3 and 4, a larder with food, and the Rootmother as floor 5. Shuffled rooms are built too (2026-12-18): a
@@ -12,7 +13,8 @@ Expanding M4 has begun: the sword and the spear are built (2026-12-18), and so a
 branch on R2 (2026-12-18), the other slots with a third move per branch and rank 2 with variants (2026-12-18), and
 the first special attack per weapon and critical hits (2026-12-18). The second specials wait (the owner chose to go on
 with the dungeons first). M7a is built (2026-12-18): the Miller of the Drowned Mill in one arena, from the training room.
-Next are the Mill's floors with the water snail, then irrigation at home.
+Farm expansion has begun with the southern meadow, gathering and new crop plots. The Mill's floors, water snail
+and irrigation are still pending.
 
 ## What to do next
 
@@ -77,7 +79,8 @@ Every reward must be useful on the other side. A feature that serves only one ha
 ### Time
 - One day is about 12 minutes. Time stands still in menus, conversations and **in the dungeon**: a run costs a fixed
   part of the day instead (built in M2: one run a day, afterwards it is 22:00), so fighting is never against the clock.
-- Sleeping ends the day, grows the crops and saves. No stamina bar: the day is the limit.
+- Sleeping ends the day, grows the crops and saves. ~~No stamina bar: the day is the limit.~~ Changed by the owner
+  (2026-12-21): Ben has stamina for work on the farm; see [Stamina](#stamina-built-2026-12-21).
 
 ### Farming (deliberately simple)
 - Three steps: **plant, water, harvest.** No separate tilling, no fertiliser grades, no crop quality.
@@ -648,12 +651,31 @@ Start with Ben's skill tree and second weapon. Use the same enemies and seed to 
       rarities. Keep or swap should be a quick decision on a handheld. Check damage in whole hits after each change.
 
 ### M6: Farm complete
-- [ ] Let Ben clear or buy one adjoining plot and decide what goes there. Start with paths, fences and a coop.
-      Allow moving them. Check that Ben can always reach the house, pond, well and road after a reload.
+- [x] Open the meadow south of the original farm. Chop trees and break rocks for wood and stone.
+      Prepare meadow grass one tile at a time with the same button used for crops. Cleared land and
+      new crop plots go in save version 7. Existing saves gain the meadow when loaded.
+- [x] Workbench by the barn, with a placement preview for stone paths, wooden fences and walk-through gates.
+      Remove and rebuild a piece for the same materials. New construction is limited to clear meadow,
+      rejects fences that cut off a route, and survives reloads in save version 8.
+- [ ] Try the meadow and workbench on the Retroid. Check whether players find both, and whether the
+      path, fence, gate and coop placement is comfortable with the right stick.
+- [x] One movable chicken coop with two hens. Two eggs a morning, a basket that holds six, and
+      egg sales at the market. The basket and bag save in version 9.
+- [x] Rain automatically waters crops on some days. Plant apple saplings in the meadow, pick fruit when
+      it ripens, and sell apples at the cart. Orchard growth saves in version 10.
+- [x] A movable preserving shed makes apple jam and pickled cabbage one batch at a time. The market
+      buys jars, and unfinished and ready batches save in version 11.
+- [x] Brew health potions at the barn with a carrot and an apple. Ben packs one per cellar run.
+      It restores up to 60 health. Potions in the bag save in version 12.
+- [x] Breakable supply crates in several cellar layouts and the larder. They can hold ore, compost,
+      or one health potion per run. Check whether players spot the crates while fighting.
+- [x] Replacement pixel art for the workbench, coop and hens, orchard, preserving shed, new item icons
+      and intact and broken supply crates.
 - [ ] Give the town cat a reason to follow him home. Try letting it paw at a missed ripe crop. Watch whether
       players seek it out even on days when the field is empty.
 - [ ] Build the remaining renovation games with Tobias's paid alternative. Tie the roof to storage and cooking,
-      the fence to the second field, the barn to potions and the forge to upgrades. Keep the little gate.
+      the fence to the second field and the forge to upgrades. Brewing is available at the barn while its renovation
+      is pending. Keep the little gate.
 - [ ] Grow to 12 crops over three seasons. Pair each with a recipe, sale or combat use. Compare a morning
       with one field to two with sprinklers from the Mill. More land should leave time for friends and a run.
 - [ ] Try night raids as an optional way to defend the farm for a reward. Keep the promise that crops never die.
@@ -751,6 +773,62 @@ Endless piano music from DustyKeys' loop generator, played live on its Grand (no
 - [ ] Credits: the piano is the Salamander Grand Piano by Alexander Holm (CC BY 3.0): name it on a credits screen
 - [ ] Not built: no switch for the music in the pause menu; the farm's day and night songs change only by the clock
 
+## Stamina (built 2026-12-21)
+The owner's wish: Ben cannot work all day; when his stamina is empty he collapses, wakes at home and loses
+something; sleeping refreshes it.
+- Core (`Farm`): `kStamina` = 100 each morning. Every job costs `kWorkCost`: planting, watering, compost, harvest
+  and picking apples 1, preparing soil 3, each blow at a tree 4 (a tree: 12), at a rock 5 (a rock: 10). The last job
+  may take more than is left. At 0 `work_at` offers nothing. `Farm::collapse` costs a fifth of his coins (at most
+  `kCollapseMost` = 50) and ends the day as `sleep` does. Fighting costs none: the cellar has its own limit. A field
+  day with a full can (plant, water, harvest 12 plots: 36) leaves him above `kTired` (25), checked by a `static_assert`.
+- Save version 13 (`stamina` line, fixture `tests/saves/v13.txt`); older saves read as rested. The story can ask
+  for `stamina`.
+- Game: a bar with a bolt under the clock (green, yellow below half, red and pulsing below `TIRED`). Crossing
+  `TIRED` says "Ben is getting tired" and "Eat at home or sleep, or he will collapse". At 0: "Ben collapses...", a
+  thud, he tips over (`Main._fall_over`), the screen goes dark, he wakes in bed the next morning: "Day N", "Dr. Aas's
+  fee: -N coins". The fee is the price (owner, 2026-12-21).
+- Food at home (owner, 2026-12-21): the house table (`Q`) opens a menu, "Stamina N of 100", a line per food he has:
+  carrot 15, cabbage 20, egg 10, apple 15, apple jam 25, pickled cabbage 25 (`kFoodStamina`, `Farm::eat`, never
+  above 100). "Look at the table" still tells `house_table`.
+- Who carried him (owner, 2026-12-21): the story node `collapsed`, told in the morning after it (flag `today_collapsed`,
+  set by `collapse`). Before Ben has met Dr. Aas, a note signed "S. Aas" (`collapsed_note`); the first time after,
+  she is at his bed (`aas_carried`), with Lunch at the foot of the bed if Ben knows Lunch; later times, a shorter scene
+  (`collapsed_again`).
+- Tests: `work_tires_ben_until_he_collapses_and_sleep_makes_him_fresh`, `food_eaten_at_home_gives_stamina_back`,
+  `old_saves_can_still_be_read`; smoke test `check_stamina` (collapse, the note, eating at the table).
+- [ ] Owner checks: is 100 right (about eight trees, or a field day and three trees)? Are the food values right?
+      Should low stamina slow his work?
+- Not built: midnight still puts him to sleep on the spot without a price, as before.
+
+## Skill tree (built 2026-12-21)
+The owner's wish: the skill tree should be graphical. `SkillTree` (`godot/scripts/skill_tree.gd`), opened from the
+bag and by the story's `skills` event: a tree drawn in code, a bough per branch (Blade red, Ward blue, Wild green), on
+each the rope's skill, then the branch's first and second move, with a glyph each. Beside every skill two leaves, A
+and B, for rank 2: the chosen one is filled. Badges say which button it is on (R1, R2, L1, L2), "II" marks rank 2.
+The lines below say what the selected skill does, its rank and both variants. D-pad, stick or mouse move; confirm
+opens the skill's page (`Trade.skill_page` / `move_page`, as before), whose "Back" returns to the tree.
+- The tree locks (owner, 2026-12-21): a branch's first move grows from its rope skill, its second move from the
+  first (`Farm::needs`, `Farm::unlocked`; `learn` refuses a locked move). A locked move is dim with a padlock; the
+  info line and its page say "Learn X first". The rope's skills are never locked. Forgetting takes all skills at
+  once (`forget_skills`), so a move never outlives what it grows from.
+- [ ] Owner checks: is it readable on the Retroid, are the glyphs clear enough or should they become pixel art
+      (`design/art-wanted.md`)?
+
+## Life outdoors (built 2026-12-21)
+The owner's wish: more animation in the environment, the duck swimming, trees moving softly in the wind. Only for
+the look, not in the core or replays.
+- `godot/shaders/sway.gdshader` (`NatureView.sway(lean)`): trees, thickets, apple trees, the grown hedge and the
+  crops lean with the wind; the feet stay, the top moves, each a little out of step, under a slow gust; harder in
+  the rain. Leans in `MapView` (`TREE_LEAN`, `THICKET_LEAN`, `APPLE_LEAN`) and `FieldView.CROP_LEAN`. Shadows stay still.
+- `NatureView` (`godot/scripts/nature_view.gd`, farm and town): the duck starts on `u` and swims to points of open
+  water in straight lines, rests, dabbles (tail up, a ring), and paddles away when Ben comes within 34 px; rings
+  behind it. Glints on the water, now and then a fish's ring, rain drops on the pond in the rain. Leaves blow off
+  trees near Ben and settle. By day (not in the rain) butterflies flit round fixed spots of grass.
+- Pictures: `godot/tools/nature_shots.gd -- <folder>` (needs a window): the pond, the skill tree, the collapse.
+- [x] Retroid (2026-12-21): on the farm with every tree swaying, 59-60 fps, at most 1 late frame of 120 (worst
+      27 ms), no Godot errors in the log. Two screenshots 0.9 s apart differ on the trees and the duck, not elsewhere.
+- [ ] Owner check: is the sway too much or too little, by eye on the Retroid?
+
 ## Fight effects (owner: "more visual effects during the fight", 2026-12-18)
 Only for the look; the core knows nothing of it, apart from `WorldSim.get_enemies` saying when an enemy's aim locked.
 - `FightFx.ring`: shock waves on the ground (heavy swings, the hammer, kills, slams, a puffball's burst, charge ready,
@@ -803,6 +881,22 @@ Only for the look; the core knows nothing of it. Settings (in the pause menu): "
   in front of it stays empty. Once the room is clear, dust and a flash burst from the door; then warm light pulses
   in the arch and falls across the floor, and sparks drift out (`MapView.WayLight`, shown even with lights off).
 - The exit rope lowers into a cellar room when its last enemy is beaten. The climb prompt appears when it reaches the floor.
+- Fuller cellar floors (owner: "the dungeons are very empty", 2026-12-20). `MapView._scatter_clutter` dresses
+  every cellar room (a map with the rope `U`) when it is built, not from the map: small things on single tiles
+  (pebbles, rubble, puddles, moss, shards, bones, leaves, roots, toadstools, grain, a candle stub, soil), large faint
+  stains (damp, worn, soot, moss), and 2 x 2 heaps against the side and bottom walls (rubble, a burst barrel, an
+  empty sack, a big puddle, a root mat, planks). Each floor has its own mix (`CLUTTER_MIX`, `STAIN_MIX`, `HEAP_MIX`)
+  and its own tint (a row per floor in the sheets). They are flat and walkable, with no rules, and they keep clear
+  of gates, the rope, Ben's start, posts, stumps, crates, the map's own floor details and the floor in front of the
+  door. The choice comes from a hash of the tile, so a room looks the same every visit and on every platform.
+  Replacement pixel art is in `cellar_clutter.png`, `cellar_heaps.png` and `cellar_stains.png`.
+  The rough versions can be regenerated in the preview directory with `tools/art/make_cellar_clutter.py`.
+  Two more supply crates each in `cellar_2`, `cellar_4` and `roots_2`, which had none.
+  Pictures of every room and of the first room of each floor: `godot/tools/room_shots.gd`.
+- [ ] Owner checks the fuller floors on the Retroid: do enemies and warnings still read at a glance over the
+  clutter, are the stains visible at all in the dark? Next step if the rooms still feel empty: things that stand
+  (pillars, barrel stacks, broken shelving). They would be solid and change the fight, so each one needs to be
+  checked against "no inner corners" and `every_layout_has_room_to_come_up_to_reach_and_to_hitch`.
 
 ## Decisions in M5
 - Shuffled rooms change the layout, not the order of what waits (2026-12-18): the waves of a floor introduce each

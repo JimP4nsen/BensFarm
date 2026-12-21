@@ -17,10 +17,11 @@ with CMake, for Windows and Android (Retroid Pocket 6). The plan is in `todo.md`
 - `tools/art/make_farm_art.py` - original M2 sprites for farming, trade, the cellar, and the winch
 - `tools/art/make_town_art.py` - first version of the town's people, houses and street furniture
 - `tools/art/make_home_art.py` - first version of the inside of the house, and the watering can
-- `godot/tools/` - scripts that save pictures of the fight, of the Rootmother's room (`boss_shots.gd`, also with pepper oil), of the town, of light and shadows through the day (`light_shots.gd`), of the fence by the pond as it becomes a hedge with a gate (`hedge_shots.gd`), of every layout of the cellar's wave rooms (`room_shots.gd`), and of the Miller's arena (`mill_shots.gd -- <folder> [seconds] [between] [weapon]`, needs a window)
+- `godot/tools/` - scripts that save pictures of the fight, of the Rootmother's room (`boss_shots.gd`, also with pepper oil), of the town, of light and shadows through the day (`light_shots.gd`), of the fence by the pond as it becomes a hedge with a gate (`hedge_shots.gd`), of every hand-made cellar room and the first room of each floor (`room_shots.gd`), and of the Miller's arena (`mill_shots.gd -- <folder> [seconds] [between] [weapon]`, needs a window), and of the pond with its duck, the skill tree and Ben collapsing (`nature_shots.gd -- <folder>`, needs a window)
 - `tools/art/make_training_art.py` - fallback sprites for the later waves and training room
 - `tools/art/make_boss_art.py` - fallback Rootmother sprite
 - `tools/art/make_mill_art.py` - the Drowned Mill's boss, stone, timber and water sprites
+- `tools/art/make_cellar_clutter.py` - fallback cellar decoration previews: small things, heaps and stains
 - `tools/audio/make_sounds.py` - the sound effects (`python tools/audio/make_sounds.py heave` makes only that one).
   `scripts/sfx.gd` plays them, `scripts/music.gd` plays the music; `Music.play(song, room, fade)` fades between
   places, `Music.set_level` makes one quiet for a while
@@ -61,8 +62,8 @@ Debug builds: F3 timing, F5 training room, F6 the Rootmother, F7 the Miller, F9 
 | Bag (not in the cellar): what he has and his level; which weapon he takes along; skills (a point per level) and which is on each button | Y | Tab | |
 | Rope (skill 1); the skill point decides what happens when it lands | R1 | 1, right click | |
 | Moves: any learned one of Counter, Bash, Spores, Bleed, Thorns, Seedling, chosen in the bag; a pause after each | R2, L1, L2 | 2, 3, 4 | |
-| Choose seeds or compost; in the cellar: food, or the pepper oil once Iwan has shown it | D-pad left / right | K / L | |
-| Eat; oil the blade (the next root it meets catches fire) | D-pad up | Q | |
+| Choose seeds or compost. In the cellar, choose food, pepper oil, or a packed health potion | D-pad left / right | K / L | |
+| Eat, oil the blade, or drink the selected potion | D-pad up | Q | |
 | Torch (not yet) | D-pad down | F | |
 | Pause | Start | Esc | |
 | Journal | Select | M | |
@@ -70,6 +71,48 @@ Debug builds: F3 timing, F5 training room, F6 the Rootmother, F7 the Miller, F9 
 On the field, point the right stick at a neighboring plot and press A, or click a plot under Ben or
 within one tile of him, including diagonally. The corner brackets show the selected plot. With the
 stick released or when playing with J, Ben uses the plot in front of him or under his feet.
+
+Work tires Ben: the bar with the bolt under the clock is his stamina. Chopping and breaking rocks cost the most.
+When it runs out he collapses, wakes at home the next morning and has lost some coins to Dr. Aas, who carried
+him home. Sleeping fills it again; so does eating at the house table (carrots, cabbages, eggs, apples, jars).
+
+The bag's skills are a tree: move between the skills with the D-pad, stick or mouse, and confirm to open one.
+A move grows from the skill below it on its bough and stays locked until that one is learned.
+
+Head south past the field and pond to reclaim the meadow. Aim at a neighboring tree or rock and
+hold A (J or left click) to clear it and collect wood or stone. Press again on meadow grass to prepare
+a new crop plot, then use the normal planting and watering controls. Materials are shown in the bag.
+Cleared land and new plots are saved when Ben sleeps.
+
+Use the workbench beside the barn with **X** or **E** to select a stone path, wooden fence, wooden gate,
+or removal. Aim at a nearby tile in the southern meadow and press **A**, **J**, or left click to place
+or remove the piece. **X** or **E** reopens the build menu, and **B** or **Space** returns to farm work.
+Paths cost one stone, fences one wood, and gates two wood. Gates provide an open passage. Removing a
+piece refunds its materials, and construction saves in the morning.
+
+The chicken coop costs nine wood at the workbench and comes with two hens. Place it in the meadow and
+leave a walkable side. After sleeping, use **X** or **E** beside the coop to collect two eggs. The basket
+holds six, and Grete and Lo buy eggs at the market. If you pack up the coop to move it, its uncollected
+eggs stay in the basket until you set it up again.
+
+Buy an apple sapling under **Orchard goods and preserves** at Grete and Lo's cart, then select **Apple Tree** at the
+workbench and plant it on clear meadow grass. Aim at a fruiting tree and press the usual harvest button
+to pick two apples. Trees first bear after four mornings and fruit again two mornings after picking.
+The cart buys apples. Removing a tree returns its sapling, and planting it again starts its growth over.
+
+On rainy days the farm waters itself, including crops planted during the rain. The first rainy day is day 5.
+
+Build a preserving shed in the meadow for 12 wood. Use **X** or **E** beside it to turn two apples into
+one jar of jam or two cabbages into one jar of pickled cabbage. The shed handles one batch at a time,
+and the jar is ready to collect the next morning. Sell jars under **Orchard goods and preserves**.
+Collect any finished batch before moving the shed.
+
+Use **X** or **E** at the barn to brew a health potion from one carrot and one apple.
+Ben automatically packs one potion per dungeon run. Select it with **D-pad left/right** or **K/L**,
+then press **D-pad up** or **Q** to restore up to 60 health. An unused potion comes home in the bag.
+
+Strike wooden supply crates along the edges of some cellar rooms. They can hold ore, compost,
+or a health potion. At most one crate drops a potion per run.
 
 ## Art
 The [farm and character studies](design/concept/README.md) guide the playable art. Godot renders at 960 × 540
@@ -103,6 +146,7 @@ Pass sprite names without `.png` to select individual outputs, for example
 | `brazier.png`, `shelf.png`, `mushrooms.png`, `roots.png` | Cellar decorations `b`, `h`, `o` and `w`. Roots follow connected wall segments at one depth. `*` is a brazier standing on the floor |
 | `cellar_furniture.png` | Wall chains (`[`), grates (`]`), and the side view of the shelf (`h`) |
 | `supply_shelf.png` | Alternate cellar shelf stocked with crates and casks. The first 96 × 80 frame faces front, and the 40 × 76 frame beside it faces sideways |
+| `cellar_clutter.png`, `cellar_heaps.png`, `cellar_stains.png` | `MapView` scatters them over the open floor of every cellar room. A column per thing, a row per floor tinted to its stone: 32 × 32 small things, 64 × 64 heaps against the walls, 128 × 96 stains |
 | `rootmother.png` | Five front-facing 176 × 136 frames. She stands on the tiles `&` |
 | (drawn in code) | The Drowned Mill (`maps/miller.txt`, `scripts/mill_view.gd`): `<` and `>` are the mill race flowing left or right, `"` a beam over it to swing across with the rope, `\|` a frame the stone jams on (solid), `$` the Miller's niche |
 | `snags.png` | Four 48 × 32 frames for cellar snags, in order: single (`^`), charred single, braided (`=`), charred braided |
@@ -110,6 +154,10 @@ Pass sprite names without `.png` to select individual outputs, for example
 | `crops.png` | 32 × 36 frames; rows carrot, cabbage, pepper; columns seeds, sprout, half grown, ripe |
 | `items.png` | 32 × 32 icons in a row, in the order of `Item` in `core/farm.h`, then the coin |
 | `door.png`, `chest.png` | Two frames side by side, closed and open: 64 × 80 and 56 × 52 |
+| `supply_crate.png` | Two 40 × 40 cellar crate frames side by side, intact and splintered |
+| `workbench.png`, `coop.png` | 78 × 56 carpenter's bench and 56 × 58 chicken coop, anchored at bottom center |
+| `hens.png`, `apple_trees.png`, `preserving_shed.png` | Two 28 × 28 hens, three 60 × 80 orchard stages (sapling, leafy, fruiting), and three 68 × 72 shed states (idle, working, ready) |
+| `egg.png`, `orchard_items.png`, `preserves.png`, `health_potion.png` | 32 × 32 item icon cells. Orchard icons are sapling and apple, and preserves are jam and pickled cabbage |
 | `stall.png`, `anvil.png`, `rope.png`, `well_broken.png` | Market cart, anvil, way up from the cellar, well before the repair |
 | `winch_shaft.png`, `winch_bucket.png` | 248 × 380 shaft and 56 × 48 swinging bucket for the well repair |
 | `marta.png`, `iwan.png`, `grete.png`, `lo.png` | Two 80 × 92 frames, breathing in and out, seen from the front, feet at the bottom. The game mirrors them |

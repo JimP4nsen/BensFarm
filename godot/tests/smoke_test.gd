@@ -96,7 +96,15 @@ func _run() -> void:
 	check_save()
 	check_water()
 	check_field_aim()
+	check_stamina()
+	check_meadow()
+	check_building()
+	check_coop()
+	check_orchard_and_rain()
+	check_preserving_shed()
+	check_brewing()
 	await check_hedge()
+	check_supply_crate()
 
 	main.save.remove()
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(SETTINGS))
@@ -461,6 +469,223 @@ func check_field_aim() -> void:
 	fast(1)
 
 
+## The duck swims and the trees sway; work tires Ben, and when nothing is left he collapses and wakes at home.
+func check_stamina() -> void:
+	var farm: FarmSim = main.farm
+	main.start_over()
+	talk_through([])
+	main.go_outside()
+	check(farm.get_stamina() == FarmSim.STAMINA, "Ben starts the day rested")
+	var nature: NatureView = main._nature
+	check(nature != null and nature._ducks.size() == 1, "a duck is on the pond")
+	check(main._map.props.values().any(func(prop: Sprite2D) -> bool: return prop.material is ShaderMaterial),
+			"the trees sway in the wind")
+	var duck: NatureView.Duck = nature._ducks[0]
+	var from := duck.at
+	fast(60 * 12)
+	check(duck.at.distance_to(from) > 4.0, "the duck swims about")
+	check(nature._water.has(Vector2i((duck.at / MapView.TILE).floor())), "and stays on the water")
+
+	var tired := farm.get_save().replace("stamina %d" % FarmSim.STAMINA, "stamina %d" % FarmSim.TIRED)
+	check(farm.load_save(tired, main._map_text("farm")) == "", "a save knows how tired he is")
+	main.sim.stand_below("c")
+	fast(1)
+	press("attack")
+	check(farm.get_stamina() < FarmSim.TIRED and main.hud._message == "Ben is getting tired", "he is told when he gets tired")
+
+	var spent := farm.get_save().replace("stamina %d" % farm.get_stamina(), "stamina 1")
+	farm.load_save(spent, main._map_text("farm"))
+	var day := farm.get_day()
+	var money := farm.get_money()
+	main.sim.stand_below("c")
+	fast(1)
+	press("attack")
+	check(farm.is_exhausted() and main._collapse > 0, "the last of his strength: Ben collapses")
+	fast(main.COLLAPSE_STEPS)
+	check(main.area == "house" and farm.get_day() == day + 1, "he wakes at home the next morning")
+	check(farm.get_stamina() == FarmSim.STAMINA and main._collapse == 0, "rested again")
+	check(farm.get_money() == money - mini(50, money / 5), "and some coins poorer")
+	talk_through([])
+	check(farm.has_flag("today_told_collapsed") and not farm.has_flag("aas_carried"),
+			"a note says who brought him: he has not met Dr. Aas yet")
+	main.tell("collapsed")
+	check(not main.talk.visible, "the note is read once")
+
+	# At the table he eats what he has, for stamina.
+	var hungry := RegEx.create_from_string("item carrot \\d+").sub(farm.get_save(), "item carrot 3")
+	hungry = hungry.replace("stamina %d" % FarmSim.STAMINA, "stamina 40")
+	check(farm.load_save(hungry, main._map_text("farm")) == "", "a tired Ben with carrots")
+	main.sim.stand_below(main.TABLE)
+	fast(1)
+	check(main.hud.prompt.contains("sit at the table"), "the table can be sat at")
+	press("interact")
+	var eat := line("Eat carrot")
+	check(main.menu.visible and not eat.disabled, "it offers the carrots")
+	eat.pressed.emit()
+	var gain := farm.get_food_stamina(FarmSim.CARROT)
+	check(farm.get_stamina() == 40 + gain and farm.get_count(FarmSim.CARROT) == 2, "eating one gives stamina back")
+	main.menu.close()
+
+
+func check_meadow() -> void:
+	main.start_over()
+	talk_through([])
+	main.go_outside()
+	var tree: Vector2i = main.sim.find_tile("?")
+	main.sim.stand_below("?")
+	Input.action_press("aim_up")
+	Input.action_press("attack")
+	fast(45)
+	Input.action_release("attack")
+	fast(1)
+	check(main.farm.get_count(FarmSim.WOOD) == 3, "holding attack chops a meadow tree and collects its wood")
+	check(main.sim.get_tile(tree.x, tree.y) == "\\" and not main._map.props.has(tree),
+			"the tree leaves the live collision map and scenery")
+	press("attack")
+	check(main.sim.get_tile(tree.x, tree.y) == "s", "a fresh press turns the cleared tile into soil")
+	press("attack")
+	Input.action_release("aim_up")
+	check(main.farm.is_thirsty(tree.x, tree.y), "the new plot takes a seed with the regular field controls")
+	main.enter("farm")
+	check(main.sim.get_tile(tree.x, tree.y) == "s" and main._field._plants.has(tree),
+			"returning to the farm rebuilds the new field from the farm state")
+
+
+func check_building() -> void:
+	main.sim.stand_below(MapView.WORKBENCH)
+	press("interact")
+	check(main.menu.visible, "the workbench opens its building menu")
+	(main.menu._list.get_child(1) as Button).pressed.emit()
+	check(main._building == FarmSim.BUILD_FENCE, "the menu starts fence placement")
+
+	main.sim.stand_below("?")
+	var feet: Vector2 = main.sim.get_player_position()
+	var tile := Vector2i(((feet - Vector2(0, 3)) / MapView.TILE).floor()) + Vector2i.RIGHT
+	Input.action_press("aim_right")
+	press("attack")
+	check(main.sim.get_tile(tile.x, tile.y) == "f", "confirm places a solid fence in the aimed meadow tile")
+	check(main.farm.get_count(FarmSim.WOOD) == 2, "the fence costs one wood")
+	main._choose_build(FarmSim.BUILD_REMOVE)
+	press("attack")
+	check(main.sim.get_tile(tile.x, tile.y) == "\\" and main.farm.get_count(FarmSim.WOOD) == 3,
+			"removing the fence clears it and refunds the wood")
+	main._choose_build(FarmSim.BUILD_GATE)
+	press("attack")
+	Input.action_release("aim_right")
+	press("dodge")
+	check(main._building == 0, "back puts the construction tools away")
+	main.enter("farm")
+	check(main.sim.get_tile(tile.x, tile.y) == "'" and main._map._fences.has(tile),
+			"returning to the farm restores the wooden gate")
+
+
+func check_coop() -> void:
+	main.farm.cheat()
+	var eggs_before: int = main.farm.get_count(FarmSim.EGG)
+	main.sim.stand_below(MapView.WORKBENCH)
+	press("interact")
+	var recipe: Button = main.menu._list.get_children().filter(
+			func(button: Button) -> bool: return button.text.begins_with("Chicken Coop")).front()
+	recipe.pressed.emit()
+	check(main._building == FarmSim.BUILD_COOP, "the workbench offers a coop with two hens")
+	main.sim.stand_below("?")
+	Input.action_press("aim_down")
+	press("attack")
+	Input.action_release("aim_down")
+	check(main.farm.has_coop() and main._map._hens.size() == 2, "placing the coop brings two visible hens")
+	check(main.farm.get_coop_eggs() == 0, "the hens wait until morning to lay")
+	main.go_to_sleep()
+	talk_through([])
+	main.go_outside()
+	check(main.farm.get_coop_eggs() == 2 and main._map._hens.size() == 2, "the coop lays two eggs overnight")
+	main.sim.come_from(MapView.COOP)
+	fast(1)
+	check(main.hud.prompt.ends_with("collect 2 eggs"), "the button offers to collect eggs from beside the coop")
+	press("interact")
+	check(main.farm.get_count(FarmSim.EGG) == eggs_before + 2 and main.farm.get_coop_eggs() == 0,
+			"interacting with the coop collects its eggs once")
+
+
+func check_orchard_and_rain() -> void:
+	main._open_cart()
+	line("Orchard goods").pressed.emit()
+	var saplings: int = main.farm.get_count(FarmSim.SAPLING)
+	line("Buy an apple sapling").pressed.emit()
+	check(main.farm.get_count(FarmSim.SAPLING) == saplings + 1, "the cart sells apple saplings individually")
+	main.menu.close()
+	main.sim.stand_below(MapView.WORKBENCH)
+	press("interact")
+	var recipe := line("Apple Tree")
+	if recipe.get_parent() == null:
+		recipe.free()
+		return
+	recipe.pressed.emit()
+	main.sim.stand_below("0")
+	var feet: Vector2 = main.sim.get_player_position()
+	var tile := Vector2i(((feet - Vector2(0, 3)) / MapView.TILE).floor()) + Vector2i.DOWN
+	Input.action_press("aim_down")
+	press("attack")
+	Input.action_release("aim_down")
+	check(main.farm.get_apple_stage(tile.x, tile.y) == 0 and main._map._orchard.has(tile),
+			"the workbench plants a sapling in the meadow and draws its young frame")
+	for i in 4:
+		main.go_to_sleep()
+		if main.talk.visible:
+			talk_through([])
+		main.go_outside()
+		if main.farm.get_day() == 5:
+			check(main.farm.is_raining() and main._rain.visible, "rain on day five is visible when Ben goes outdoors")
+	check(main.farm.get_apple_stage(tile.x, tile.y) == 2, "the planted tree bears its first apples after four mornings")
+	check(not main._rain.visible, "the rain clears the next morning")
+	main.sim.stand_below("0")
+	var apples: int = main.farm.get_count(FarmSim.APPLE)
+	Input.action_press("aim_down")
+	press("attack")
+	Input.action_release("aim_down")
+	check(main.farm.get_count(FarmSim.APPLE) == apples + 2 and main.farm.get_apple_stage(tile.x, tile.y) == 1,
+			"the normal harvest button picks the apples and the tree starts ripening again")
+
+
+func check_preserving_shed() -> void:
+	main.farm.cheat()
+	main.sim.stand_below(MapView.WORKBENCH)
+	press("interact")
+	line("Preserving Shed").pressed.emit()
+	main.sim.stand_below("0")
+	Input.action_press("aim_right")
+	press("attack")
+	Input.action_release("aim_right")
+	press("dodge")
+	check(is_instance_valid(main._map._shed), "the workbench places a preserving shed")
+	if not is_instance_valid(main._map._shed):
+		return
+	main.sim.come_from(MapView.PRESERVING_SHED)
+	press("interact")
+	var apples: int = main.farm.get_count(FarmSim.APPLE)
+	var jam: int = main.farm.get_count(FarmSim.APPLE_JAM)
+	line("Make apple jam").pressed.emit()
+	check(main.farm.get_count(FarmSim.APPLE) == apples - 2 and not main.farm.preserves_ready(),
+			"starting jam uses two apples and waits overnight")
+	main.go_to_sleep()
+	if main.talk.visible:
+		talk_through([])
+	main.go_outside()
+	check(main.farm.preserves_ready() and main._map._shed.region_rect.position.x == MapView.SHED_FRAME.x * 2,
+			"the shed shows the finished batch after sleeping")
+	main.sim.come_from(MapView.PRESERVING_SHED)
+	press("interact")
+	check(main.farm.get_count(FarmSim.APPLE_JAM) == jam + 1 and not main.farm.preserves_ready(),
+			"interacting with the shed collects the finished jar")
+	main._open_cart()
+	line("Orchard goods").pressed.emit()
+	var before: int = main.farm.get_money()
+	var price: int = main.farm.get_sell_price(FarmSim.APPLE_JAM, jam + 1)
+	line("apple jam").pressed.emit()
+	check(main.farm.get_count(FarmSim.APPLE_JAM) == 0 and main.farm.get_money() == before + price,
+			"the orchard page buys the finished preserves")
+	main.menu.close()
+
+
 func check_water() -> void:
 	var farm: FarmSim = main.farm
 	main.start_over()
@@ -685,8 +910,13 @@ func check_well() -> void:
 	talk_through([])
 	check(main.area == "house", "Ben wakes up in the house")
 	check(main._ground_fx.trails.size() == 1, "wet footprints lead from the stove to the door")
-	for tile in ["K", "Q", "a"]:
+	for tile in ["K", "a"]:
 		talk_to(tile, [])
+	main.sim.stand_below(main.TABLE)  # the table is for eating first; its story is a line of the menu
+	fast(1)
+	press("interact")
+	line("Look at the table").pressed.emit()
+	talk_through([])
 	main.go_outside()
 	check(farm.get_goals()[0].contains("footprints"), "footprints in the morning")
 	check(main._ground_fx.trails.size() == 1, "they can be seen from the house to the well")
@@ -765,6 +995,24 @@ func clear_room() -> bool:
 	return sim.is_room_clear()
 
 
+func check_brewing() -> void:
+	main.enter("farm")
+	main.sim.stand_below("B")
+	fast(1)
+	check(main.hud.prompt.contains("brew health potions"), "the barn offers potion brewing")
+	press("interact")
+	var recipe := line("Brew health potion")
+	check(main.menu.visible and not recipe.disabled and screen_fits(), "the brewing menu fits and accepts the ingredients")
+	var carrots: int = main.farm.get_count(FarmSim.CARROT)
+	var apples: int = main.farm.get_count(FarmSim.APPLE)
+	var potions: int = main.farm.get_count(FarmSim.HEALTH_POTION)
+	recipe.pressed.emit()
+	check(main.farm.get_count(FarmSim.CARROT) == carrots - 1 and main.farm.get_count(FarmSim.APPLE) == apples - 1,
+			"brewing uses a carrot and an apple")
+	check(main.farm.get_count(FarmSim.HEALTH_POTION) == potions + 1 and main.trade.bag_title().contains("Health potions"),
+			"the brewed potion appears in the bag")
+
+
 func check_cellar() -> void:
 	var farm: FarmSim = main.farm
 	var sim: WorldSim = main.sim
@@ -776,8 +1024,14 @@ func check_cellar() -> void:
 	check(not main._map._exit_rope.visible, "the exit rope stays hidden during the fight")
 	sim.stand_below("d")
 	fast(1)
-	# "Money and things" gave him pepper oil too: the flask comes along as a third slot.
-	check(main.hud.slots.size() == 3 and sim.get_food(WorldSim.FOOD_OIL) == 3, "the flask of pepper oil comes along")
+	# "Money and things" gave him pepper oil and potions too.
+	check(main.hud.slots.size() == 4 and sim.get_food(WorldSim.FOOD_OIL) == 3, "the flask of pepper oil comes along")
+	check(sim.get_food(WorldSim.FOOD_HEALTH_POTION) == 1, "Ben packs one health potion")
+	main._choose(-1)
+	fast(1)
+	check(main.hud.slot_hint.contains("drink health potion"), "the potion has its own action")
+	press("potion")
+	check(sim.get_food(WorldSim.FOOD_HEALTH_POTION) == 1, "the potion is saved at full health")
 	main._choose(-1)
 	fast(1)
 	check(main.hud.slot_hint.contains("oil the blade"), "and is chosen like food")
@@ -786,7 +1040,7 @@ func check_cellar() -> void:
 	Input.action_release("potion")
 	fast(1)
 	check(sim.is_oiled() and sim.get_food(WorldSim.FOOD_OIL) == 2, "one charge oils the blade")
-	main._choose(1)
+	main._choose(2)
 	check(main.hud.prompt == "", "the door is closed at first")
 	check(clear_room(), "the first room can be cleared")
 	sim.stand_below("d")
@@ -814,17 +1068,31 @@ func check_cellar() -> void:
 	check(main.area == "farm" and farm.get_count(FarmSim.ORE) == ore + loot, "the ore comes home")
 	check(farm.get_skill_points() == 1, "the first cleared room gives a skill point")
 	talk_through(["Choose now"])
-	check(main.menu.visible and line("Ward").text.begins_with("Learn Rope Ward"), "the skills can be chosen")
-	check(screen_fits(), "the list of skills fits on the screen")
-	line("Ward").pressed.emit()
-	check(line("Learn it").text != "" and screen_fits(), "a skill has a page of its own")
+	var tree: SkillTree = main.skill_tree
+	check(tree.visible and main.get_tree().paused, "the skills can be chosen, on a tree")
+	check(tree.size == main.get_viewport().get_visible_rect().size / SkillTree.SCALE, "the tree fills the screen")
+	tree.select(false, WorldSim.SKILL_WARD)
+	tree.choose_selected()
+	check(not tree.visible and main.menu.visible and main.get_tree().paused, "a skill has a page of its own")
+	check(line("Learn it").text != "" and screen_fits(), "which fits on the screen")
 	line("Learn it").pressed.emit()
 	check(farm.get_skill() == WorldSim.SKILL_WARD and farm.get_skill_points() == 0, "Ben learns one")
 	check(line("> On the rope").disabled and line("Rank 2 A").disabled, "it is on the rope, and no point is left for rank 2")
 	line("Back").pressed.emit()
-	check(line("> Rope  Ward").text != "" and line("Learn Bash").text != "", "the list shows where it is")
-	line("Learn Bash").pressed.emit()
+	check(tree.visible and not main.menu.visible and main.get_tree().paused, "back on the tree")
+	check(tree._button(false, WorldSim.SKILL_WARD) == "R1" and tree._knows(SkillTree.place_of(false, WorldSim.SKILL_WARD)),
+			"the tree shows it learned and on the rope")
+	tree.select(true, WorldSim.ACTIVE_BASH)
+	tree.choose_selected()
 	check(line("Learn it").disabled and line("Put it on L1").disabled, "a move he has not learned waits for a point")
+	line("Back").pressed.emit()
+	check(not tree._locked(SkillTree.place_of(true, WorldSim.ACTIVE_BASH)), "Bash grows from Ward, which he knows")
+	check(tree._locked(SkillTree.place_of(true, WorldSim.ACTIVE_THORNS))
+			and tree._locked(SkillTree.place_of(true, WorldSim.ACTIVE_COUNTER)), "the moves above what he lacks are locked")
+	tree.select(true, WorldSim.ACTIVE_THORNS)
+	tree.choose_selected()
+	check(line("Learn Bash first").disabled, "a locked move says what it grows from")
+	main.menu.close()
 	check(farm.get_xp() > 0 and farm.get_level() == 0, "what fell is experience, and it came home")
 	var mastery := farm.get_mastery(farm.get_held_weapon())
 	check(mastery > 0 and not farm.knows_special(farm.get_held_weapon()), "so did the weapon's mastery")
@@ -939,6 +1207,28 @@ func check_hedge() -> void:
 	check(sim.get_player_position().x > (gate.x + 1) * MapView.TILE, "and Ben walks out through it")
 	check(farm.load_save(saved, map) == "", "back to the save from before")
 	main.go_outside()
+
+
+func check_supply_crate() -> void:
+	var sim: WorldSim = main.sim
+	var map := FileAccess.get_file_as_string("res://maps/farm.txt")
+	check(main.farm.load_save("bensfarm 12\nwell 1\nend\n", map) == "", "load a farm without packed potions")
+	main.descend(0, 6) # This seed puts a potion in the first crate.
+	fast(1)
+	var cell := sim.find_tile("%")
+	var crate: Sprite2D = main._map.props.get(cell)
+	check(crate != null and main.hud.slots.size() <= 2, "the crate is drawn and Ben has no potion slot yet")
+	if crate == null:
+		return
+	sim.come_from("%")
+	Input.action_press("aim_right")
+	press("attack")
+	fast(35)
+	Input.action_release("aim_right")
+	check(sim.get_tile(cell.x, cell.y) == ":" and crate.region_rect.position.x == MapView.CRATE_FRAME.x,
+			"the attack clears the crate and leaves splinters")
+	check(sim.get_food(WorldSim.FOOD_HEALTH_POTION) == 1 and main.hud.slots.size() == 3,
+			"the found potion appears in the item bar even without a potion packed")
 
 
 func check_labels() -> void:

@@ -58,8 +58,10 @@ const MONEY := -1  # for FarmSim.get_need()
 
 var farm: FarmSim
 var sfx: Sfx
-## Opens a page of lines in the menu: (lines, title). Set by main; the skills' pages go back and forth with it.
+## Opens a page of lines in the menu: (lines, title). Set by main.
 var open_menu: Callable
+## Shows the skill tree again: "Back" on a skill's page. Set by main.
+var open_tree: Callable
 
 
 func _init(the_farm: FarmSim, sounds: Sfx) -> void:
@@ -75,7 +77,7 @@ func cart_title() -> String:
 	return "Grete and Lo's cart     %s" % money()
 
 
-func cart() -> Array:
+func cart(open_orchard: Callable) -> Array:
 	var lines := [["Leave", func() -> void: pass, true]]
 	for seed_item: int in [FarmSim.CARROT_SEED, FarmSim.CABBAGE_SEED, FarmSim.PEPPER_SEED]:
 		var price := farm.get_buy_price(seed_item, PACK)
@@ -84,11 +86,27 @@ func cart() -> Array:
 				farm.get_count(seed_item), warning(MONEY, farm.get_money() - price)],
 			func() -> void: _sound(farm.buy(seed_item, PACK), "coin"),
 			false, func() -> bool: return farm.get_money() >= price, seed_item])
-	for item: int in [FarmSim.CARROT, FarmSim.CABBAGE, FarmSim.PEPPER, FarmSim.COMPOST, FarmSim.ORE]:
-		lines.append([_offer.bind(item),
-			func() -> void: _sound(farm.sell(item, farm.get_sell_offer(item)), "coin"),
-			false, func() -> bool: return farm.get_sell_offer(item) > 0, item])
+	for item: int in [FarmSim.CARROT, FarmSim.CABBAGE, FarmSim.PEPPER, FarmSim.COMPOST, FarmSim.ORE, FarmSim.EGG]:
+		lines.append(_sell_line(item))
+	lines.append(["Orchard goods and preserves", open_orchard, false])
 	return lines
+
+
+func orchard(back: Callable) -> Array:
+	return [
+		["Back to the cart", back, false],
+		[func() -> String: return "Buy an apple sapling   -%d" % farm.get_buy_price(FarmSim.SAPLING, 1),
+			func() -> void: _sound(farm.buy(FarmSim.SAPLING, 1), "coin"),
+			false, func() -> bool: return farm.get_money() >= farm.get_buy_price(FarmSim.SAPLING, 1), FarmSim.SAPLING],
+		_sell_line(FarmSim.APPLE),
+		_sell_line(FarmSim.APPLE_JAM),
+		_sell_line(FarmSim.PICKLED_CABBAGE),
+	]
+
+
+func _sell_line(item: int) -> Array:
+	return [_offer.bind(item), func() -> void: _sound(farm.sell(item, farm.get_sell_offer(item)), "coin"),
+		false, func() -> bool: return farm.get_sell_offer(item) > 0, item]
 
 
 func _offer(item: int) -> String:
@@ -169,9 +187,15 @@ func weapon_name(weapon: int) -> String:
 
 func bag_title() -> String:
 	var lines := [money(), weapon_name(farm.get_held_weapon()), special(farm.get_held_weapon()), level()]
+	var row := PackedStringArray()
 	for item in FarmSim.ITEM_COUNT:
 		if farm.get_count(item):
-			lines.append("%s: %d" % [Items.NAMES[item], farm.get_count(item)])
+			row.append("%s: %d" % [Items.NAMES[item], farm.get_count(item)])
+			if row.size() == 2:
+				lines.append("     ".join(row))
+				row.clear()
+	if not row.is_empty():
+		lines.append("     ".join(row))
 	return "\n".join(lines)
 
 
@@ -219,45 +243,14 @@ func bag(open_skills: Callable) -> Array:
 	return lines
 
 
-func skills_title() -> String:
-	var points := farm.get_skill_points()
-	var text := "%s     %d skill point%s\nOne for each level of experience. A second point in a skill: rank 2, and a choice of two" \
-			% [level(), points, "" if points == 1 else "s"]
-	text += "\nTry them at the banner in the training room"
-	if farm.get_skill() != WorldSim.SKILL_NONE or farm.get_slots() != PackedInt32Array([0, 0, 0]):
-		text += ". Dr. Aas can make Ben forget them"
-	return text
-
-
-## Every skill, the rope's three and the six moves, each with where it is and its rank. Choosing one opens its page.
-func skills() -> Array:
-	var lines := [["Close", func() -> void: pass, true]]
-	for skill in range(1, WorldSim.SKILL_COUNT):
-		lines.append([_summary.bind(false, skill), func() -> void: open_menu.call(skill_page(skill), _page_title.bind(false, skill)), false])
-	for active in range(1, WorldSim.ACTIVE_COUNT):
-		lines.append([_summary.bind(true, active), func() -> void: open_menu.call(move_page(active), _page_title.bind(true, active)), false])
-	return lines
-
-
-## The line of a skill in the list: "R2  Bash II A: Charge", "Learn Bleed: ...", or "Bleed  (in the bag)".
-func _summary(move: bool, id: int) -> String:
-	var name: String = (ACTIVES if move else SKILLS)[id][0]
-	if not _knows(move, id):
-		return "Learn %s%s: %s" % ["" if move else "Rope ", name, (ACTIVES if move else SKILLS)[id][1]]
-	var variant := _variant(move, id)
-	var text: String = name + RANK[variant]
-	if variant != WorldSim.VARIANT_NONE:
-		text += ": " + (ACTIVE_VARIANTS if move else SKILL_VARIANTS)[id][variant - 1][0]
-	var slot := _slot_of(id) if move else (0 if farm.get_skill() == id else -1)
-	if slot < 0:
-		return text + "   (in the bag)"
-	return "> %s  %s" % [SLOT_NAMES[slot] if move else "Rope", text]
-
-
-func _page_title(move: bool, id: int) -> String:
+## The title of a skill's page. The skills themselves are shown as a tree (SkillTree); choosing one opens its page.
+func page_title(move: bool, id: int) -> String:
 	var skill: Array = (ACTIVES if move else SKILLS)[id]
 	var points := farm.get_skill_points()
-	return "%s: %s\n%d skill point%s" % [skill[0], skill[1], points, "" if points == 1 else "s"]
+	var text := "%s: %s\n%d skill point%s" % [skill[0], skill[1], points, "" if points == 1 else "s"]
+	if _knows(move, id):
+		text += ". Dr. Aas can make Ben forget his skills"
+	return text
 
 
 ## The page of one of the rope's skills: learn it, put it on the rope, rank 2.
@@ -288,10 +281,15 @@ func move_page(active: int) -> Array:
 
 func _page_start(move: bool, id: int) -> Array:
 	return [
-		["Back", func() -> void: open_menu.call(skills(), skills_title), false],
-		[func() -> String: return "Learned" if _knows(move, id) else "Learn it  (a point)",
+		["Back", open_tree, true],
+		[func() -> String:
+			if _knows(move, id):
+				return "Learned"
+			if move and not farm.is_unlocked(id):
+				return "Learn %s first: it grows from there" % needs(id)
+			return "Learn it  (a point)",
 			func() -> void: _sound(farm.learn_active(id) if move else farm.learn_skill(id), "upgrade"), false,
-			func() -> bool: return not _knows(move, id) and farm.get_skill_points() > 0],
+			func() -> bool: return not _knows(move, id) and farm.get_skill_points() > 0 and (not move or farm.is_unlocked(id))],
 	]
 
 
@@ -314,6 +312,13 @@ func _variant_lines(move: bool, id: int) -> Array:
 				var now := _variant(move, id)
 				return _knows(move, id) and now != variant and (now != WorldSim.VARIANT_NONE or farm.get_skill_points() > 0)])
 	return lines
+
+
+## What a move grows from on the skill tree (bf::Farm::needs): its branch's rope skill, or the branch's first move.
+static func needs(active: int) -> String:
+	if active <= 3:
+		return "Rope " + SKILLS[active][0]
+	return ACTIVES[active - 3][0]
 
 
 func _knows(move: bool, id: int) -> bool:

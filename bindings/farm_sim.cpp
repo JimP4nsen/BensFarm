@@ -16,11 +16,21 @@ constexpr int kRipeStage = 3;
 
 bool valid(int item) { return item >= 0 && item < bf::kItemCount; }
 bf::Item to_item(int item) { return static_cast<bf::Item>(item); }
+bool valid_recipe(int recipe) { return recipe > 0 && recipe < static_cast<int>(bf::kPreserves.size()); }
 
 int stage(const bf::Plot &plot) {
     if (plot.ripe()) return kRipeStage;
     if (plot.grown == 0) return 0;
     return plot.grown * 2 >= bf::spec(plot.crop).days ? 2 : 1;
+}
+
+constexpr std::array<bf::Vec, 4> kAdjacent{{{0, -1}, {1, 0}, {0, 1}, {-1, 0}}};
+
+bool has_access(const bf::TileMap &map, bf::Vec tile, bf::Vec blocked) {
+    return std::any_of(kAdjacent.begin(), kAdjacent.end(), [&](bf::Vec side) {
+        const auto neighbor = tile + side;
+        return neighbor != blocked && !map.solid(neighbor.x, neighbor.y);
+    });
 }
 
 } // namespace
@@ -40,12 +50,86 @@ String FarmSim::load_save(const String &text, const String &map_text) {
 
 String FarmSim::get_save() const { return to_godot(farm_.save()); }
 
+int FarmSim::get_food_stamina(int item) const {
+    return valid(item) ? bf::kFoodStamina[static_cast<std::size_t>(item)] : 0;
+}
+
+bool FarmSim::can_eat(int item) const { return valid(item) && farm_.can_eat(to_item(item)); }
+
+bool FarmSim::eat(int item) { return valid(item) && farm_.eat(to_item(item)); }
+
 int FarmSim::work_at(int x, int y, int item) const {
     return valid(item) ? static_cast<int>(farm_.work_at(x, y, to_item(item))) : 0;
 }
 
 int FarmSim::work(int x, int y, int item, int only) {
     return valid(item) ? static_cast<int>(farm_.work(x, y, to_item(item), static_cast<bf::Work>(only))) : 0;
+}
+
+bool FarmSim::can_build(int x, int y, int piece) const {
+    return piece > 0 && piece <= static_cast<int>(bf::Build::Remove) &&
+           farm_.can_build(x, y, static_cast<bf::Build>(piece));
+}
+
+int FarmSim::get_build_cost(int piece) const {
+    return piece > 0 && piece < static_cast<int>(bf::kBuildings.size()) ? bf::kBuildings[piece].cost : 0;
+}
+
+int FarmSim::get_build_material(int piece) const {
+    return piece > 0 && piece < static_cast<int>(bf::kBuildings.size())
+        ? static_cast<int>(bf::kBuildings[piece].material) : -1;
+}
+
+String FarmSim::build(const Ref<WorldSim> &sim, int x, int y, int piece) {
+    if (piece == static_cast<int>(bf::Build::Coop) && farm_.has_coop()) return "There is already a chicken coop";
+    if (piece == static_cast<int>(bf::Build::PreservingShed) && farm_.has_preserving_shed()) {
+        return "There is already a preserving shed";
+    }
+    if (piece == static_cast<int>(bf::Build::Remove) && farm_.meadow_tile(x, y) == 'K' &&
+        farm_.preserve_batch() != bf::Preserve::None) return "Collect the preserves before moving the shed";
+    if (!sim.is_valid() || !can_build(x, y, piece)) return "Choose clear meadow and check your materials";
+    const auto kind = static_cast<bf::Build>(piece);
+    const bool tended = kind == bf::Build::Coop || kind == bf::Build::AppleTree || kind == bf::Build::PreservingShed;
+    if (kind == bf::Build::Fence || tended) {
+        const auto &map = sim->world().map();
+        if (sim->world().player_overlaps_tile(x, y)) return "Step back before building";
+        if (!map.fence_preserves_access(x, y)) return "Leave a way through";
+        const bf::Vec building{x, y};
+        if (tended && !has_access(map, building, building)) return "Leave room to reach it";
+        for (const auto side : kAdjacent) {
+            const auto neighbor = building + side;
+            const char beside = map.at(neighbor.x, neighbor.y);
+            if ((beside == '(' || beside == 'K' || farm_.apple_stage(neighbor.x, neighbor.y) >= 0) &&
+                !has_access(map, neighbor, building)) {
+                return "Leave room to reach it";
+            }
+        }
+    }
+    const char tile = kind == bf::Build::Remove ? '\\' : bf::kBuildings[piece].tile;
+    if (sim->world().map().at(x, y) != farm_.meadow_tile(x, y) || !sim->change_meadow(x, y, tile)) {
+        return "Choose a tile in the meadow";
+    }
+    farm_.build(x, y, kind);
+    return {};
+}
+
+Vector3i FarmSim::get_preserve_recipe(int recipe) const {
+    if (!valid_recipe(recipe)) return {-1, 0, -1};
+    const auto &spec = bf::kPreserves[recipe];
+    return {static_cast<int>(spec.ingredient), spec.amount, static_cast<int>(spec.result)};
+}
+
+bool FarmSim::can_preserve(int recipe) const {
+    return valid_recipe(recipe) && farm_.can_preserve(static_cast<bf::Preserve>(recipe));
+}
+
+bool FarmSim::start_preserves(int recipe) {
+    return valid_recipe(recipe) && farm_.start_preserves(static_cast<bf::Preserve>(recipe));
+}
+
+int FarmSim::collect_preserves() {
+    const auto item = farm_.collect_preserves();
+    return item ? static_cast<int>(*item) : -1;
 }
 
 bool FarmSim::buy(int item, int count) { return valid(item) && count > 0 && farm_.buy(to_item(item), count); }
@@ -162,10 +246,35 @@ void FarmSim::_bind_methods() {
     BIND(load_save, "text", "map");
     BIND(get_save);
     BIND(shape_map, "map");
+    BIND(update_meadow, "sim", "x", "y");
     BIND(step);
     BIND(sleep);
+    BIND(get_stamina);
+    BIND(is_exhausted);
+    BIND(collapse);
+    BIND(get_food_stamina, "item");
+    BIND(can_eat, "item");
+    BIND(eat, "item");
+    BIND(is_unlocked, "active");
     BIND(work_at, "x", "y", "item");
     BIND(work, "x", "y", "item", "only");
+    BIND(can_build, "x", "y", "piece");
+    BIND(get_build_cost, "piece");
+    BIND(get_build_material, "piece");
+    BIND(build, "sim", "x", "y", "piece");
+    BIND(has_coop);
+    BIND(get_coop_eggs);
+    BIND(collect_eggs);
+    BIND(get_apple_stage, "x", "y");
+    BIND(is_raining);
+    BIND(get_preserve_batch);
+    BIND(preserves_ready);
+    BIND(get_preserve_recipe, "recipe");
+    BIND(can_preserve, "recipe");
+    BIND(start_preserves, "recipe");
+    BIND(collect_preserves);
+    BIND(can_brew_health_potion);
+    BIND(brew_health_potion);
     BIND(buy, "item", "count");
     BIND(sell, "item", "count");
     BIND(get_sell_offer, "item");
@@ -247,12 +356,27 @@ void FarmSim::_bind_methods() {
     BIND_NUMBER(PLOT_STRIDE, kPlotStride);
     BIND_NUMBER(EVENING, bf::kEvening);
     BIND_NUMBER(MIDNIGHT, bf::kMidnight);
+    BIND_NUMBER(STAMINA, bf::kStamina);
+    BIND_NUMBER(TIRED, bf::kTired);
 
     BIND_NUMBER(WORK_NONE, bf::Work::None);
     BIND_NUMBER(WORK_PLANT, bf::Work::Plant);
     BIND_NUMBER(WORK_WATER, bf::Work::Water);
     BIND_NUMBER(WORK_FEED, bf::Work::Feed);
     BIND_NUMBER(WORK_HARVEST, bf::Work::Harvest);
+    BIND_NUMBER(WORK_CHOP, bf::Work::Chop);
+    BIND_NUMBER(WORK_BREAK_ROCK, bf::Work::BreakRock);
+    BIND_NUMBER(WORK_TILL, bf::Work::Till);
+    BIND_NUMBER(WORK_PICK_APPLES, bf::Work::PickApples);
+    BIND_NUMBER(BUILD_PATH, bf::Build::Path);
+    BIND_NUMBER(BUILD_FENCE, bf::Build::Fence);
+    BIND_NUMBER(BUILD_GATE, bf::Build::Gate);
+    BIND_NUMBER(BUILD_COOP, bf::Build::Coop);
+    BIND_NUMBER(BUILD_APPLE_TREE, bf::Build::AppleTree);
+    BIND_NUMBER(BUILD_PRESERVING_SHED, bf::Build::PreservingShed);
+    BIND_NUMBER(BUILD_REMOVE, bf::Build::Remove);
+    BIND_NUMBER(PRESERVE_JAM, bf::Preserve::Jam);
+    BIND_NUMBER(PRESERVE_PICKLES, bf::Preserve::Pickles);
 
     BIND_NUMBER(CARROT_SEED, bf::Item::CarrotSeed);
     BIND_NUMBER(CABBAGE_SEED, bf::Item::CabbageSeed);
@@ -263,6 +387,14 @@ void FarmSim::_bind_methods() {
     BIND_NUMBER(PEPPER, bf::Item::Pepper);
     BIND_NUMBER(ORE, bf::Item::Ore);
     BIND_NUMBER(OIL, bf::Item::Oil);
+    BIND_NUMBER(WOOD, bf::Item::Wood);
+    BIND_NUMBER(STONE, bf::Item::Stone);
+    BIND_NUMBER(EGG, bf::Item::Egg);
+    BIND_NUMBER(SAPLING, bf::Item::Sapling);
+    BIND_NUMBER(APPLE, bf::Item::Apple);
+    BIND_NUMBER(APPLE_JAM, bf::Item::AppleJam);
+    BIND_NUMBER(PICKLED_CABBAGE, bf::Item::PickledCabbage);
+    BIND_NUMBER(HEALTH_POTION, bf::Item::HealthPotion);
     BIND_NUMBER(ITEM_COUNT, bf::kItemCount);
 #undef BIND_NUMBER
 #undef BIND

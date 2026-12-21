@@ -30,7 +30,7 @@ TEST(map_rejects_bad_text_and_keeps_the_old_map) {
     World w = room();
     CHECK(!w.load_map("").empty());
     CHECK(!w.load_map("#@#\n##\n").empty());  // rows of different length
-    CHECK(!w.load_map("#@?\n").empty());      // unknown tile
+    CHECK(!w.load_map("#@ \n").empty());      // unknown tile
     CHECK(!w.load_map("#.#\n").empty());      // no start
     CHECK(!w.load_map("@.@\n").empty());      // two starts
     CHECK_EQ(w.map().width(), 5);

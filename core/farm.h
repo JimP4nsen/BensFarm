@@ -2,6 +2,7 @@
 
 #include <array>
 #include <cstdint>
+#include <map>
 #include <optional>
 #include <set>
 #include <string>
@@ -21,8 +22,11 @@ enum class Crop : std::uint8_t { Carrot = 0, Cabbage, Pepper };
 inline constexpr int kCropCount = 3;
 
 // Oil: charges of pepper oil in Ben's flask (Iwan shows him how to cook it at the stove, see the story).
-enum class Item : std::uint8_t { CarrotSeed = 0, CabbageSeed, PepperSeed, Compost, Carrot, Cabbage, Pepper, Ore, Oil };
-inline constexpr int kItemCount = 9;
+enum class Item : std::uint8_t {
+    CarrotSeed = 0, CabbageSeed, PepperSeed, Compost, Carrot, Cabbage, Pepper, Ore, Oil, Wood, Stone, Egg, Sapling, Apple,
+    AppleJam, PickledCabbage, HealthPotion
+};
+inline constexpr int kItemCount = 17;
 
 struct CropSpec {
     int days; // watered days until it is ripe
@@ -50,6 +54,14 @@ inline constexpr std::array<ItemSpec, kItemCount> kItems{{
     {"pepper", 0, 28},
     {"ore", 0, 6},
     {"oil", 0, 0},
+    {"wood", 0, 0},
+    {"stone", 0, 0},
+    {"egg", 0, 6},
+    {"sapling", 30, 0},
+    {"apple", 0, 9},
+    {"apple_jam", 0, 29},
+    {"pickled_cabbage", 0, 54},
+    {"health_potion", 0, 0},
 }};
 constexpr const ItemSpec &spec(Item item) { return kItems[static_cast<std::size_t>(item)]; }
 std::optional<Item> find_item(std::string_view key);
@@ -140,28 +152,109 @@ struct Plot {
     bool operator==(const Plot &) const = default;
 };
 
-enum class Work : std::uint8_t { None, Plant, Water, Feed, Harvest };
+enum class Work : std::uint8_t { None, Plant, Water, Feed, Harvest, Chop, BreakRock, Till, PickApples };
+
+// Stamina: every job on the field and in the meadow tires Ben, sleeping makes him fresh again. When it is used up
+// he collapses where he stands (Farm::collapse): he wakes at home the next morning, and whoever carried him there
+// kept some of his coins. Fighting costs none: the cellar has its own limit, one run a day.
+inline constexpr int kStamina = 100;
+inline constexpr int kTired = 25; // from here down he is tired, and the HUD says so
+// What a job costs, by Work. Chopping and breaking cost it for every blow: a tree takes three, a rock two.
+inline constexpr std::array<int, 9> kWorkCost{0, 1, 1, 1, 1, 4, 5, 3, 1};
+inline constexpr int kCollapseShare = 5; // he loses a fifth of his coins (Dr. Aas's fee for carrying him home) ...
+inline constexpr int kCollapseMost = 50; // ... but never more than this
+// Food eaten at home (at the table) gives stamina back, by Item; 0: not eaten there. The peppers are for the cellar.
+inline constexpr std::array<int, kItemCount> kFoodStamina{
+    0, 0, 0, 0,  // seeds and compost
+    15, 20, 0,   // carrot, cabbage, pepper
+    0, 0, 0, 0,  // ore, oil, wood, stone
+    10, 0, 15,   // egg, sapling, apple
+    25, 25, 0,   // apple jam, pickled cabbage, health potion
+};
+inline constexpr int kBranches = 3; // Blade, Ward, Wild: Active n belongs to branch (n - 1) % 3
+
+enum class Build : std::uint8_t { None, Path, Fence, Gate, Coop, AppleTree, PreservingShed, Remove };
+
+struct Building {
+    const char *key;
+    char tile;
+    Item material;
+    int cost;
+};
+inline constexpr std::array<Building, 7> kBuildings{{
+    {"none", '\\', Item::Wood, 0},
+    {"path", ',', Item::Stone, 1},
+    {"fence", 'f', Item::Wood, 1},
+    {"gate", '\'', Item::Wood, 2},
+    {"coop", '(', Item::Wood, 9},
+    {"apple_tree", 'T', Item::Sapling, 1},
+    {"preserving_shed", 'K', Item::Wood, 12},
+}};
+inline constexpr int kEggsPerMorning = 2;
+inline constexpr int kEggBasket = 6;
+inline constexpr int kAppleYoung = 2;
+inline constexpr int kAppleRipe = 4;
+inline constexpr int kAppleYield = 2;
+
+enum class Preserve : std::uint8_t { None, Jam, Pickles };
+struct PreserveRecipe {
+    const char *key;
+    Item ingredient;
+    int amount;
+    Item result;
+};
+inline constexpr std::array<PreserveRecipe, 3> kPreserves{{
+    {"none", Item::Apple, 0, Item::Apple},
+    {"jam", Item::Apple, 2, Item::AppleJam},
+    {"pickles", Item::Cabbage, 2, Item::PickledCabbage},
+}};
 
 class Farm {
 public:
-    static constexpr int kSaveVersion = 6;
+    static constexpr int kSaveVersion = 13;
 
     // A new game. The field is the soil on the map with what grows there.
     void start(const TileMap &map);
 
     // One step of the clock; true when it is midnight and Ben has to sleep.
     bool step();
-    void sleep(); // until the next morning. Living wood that was planted has grown into a hedge then
+    void sleep(); // until the next morning, with full stamina. Living wood that was planted has grown into a hedge then
+
+    int stamina() const { return stamina_; }
+    bool exhausted() const { return stamina_ == 0; } // no more work today: he collapses
+    // He collapses and wakes at home the next morning, as after sleep(); returns the coins he lost. Sets the flag
+    // today_collapsed, for the story, which tells who carried him home.
+    int collapse();
+    bool can_eat(Item item) const; // food he has, and he is not fully rested
+    bool eat(Item item);           // at home: kFoodStamina, up to full
 
     int water() const { return water_; } // left in the can
     int can_size() const { return friend_level(Person::Tobias) >= 2 ? kBigCan : kCan; }
     void fill_can() { water_ = can_size(); }
     bool thirsty(int x, int y) const; // something grows here that still wants water today
 
-    // What the tool would do here with this item in hand. Without water there is no watering.
+    // What the tool would do here with this item in hand. Without water there is no watering, and an exhausted
+    // Ben does nothing at all.
     Work work_at(int x, int y, Item in_hand) const;
-    // Does it. With `only`, nothing else than this: holding the button must not go on to the next job.
+    // Does it, and it costs stamina (kWorkCost); the last job may take more than is left. With `only`, nothing
+    // else than this: holding the button must not go on to the next job.
     Work work(int x, int y, Item in_hand, Work only = Work::None);
+    char meadow_tile(int x, int y) const;
+    bool can_build(int x, int y, Build piece) const;
+    bool build(int x, int y, Build piece);
+    bool has_coop() const { return has_building(Build::Coop); }
+    bool has_preserving_shed() const { return has_building(Build::PreservingShed); }
+    int coop_eggs() const { return coop_eggs_; }
+    int collect_eggs();
+    int apple_stage(int x, int y) const; // -1 outside the orchard, 0 young, 1 leafy, 2 bearing fruit
+    bool raining() const { return day_ >= 5 && (day_ % 8 == 5 || day_ % 8 == 0); }
+    Preserve preserve_batch() const { return preserve_batch_; }
+    bool preserves_ready() const { return preserve_batch_ != Preserve::None && day_ >= preserve_ready_day_; }
+    bool can_preserve(Preserve recipe) const;
+    bool start_preserves(Preserve recipe);
+    std::optional<Item> collect_preserves();
+    bool can_brew_health_potion() const;
+    bool brew_health_potion();
 
     int buy_price(Item item, int count) const;  // 0: not for sale. Grete's friends pay less
     int sell_price(Item item, int count) const; // Lo's friends get more
@@ -201,7 +294,15 @@ public:
     bool knows(Active active) const { return active != Active::None && flag(kActiveFlags[static_cast<std::size_t>(active)]); }
     int skill_points() const; // not spent yet
     bool learn(Skill skill);  // false without a free point or if he knows it; puts it on its button
-    bool learn(Active active);
+    // The skill tree: a branch's first move (Counter, Bash, Spores) needs its rope skill (Blade, Ward, Wild),
+    // its second move (Bleed, Thorns, Seedling) the first move. Moves learned before there were locks stay.
+    struct Needs {
+        Skill skill = Skill::None;
+        Active active = Active::None;
+    };
+    Needs needs(Active active) const;
+    bool unlocked(Active active) const; // what it needs is learned
+    bool learn(Active active);          // also false while it is locked
     bool use(Skill skill);    // puts a learned one on its button
     bool use(Active active); // puts it on R2
     void forget_skills();    // all of them, their ranks and buttons: the points are free again
@@ -254,7 +355,7 @@ public:
 
     std::string save() const;
     // Returns an empty string, or the problem (then nothing changes). Plots that are no longer
-    // soil on the map are dropped, new ones start empty.
+    // on soil or reclaimed meadow are dropped. New ones start empty.
     std::string load(std::string_view text, const TileMap &map);
 
     void add(Item item, int count) { items_[static_cast<std::size_t>(item)] += count; }
@@ -263,6 +364,22 @@ public:
     bool operator==(const Farm &) const = default;
 
 private:
+    struct Meadow {
+        char original;
+        int hits; // positive while obstructed, 0 for grass, -1 for tilled soil
+        Build building = Build::None;
+        int apple_days = 0;
+        bool operator==(const Meadow &) const = default;
+    };
+    void start_meadow(const TileMap &map);
+    bool has_building(Build piece) const;
+    void water_from_rain();
+    void add_plot(int x, int y);
+    std::map<std::pair<int, int>, Meadow> meadow_;
+    int coop_eggs_ = 0;
+    Preserve preserve_batch_ = Preserve::None;
+    int preserve_ready_day_ = 0;
+
     const Plot *find_plot(int x, int y) const;
     Plot *find_plot(int x, int y);
 
@@ -277,6 +394,7 @@ private:
     std::array<int, kWeaponCount> mastery_{};
     bool well_ = false;
     int water_ = kCan;
+    int stamina_ = kStamina;
     int depth_ = 0;
     bool descended_ = false; // today
     std::vector<Plot> plots_;
