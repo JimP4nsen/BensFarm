@@ -9,6 +9,7 @@
 #include <string_view>
 #include <vector>
 
+#include "renovation.h"
 #include "tile_map.h"
 #include "world.h"
 
@@ -192,6 +193,7 @@ inline constexpr std::array<Building, 7> kBuildings{{
 }};
 inline constexpr int kEggsPerMorning = 2;
 inline constexpr int kEggBasket = 6;
+inline constexpr int kBigBasket = 12; // once the roof is tight, there is a dry place for eggs
 inline constexpr int kAppleYoung = 2;
 inline constexpr int kAppleRipe = 4;
 inline constexpr int kAppleYield = 2;
@@ -209,9 +211,49 @@ inline constexpr std::array<PreserveRecipe, 3> kPreserves{{
     {"pickles", Item::Cabbage, 2, Item::PickledCabbage},
 }};
 
+// What Tobias and Ben can renovate, by Project. Ben does it himself for wood and stone, with a mini-game
+// (core/renovation.h), or Tobias does it for coins. Done: the flag fixed_<key>.
+//   roof:  meals are cooked at the stove, and the egg basket holds more
+//   fence: the second field south of the first one (kSecondField)
+//   barn:  a brew makes two potions
+//   forge: the anvil at home
+struct ProjectSpec {
+    const char *key;
+    int wood, stone, money;
+};
+inline constexpr std::array<ProjectSpec, kProjectCount> kProjects{{
+    {"roof", 10, 4, 120},
+    {"fence", 14, 0, 150},
+    {"barn", 12, 6, 180},
+    {"forge", 4, 14, 220},
+}};
+constexpr const ProjectSpec &spec(Project project) { return kProjects[static_cast<std::size_t>(project)]; }
+inline constexpr int kStarShare = 5; // each star above the first saves a fifth of the material
+
+// The tiles of the second field, on the grass of the farm map below the first one.
+struct Field {
+    int x, y, width, height;
+    constexpr bool holds(int col, int row) const { return col >= x && col < x + width && row >= y && row < y + height; }
+};
+inline constexpr Field kSecondField{10, 20, 8, 2};
+
+// Meals, cooked and eaten at once at home, give more stamina than what goes into them.
+struct MealSpec {
+    Item first;
+    int first_count;
+    Item second;
+    int second_count; // 0: there is only the first
+    int stamina;
+};
+inline constexpr std::array<MealSpec, 3> kMeals{{
+    {Item::Egg, 2, Item::Egg, 0, 45},        // omelette
+    {Item::Carrot, 1, Item::Cabbage, 1, 60}, // stew
+    {Item::Apple, 2, Item::Apple, 0, 45},    // baked apples
+}};
+
 class Farm {
 public:
-    static constexpr int kSaveVersion = 13;
+    static constexpr int kSaveVersion = 14;
 
     // A new game. The field is the soil on the map with what grows there.
     void start(const TileMap &map);
@@ -227,6 +269,9 @@ public:
     int collapse();
     bool can_eat(Item item) const; // food he has, and he is not fully rested
     bool eat(Item item);           // at home: kFoodStamina, up to full
+
+    // The first crop that was left ripe overnight: the cat paws at it (see the story's flag cat_home).
+    std::optional<std::pair<int, int>> missed_crop() const;
 
     int water() const { return water_; } // left in the can
     int can_size() const { return friend_level(Person::Tobias) >= 2 ? kBigCan : kCan; }
@@ -253,6 +298,16 @@ public:
     bool can_preserve(Preserve recipe) const;
     bool start_preserves(Preserve recipe);
     std::optional<Item> collect_preserves();
+    bool renovated(Project project) const { return flag(std::string("fixed_") + spec(project).key); }
+    bool can_renovate(Project project) const; // not done, and the material is there
+    bool renovate(Project project, int stars); // 1 to 3
+    bool can_hire(Project project) const; // not done, he has met Tobias and can pay
+    bool hire(Project project);
+    bool can_cook(int meal) const;
+    bool cook(int meal);
+    int egg_basket() const { return renovated(Project::Roof) ? kBigBasket : kEggBasket; }
+    int brew_yield() const { return renovated(Project::Barn) ? 2 : 1; }
+
     bool can_brew_health_potion() const;
     bool brew_health_potion();
 
@@ -319,6 +374,7 @@ public:
     bool flag(const std::string &name) const { return flags_.contains(name); }
     void set_flag(const std::string &name, bool on);
     // What the story can ask for: money, day, weapon, well (0 or 1), ripe (plots), skill (0 or 1: anything learned),
+    // missed (plots left ripe overnight),
     // skill_points, level, xp,
     // depth (the deepest open floor, from 0), an item, level_<person>.
     // Else nothing.
@@ -375,6 +431,9 @@ private:
     bool has_building(Build piece) const;
     void water_from_rain();
     void add_plot(int x, int y);
+    void find_second_field(const TileMap &map);
+    void open_second_field();
+    std::vector<std::pair<int, int>> second_field_; // from the map
     std::map<std::pair<int, int>, Meadow> meadow_;
     int coop_eggs_ = 0;
     Preserve preserve_batch_ = Preserve::None;

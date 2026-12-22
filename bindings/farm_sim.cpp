@@ -258,6 +258,7 @@ void FarmSim::_bind_methods() {
     BIND(is_unlocked, "active");
     BIND(work_at, "x", "y", "item");
     BIND(work, "x", "y", "item", "only");
+    BIND(get_missed_crop);
     BIND(can_build, "x", "y", "piece");
     BIND(get_build_cost, "piece");
     BIND(get_build_material, "piece");
@@ -275,6 +276,18 @@ void FarmSim::_bind_methods() {
     BIND(collect_preserves);
     BIND(can_brew_health_potion);
     BIND(brew_health_potion);
+    BIND(is_renovated, "project");
+    BIND(get_project_cost, "project");
+    BIND(can_renovate, "project");
+    BIND(renovate, "project", "stars");
+    BIND(can_hire, "project");
+    BIND(hire, "project");
+    BIND(get_meal, "meal");
+    BIND(get_meal_stamina, "meal");
+    BIND(can_cook, "meal");
+    BIND(cook, "meal");
+    BIND(get_egg_basket);
+    BIND(get_brew_yield);
     BIND(buy, "item", "count");
     BIND(sell, "item", "count");
     BIND(get_sell_offer, "item");
@@ -354,6 +367,12 @@ void FarmSim::_bind_methods() {
     BIND(cheat);
 
     BIND_NUMBER(PLOT_STRIDE, kPlotStride);
+    BIND_NUMBER(PROJECT_ROOF, bf::Project::Roof);
+    BIND_NUMBER(PROJECT_FENCE, bf::Project::Fence);
+    BIND_NUMBER(PROJECT_BARN, bf::Project::Barn);
+    BIND_NUMBER(PROJECT_FORGE, bf::Project::Forge);
+    BIND_NUMBER(PROJECT_COUNT, bf::kProjectCount);
+    BIND_NUMBER(MEAL_COUNT, bf::kMeals.size());
     BIND_NUMBER(EVENING, bf::kEvening);
     BIND_NUMBER(MIDNIGHT, bf::kMidnight);
     BIND_NUMBER(STAMINA, bf::kStamina);
@@ -397,6 +416,43 @@ void FarmSim::_bind_methods() {
     BIND_NUMBER(HEALTH_POTION, bf::Item::HealthPotion);
     BIND_NUMBER(ITEM_COUNT, bf::kItemCount);
 #undef BIND_NUMBER
+#undef BIND
+}
+
+// --- Renovation ----------------------------------------------------------------
+
+Vector3i FarmSim::get_project_cost(int project) const {
+    if (!valid_project(project)) return {};
+    const auto &price = bf::spec(to_project(project));
+    return {price.wood, price.stone, price.money};
+}
+
+Vector4i FarmSim::get_meal(int meal) const {
+    if (meal < 0 || meal >= static_cast<int>(bf::kMeals.size())) return {};
+    const bf::MealSpec &m = bf::kMeals[static_cast<std::size_t>(meal)];
+    return {static_cast<int>(m.first), m.first_count, static_cast<int>(m.second), m.second_count};
+}
+
+int FarmSim::get_meal_stamina(int meal) const {
+    if (meal < 0 || meal >= static_cast<int>(bf::kMeals.size())) return 0;
+    return bf::kMeals[static_cast<std::size_t>(meal)].stamina;
+}
+
+void RenovationSim::_bind_methods() {
+#define BIND(method, ...) ClassDB::bind_method(D_METHOD(#method, ##__VA_ARGS__), &RenovationSim::method)
+    BIND(start, "project", "seed");
+    BIND(step, "steer", "button");
+    BIND(get_project);
+    BIND(get_progress);
+    BIND(get_goal);
+    BIND(get_mistakes);
+    BIND(get_stars);
+    BIND(get_cursor);
+    BIND(get_target);
+    BIND(get_window);
+    BIND(get_side);
+    BIND(is_resting);
+    BIND(is_done);
 #undef BIND
 }
 

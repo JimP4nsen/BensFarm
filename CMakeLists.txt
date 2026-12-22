@@ -23,6 +23,7 @@ add_library(bf_core STATIC
     core/rng.cpp
     core/story.cpp
     core/tile_map.cpp
+    core/renovation.cpp
     core/winch.cpp
     core/world.cpp
 )

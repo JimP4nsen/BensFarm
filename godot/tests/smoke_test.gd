@@ -103,6 +103,8 @@ func _run() -> void:
 	check_orchard_and_rain()
 	check_preserving_shed()
 	check_brewing()
+	check_cat()
+	check_renovation()
 	await check_hedge()
 	check_supply_crate()
 
@@ -993,6 +995,109 @@ func clear_room() -> bool:
 	for action in ["move_left", "move_right", "move_up", "move_down", "attack", "potion"]:
 		Input.action_release(action)
 	return sim.is_room_clear()
+
+
+## Three days of stroking and the cat comes home, where it paws at what was left ripe.
+func check_cat() -> void:
+	var farm: FarmSim = main.farm
+	var before := farm.get_save()
+	var clean := PackedStringArray()
+	for line in before.split("\n"):
+		if not (line.begins_with("flag cat_") or line == "flag met_cat" or line == "flag today_cat"):
+			clean.append(line)
+	check(farm.load_save("\n".join(clean), main._map_text("farm")) == "", "a farm without the cat")
+	for day in 3:
+		main.enter("town")
+		talk_to("9", [])
+		farm.sleep()
+	check(farm.has_flag("cat_home"), "on the third day it follows him")
+	main.enter("town")
+	check(main.sim.find_tile("9").x < 0, "and is gone from the town")
+	main.enter("farm")
+	check(main._cat != null, "it is on the farm")
+	check(farm.get_missed_crop().x >= 0 and main._cat_spot().z > 0.0, "it paws at what was missed")
+	main._cat.go(main._cat_spot(), true)
+	main.sim.stand_below("T")  # away from everything else
+	main._cat.position = main.sim.get_player_position() + Vector2(6, 0)
+	fast(1)
+	check(main.hud.prompt.ends_with("stroke the cat"), "and can be stroked there")
+	press("interact")
+	talk_through([])
+	farm.load_save(before, main._map_text("farm"))
+
+
+## Plays the open mini-game with the pad's actions, on the beat.
+func play_renovation() -> void:
+	var screen: RenovationGame = main.renovation
+	var game := screen.game
+	screen.advance()
+	Input.action_press("attack")
+	screen.advance()
+	Input.action_release("attack")
+	var pump := false
+	for i in 60 * 120:
+		if screen.phase == RenovationGame.DONE:
+			break
+		for action in ["attack", "move_left", "move_right"]:
+			Input.action_release(action)
+		match game.get_project():
+			FarmSim.PROJECT_ROOF:
+				if game.get_cursor() == game.get_target() - 1:
+					Input.action_press("attack")
+			FarmSim.PROJECT_FENCE:
+				if not game.is_resting() and absi(game.get_cursor() - game.get_target()) <= 20:
+					Input.action_press("attack")
+			FarmSim.PROJECT_BARN:
+				if not game.is_resting() and game.get_cursor() >= game.get_target() - 1:
+					Input.action_press("move_left" if game.get_side() < 0 else "move_right")
+			_:
+				if game.get_cursor() < game.get_target() - 40:
+					pump = true
+				elif game.get_cursor() > game.get_target() + 40:
+					pump = false
+				if pump:
+					Input.action_press("attack")
+		screen.advance()
+	for action in ["attack", "move_left", "move_right"]:
+		Input.action_release(action)
+	check(screen.phase == RenovationGame.DONE and game.get_stars() == 3, "a steady hand finishes with three stars")
+	screen.advance()
+	Input.action_press("attack")
+	screen.advance()
+	Input.action_release("attack")
+	check(not screen.visible and not paused, "and the game goes on")
+
+
+func check_renovation() -> void:
+	var farm: FarmSim = main.farm
+	var before := farm.get_save()
+	for i in 4:  # enough wood and stone for all of it
+		farm.cheat()
+	main.enter("farm")
+	var plots := farm.get_plots().size()
+	for project in FarmSim.PROJECT_COUNT:
+		main._open_renovations()
+		check(main.menu.visible, "the workbench lists the renovations")
+		main.menu.close()
+		main._open_renovation(project)
+		check(main.renovation.visible and paused, "the mini-game opens")
+		play_renovation()
+		check(farm.is_renovated(project), "and its project is done")
+	check(farm.get_plots().size() == plots + 16 * FarmSim.PLOT_STRIDE, "the mended fence opens a second field")
+	check(main.sim.get_tile(10, 20) == "s", "with soil on the map")
+	check(farm.get_egg_basket() == 12 and farm.get_brew_yield() == 2, "roof and barn pay off")
+	stand_at("A", "use the forge")
+	press("interact")
+	check(main.menu.visible, "the forge at home works")
+	main.menu.close()
+	main.go_inside()
+	stand_at("K", "cook at the stove")
+	press("interact")
+	check(main.menu.visible, "the stove cooks meals")
+	main.menu.close()
+	farm.load_save(before, main._map_text("farm"))
+	main.enter("farm")
+	check(farm.get_plots().size() == plots, "an unmended save has one field")
 
 
 func check_brewing() -> void:

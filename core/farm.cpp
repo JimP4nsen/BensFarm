@@ -1,5 +1,5 @@
 // The farm. The save is text, one item per line, the first word says what it is:
-//   bensfarm 13                version
+//   bensfarm 14                version
 //   day 3
 //   money 45
 //   weapon 1
@@ -35,6 +35,7 @@
 //   11: preserving shed and batches
 //   12: health potions
 //   13: stamina (before: full)
+//   14: renovations (flags), an egg basket of 12, the second field; a ripe crop counts a day past
 // When the format changes, raise Farm::kSaveVersion, keep reading the older versions, and keep
 // a save of each version in tests/saves.
 
@@ -102,6 +103,7 @@ void Farm::start(const TileMap &map) {
     add(Item::CarrotSeed, kStartSeeds);
     plots_ = soil_of(map);
     start_meadow(map);
+    find_second_field(map);
     for (Plot &plot : plots_) {
         const char tile = map.at(plot.x, plot.y);
         plot.wet = tile == 'm';
@@ -121,13 +123,15 @@ bool Farm::step() {
 
 void Farm::sleep() {
     for (Plot &plot : plots_) {
-        if (plot.planted && plot.wet && !plot.ripe()) ++plot.grown;
+        // A ripe crop counts one day past: it was missed (missed_crop). It never gets worse than that.
+        if (plot.ripe()) plot.grown = spec(plot.crop).days + 1;
+        else if (plot.planted && plot.wet) ++plot.grown;
         plot.wet = false;
     }
     if (friend_level(Person::Quill) >= 2) money_ += kGrant;
     if (friend_level(Person::Wick) >= 2) add(Item::Compost, 1); // Wick finds it, better not to ask where
     if (flag("wood_planted")) set_flag("fence_grown", true);
-    if (has_coop()) coop_eggs_ = std::min(kEggBasket, coop_eggs_ + kEggsPerMorning);
+    if (has_coop()) coop_eggs_ = std::min(egg_basket(), coop_eggs_ + kEggsPerMorning);
     for (auto &[tile, land] : meadow_) {
         if (land.building == Build::AppleTree && land.apple_days < kAppleRipe) ++land.apple_days;
     }
@@ -156,6 +160,80 @@ bool Farm::eat(Item item) {
     if (!can_eat(item)) return false;
     add(item, -1);
     stamina_ = std::min(kStamina, stamina_ + kFoodStamina[static_cast<std::size_t>(item)]);
+    return true;
+}
+
+std::optional<std::pair<int, int>> Farm::missed_crop() const {
+    for (const Plot &plot : plots_) {
+        if (plot.planted && plot.grown > spec(plot.crop).days) return std::pair{plot.x, plot.y};
+    }
+    return {};
+}
+
+// --- Renovation ------------------------------------------------------------------
+
+bool Farm::can_renovate(Project project) const {
+    return !renovated(project) && count(Item::Wood) >= spec(project).wood && count(Item::Stone) >= spec(project).stone;
+}
+
+bool Farm::can_hire(Project project) const {
+    return !renovated(project) && flag("met_tobias") && money_ >= spec(project).money;
+}
+
+namespace {
+
+// The field's new plots; only where the map has grass for them.
+bool field_tile(const TileMap &map, int x, int y) { return kSecondField.holds(x, y) && map.at(x, y) == '.'; }
+
+} // namespace
+
+void Farm::find_second_field(const TileMap &map) {
+    second_field_.clear();
+    for (int y = 0; y < map.height(); ++y) {
+        for (int x = 0; x < map.width(); ++x) {
+            if (field_tile(map, x, y)) second_field_.emplace_back(x, y);
+        }
+    }
+}
+
+bool Farm::renovate(Project project, int stars) {
+    if (!can_renovate(project)) return false;
+    const int saved = std::clamp(stars, 1, 3) - 1;
+    const auto &price = spec(project);
+    add(Item::Wood, -(price.wood - saved * (price.wood / kStarShare)));
+    add(Item::Stone, -(price.stone - saved * (price.stone / kStarShare)));
+    set_flag(std::string("fixed_") + price.key, true);
+    if (project == Project::Fence) open_second_field();
+    return true;
+}
+
+bool Farm::hire(Project project) {
+    if (!can_hire(project)) return false;
+    money_ -= spec(project).money;
+    set_flag(std::string("fixed_") + spec(project).key, true);
+    if (project == Project::Fence) open_second_field();
+    return true;
+}
+
+void Farm::open_second_field() {
+    for (const auto &[x, y] : second_field_) {
+        if (!find_plot(x, y)) add_plot(x, y);
+    }
+    water_from_rain();
+}
+
+bool Farm::can_cook(int meal) const {
+    if (meal < 0 || meal >= static_cast<int>(kMeals.size()) || !renovated(Project::Roof) || stamina_ >= kStamina) return false;
+    const MealSpec &m = kMeals[static_cast<std::size_t>(meal)];
+    return count(m.first) >= m.first_count && (m.second_count == 0 || count(m.second) >= m.second_count);
+}
+
+bool Farm::cook(int meal) {
+    if (!can_cook(meal)) return false;
+    const MealSpec &m = kMeals[static_cast<std::size_t>(meal)];
+    add(m.first, -m.first_count);
+    add(m.second, -m.second_count);
+    stamina_ = std::min(kStamina, stamina_ + m.stamina);
     return true;
 }
 
@@ -629,6 +707,10 @@ std::optional<int> Farm::value(std::string_view name) const {
     if (name == "level") return level();
     if (name == "xp") return xp_;
     if (name == "stamina") return stamina_;
+    if (name == "missed") {
+        return static_cast<int>(std::count_if(plots_.begin(), plots_.end(),
+            [](const Plot &p) { return p.planted && p.grown > spec(p.crop).days; }));
+    }
     if (name == "skill_points") return std::max(0, skill_points());
     if (name == "ripe") return static_cast<int>(std::count_if(plots_.begin(), plots_.end(), [](const Plot &p) { return p.ripe(); }));
     if (const auto item = find_item(name)) return count(*item);
@@ -665,7 +747,7 @@ bool Farm::brew_health_potion() {
     if (!can_brew_health_potion()) return false;
     add(Item::Carrot, -1);
     add(Item::Apple, -1);
-    add(Item::HealthPotion, 1);
+    add(Item::HealthPotion, brew_yield());
     return true;
 }
 
@@ -769,6 +851,24 @@ std::string shape_farm(const Farm &farm, std::string_view map) {
         if (const char land = farm.meadow_tile(x, y); land != '\0') tile = land;
         ++x;
     }
+    if (farm.renovated(Project::Fence)) {
+        // The second field's soil, with a mended rail at each end.
+        int col = 0;
+        int row = 0;
+        for (char &tile : shaped) {
+            if (tile == '\r') continue;
+            if (tile == '\n') {
+                if (col != 0) ++row;
+                col = 0;
+                continue;
+            }
+            const bool beside = row >= kSecondField.y && row < kSecondField.y + kSecondField.height &&
+                                (col == kSecondField.x - 1 || col == kSecondField.x + kSecondField.width);
+            if (tile == '.' && kSecondField.holds(col, row)) tile = 's';
+            else if (tile == '.' && beside) tile = 'f';
+            ++col;
+        }
+    }
     if (!farm.flag("fence_grown")) return shaped;
     std::vector<std::size_t> stretch;
     for (std::size_t i = 0; i < shaped.size(); ++i) {
@@ -822,6 +922,8 @@ std::string Farm::load(std::string_view text, const TileMap &map) {
     Farm farm;
     farm.plots_ = soil_of(map);
     farm.start_meadow(map);
+    farm.find_second_field(map);
+    farm.open_second_field(); // taken away again below, unless the fence is mended
     std::istringstream lines{std::string(text)};
     int number = 0;
     int version = 0;
@@ -873,7 +975,7 @@ std::string Farm::load(std::string_view text, const TileMap &map) {
             if (!item) return problem + "unknown item " + key;
             read(farm.items_[static_cast<std::size_t>(*item)], 0, kMaxNumber);
         } else if (first == "coop_eggs") {
-            read(farm.coop_eggs_, 0, kEggBasket);
+            read(farm.coop_eggs_, 0, kBigBasket);
         } else if (first == "meadow") {
             int x, y, hits;
             if (!(words >> x >> y >> hits)) return problem + "bad meadow tile";
@@ -958,6 +1060,9 @@ std::string Farm::load(std::string_view text, const TileMap &map) {
                 farm.set_flag(done, true);
             }
         }
+    }
+    if (!farm.renovated(Project::Fence)) {
+        std::erase_if(farm.plots_, [](const Plot &p) { return kSecondField.holds(p.x, p.y); });
     }
     farm.water_from_rain();
     *this = std::move(farm);

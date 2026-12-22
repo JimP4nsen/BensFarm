@@ -15,6 +15,7 @@ static void initialize_module(ModuleInitializationLevel level) {
     GDREGISTER_CLASS(WorldSim);
     GDREGISTER_CLASS(FarmSim);
     GDREGISTER_CLASS(WinchSim);
+    GDREGISTER_CLASS(RenovationSim);
     GDREGISTER_CLASS(MusicSynth);
 }
 

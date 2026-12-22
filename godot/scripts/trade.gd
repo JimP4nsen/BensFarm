@@ -130,11 +130,12 @@ func warning(item: int, left: int) -> String:
 	return ""
 
 
-func anvil_title() -> String:
-	return "Marta's anvil     %s     %d ore" % [money(), farm.get_count(FarmSim.ORE)]
+func anvil_title(at_home := false) -> String:
+	return "%s     %s     %d ore" % ["Your forge" if at_home else "Marta's anvil", money(), farm.get_count(FarmSim.ORE)]
 
 
-func anvil() -> Array:
+## At home he can make his weapons better; forging new ones stays Marta's work.
+func anvil(at_home := false) -> Array:
 	var lines := [
 		["Leave", func() -> void: pass, true],
 		[func() -> String:
@@ -147,7 +148,7 @@ func anvil() -> Array:
 	]
 	# Once she has lent the hammer she forges the others; each one only once.
 	for weapon in WorldSim.WEAPON_COUNT:
-		if farm.get_forge_price(weapon) == Vector2i.ZERO:
+		if at_home or farm.get_forge_price(weapon) == Vector2i.ZERO:
 			continue
 		lines.append([func() -> String:
 			var price := farm.get_forge_price(weapon)

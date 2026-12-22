@@ -87,6 +87,11 @@ const TREE_LEAN := 0.014
 const THICKET_LEAN := 0.008
 const APPLE_LEAN := 0.02
 const FERN_RECT := Rect2(256, 136, 32, 24)
+const REPAIRED_PROPS := {
+	"C": [FarmSim.PROJECT_ROOF, preload("res://art/cottage_repaired.png")],
+	"B": [FarmSim.PROJECT_BARN, preload("res://art/barn_repaired.png")],
+	"A": [FarmSim.PROJECT_FORGE, preload("res://art/forge_lit.png")],
+}
 const PROPS := {
 	WORKBENCH: preload("res://art/workbench.png"),
 	"r": preload("res://art/rock.png"),
@@ -222,6 +227,7 @@ var _way: Array[WayLight] = []  # light from behind the door, once it is open
 var _exit_rope: Sprite2D
 var _rope_drop_step := -1
 var _well: Sprite2D
+var _repairable_props := {}
 var _lunch: Sprite2D
 var _lunch_home := Vector2()
 var _spoon: Sprite2D
@@ -320,6 +326,8 @@ func build(sim: WorldSim, integrate_cellar_fixtures: bool, cellar_depth := 0, fa
 					_cellar_fixtures.place(tile, sprite)
 				if tile == "W":
 					_well = sprite
+				if _farm and REPAIRED_PROPS.has(tile):
+					_repairable_props[tile] = sprite
 			elif tile in ["f", "'"]:
 				_add_fence(cell, tile)
 			elif tile == COOP:
@@ -375,6 +383,14 @@ func build(sim: WorldSim, integrate_cellar_fixtures: bool, cellar_depth := 0, fa
 
 
 ## Chooses once, when the room is built, so a crate that breaks later does not make room for something new.
+func show_renovations() -> void:
+	for tile: String in _repairable_props:
+		var repair: Array = REPAIRED_PROPS[tile]
+		var sprite: Sprite2D = _repairable_props[tile]
+		sprite.texture = repair[1] if _farm.is_renovated(repair[0]) else PROPS[tile]
+		sprite.offset = sprite.texture.get_size() * Vector2(-0.5, -1.0)
+
+
 func _scatter_clutter(row: int) -> void:
 	_clutter_row = row
 	var size := _sim.get_map_size()
@@ -511,6 +527,13 @@ func show_well(repaired: bool) -> void:
 func show_lunch(at_home: bool) -> void:
 	if _lunch:
 		_lunch.visible = at_home
+
+
+## It has followed Ben home.
+func hide_cat() -> void:
+	if _walkers.has(CAT):
+		_walkers[CAT].hide()
+		_marks[CAT].hide()
 
 
 ## Living wood planted along the broken stretch of the fence, before it has grown.

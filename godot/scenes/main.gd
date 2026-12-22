@@ -35,10 +35,13 @@ const WAY_UP := "U"
 const RACK := "i"  # in the training room: the other weapon
 const BANNER := "n"  # in the training room: another skill to try
 const REACH := 24
-const FARM_PLACES := [WELL, HOUSE, BARN, LUNCH, BROKEN_FENCE, HEDGE, MapView.WORKBENCH, MapView.COOP, MapView.PRESERVING_SHED]
+const FARM_PLACES := [WELL, HOUSE, BARN, LUNCH, BROKEN_FENCE, HEDGE, MapView.WORKBENCH, MapView.COOP, MapView.PRESERVING_SHED, ANVIL]
 const TOWN_PLACES := [CART, ANVIL, BOARD, "1", "2", "3", "4", "5", "6", "7", "8", MapView.CAT]
 const TABLE := "Q"  # in the house: Ben eats there, for stamina
 const HOME_PLACES := {BED: "go to bed", "K": "look at the stove", TABLE: "sit at the table", "a": "look at the books"}
+const PROJECT_NAMES := ["Roof", "Fence", "Barn", "Forge"]  # by FarmSim.PROJECT_*
+const PROJECT_GAINS := ["meals at the stove, a bigger egg basket", "a second field", "two potions a brew", "upgrades at home"]
+const MEAL_NAMES := ["omelette", "vegetable stew", "baked apples"]
 const HOME_NODES := {"K": "house_stove", "Q": "house_table", "a": "house_books"}
 const DEAD_STEPS := 70  # until the question what to do next
 const ROOT_HINT := "A root cut cold grows back. Let it lash through a brazier, then cut it while it burns"
@@ -133,6 +136,7 @@ var hud := Hud.new()
 var menu := PauseMenu.new()
 var skill_tree := SkillTree.new()
 var winch := WinchGame.new()
+var renovation := RenovationGame.new()
 var trade := Trade.new(farm, sfx)
 var talk := TalkBox.new()
 var tells_story := true  ## switched off by tools that only want to see the fight
@@ -144,6 +148,7 @@ var _ground_fx: GroundFx
 var _fight_fx: FightFx
 var _boss: BossView  # where roots grow: her room, and rooms with snags
 var _mill: MillView  # where the Miller is
+var _cat: FarmCat  # on the farm, once it has followed him home
 var _nature: NatureView  # outdoors: the duck, the water, leaves and butterflies
 var _jams := 0  # stones jammed in this fight: the first one is explained
 var _lights: Lights
@@ -205,6 +210,7 @@ func _ready() -> void:
 	layer.add_child(_hurt_edge)
 	layer.add_child(hud)
 	layer.add_child(winch)
+	layer.add_child(renovation)
 	layer.add_child(talk)
 	layer.add_child(menu)
 	layer.add_child(skill_tree)
@@ -226,6 +232,11 @@ func _ready() -> void:
 	winch.visibility_changed.connect(func() -> void: hud.visible = not winch.visible)
 	talk.visibility_changed.connect(func() -> void: hud.visible = not talk.visible)
 	winch.finished.connect(_repair_well)
+	renovation.sfx = sfx
+	renovation.haptics = haptics
+	renovation.closed.connect(_mute_held)
+	renovation.visibility_changed.connect(func() -> void: hud.visible = not renovation.visible)
+	renovation.finished.connect(_renovate)
 	_work.worked.connect(_show_work)
 	_work.refused.connect(_refuse_work)
 	_overlay.position = Vector2(8, 60)
@@ -302,6 +313,8 @@ func enter(map_name: String, game_seed := -1) -> void:
 	var text := _map_text(map_name)
 	if map_name == FARM:
 		text = farm.shape_map(text)  # the hedge and its gate
+	if map_name == TOWN and farm.has_flag("cat_home"):
+		text = text.replace(MapView.CAT, ".")  # it lives on the farm now
 	if map_name != TRAINING and map_name not in ARENAS:
 		_training_weapon = farm.get_held_weapon()
 		_own_skills()
@@ -440,6 +453,8 @@ func _end_talk(events: PackedStringArray) -> void:
 			open_skills()
 		elif event == "gate":
 			_cut_gate()
+		elif event == "cat_follows":
+			_map.hide_cat()
 		elif event.begins_with("present_"):
 			var who := event.trim_prefix("present_")
 			menu.open(People.presents(farm, who, _give.bind(who)), "A present for %s" % People.name_of(who))
@@ -493,8 +508,8 @@ func _open_orchard() -> void:
 	menu.open(trade.orchard(_open_cart), trade.cart_title, 230)
 
 
-func _open_anvil() -> void:
-	menu.open(trade.anvil(), trade.anvil_title, 230)
+func _open_anvil(at_home := false) -> void:
+	menu.open(trade.anvil(at_home), trade.anvil_title.bind(at_home), 230)
 
 
 func open_skills() -> void:
@@ -543,6 +558,7 @@ func _build(map_name: String, problem: String) -> void:
 	# A shuffled room keeps the visuals of the floor it was assigned to.
 	var cellar_depth := sim.get_floor_count() - 1 if map_name == BOSS else sim.get_depth()
 	_map.build(sim, map_name == FIRST_ROOM, cellar_depth, farm if map_name == FARM else null)
+	_map.show_renovations()
 	_map.scale = Vector2.ONE * WORLD_SCALE
 	add_child(_map)
 	_map.show_well(farm.has_well())
@@ -563,6 +579,11 @@ func _build(map_name: String, problem: String) -> void:
 		_map.add_child(_field)
 		_map.move_child(_field, 0)
 		_field.show_plots(farm.get_plots())
+	_cat = null
+	if map_name == FARM and farm.has_flag("cat_home"):
+		_cat = FarmCat.new()
+		_map.things.add_child(_cat)
+		_cat.go(_cat_spot(), true)
 	_boss = null
 	_cold_cuts = 0
 	if _has_roots():
@@ -617,6 +638,16 @@ func _build(map_name: String, problem: String) -> void:
 		hud.say("The Rootmother")
 	elif map_name == MILLER:
 		hud.say("The Miller")
+
+
+## Where the cat wants to be: beside a crop that was left ripe overnight, else by the door.
+func _cat_spot() -> Vector3:
+	var plot := farm.get_missed_crop()
+	if plot.x >= 0:
+		var at := (Vector2(plot) + Vector2(0.95, 1.0)) * MapView.TILE
+		return Vector3(at.x, at.y + 1.0, 1.0)  # z: it paws at it
+	var door := _at(HOUSE, Vector2(2.5, 1.6))
+	return Vector3(door.x, door.y, 0.0)
 
 
 ## Roots in this map: hers, or a snag's. BossView draws them.
@@ -740,6 +771,9 @@ func _show() -> void:
 			_enemies.erase(id)
 	_ground_fx.queue_redraw()
 	_map.show_people(sim.get_player_position())
+	if _cat:
+		_cat.go(_cat_spot())
+		_cat.advance(sim.get_player_position())
 	_show_light()
 	_ground_fx.wet = lerpf(0.6, 0.25, clampf((farm.get_minute() - 6 * 60) / (12.0 * 60), 0.0, 1.0))
 	_shake = maxf(0.0, _shake * 0.86 - 0.05)
@@ -831,8 +865,84 @@ func _open_workbench() -> void:
 		if piece == FarmSim.BUILD_COOP:
 			label += "   (two hens)"
 		lines.append([label, _choose_build.bind(piece), true])
+	lines.append(["Renovate the farm", _open_renovations, true])
 	lines.append(["Put tools away", _choose_build.bind(0), true])
 	menu.open(lines, "Workbench\n%d wood     %d stone" % [farm.get_count(FarmSim.WOOD), farm.get_count(FarmSim.STONE)])
+
+
+## The four projects: Ben does one himself with material and a mini-game, or Tobias does it for coins.
+func _open_renovations() -> void:
+	var lines := []
+	for project in FarmSim.PROJECT_COUNT:
+		var name: String = PROJECT_NAMES[project]
+		if farm.is_renovated(project):
+			lines.append(["%s   Complete" % name, func() -> void: pass, false,
+					func() -> bool: return false, RenovationGame.SCENES[project]])
+			continue
+		var cost := farm.get_project_cost(project)
+		var parts := PackedStringArray()
+		if cost.x:
+			parts.append("%d wood" % cost.x)
+		if cost.y:
+			parts.append("%d stone" % cost.y)
+		lines.append(["%s   %s   (%s)" % [name, ", ".join(parts), PROJECT_GAINS[project]], _open_renovation.bind(project), true,
+				farm.can_renovate.bind(project), RenovationGame.SCENES[project]])
+		if farm.has_flag("met_tobias"):
+			lines.append(["%s: Tobias does it   %d coins" % [name, cost.z], _hire.bind(project), true, farm.can_hire.bind(project)])
+	lines.append(["Back", _open_workbench, true])
+	menu.open(lines, "Renovations\n%d wood     %d stone     %d coins" % [farm.get_count(FarmSim.WOOD),
+			farm.get_count(FarmSim.STONE), farm.get_money()], 388, true)
+
+
+func _open_renovation(project: int) -> void:
+	renovation.confirm = _controls().label("attack")
+	renovation.back = _controls().label("dodge")
+	renovation.open(project, randi())
+
+
+func _renovate(project: int, stars: int) -> void:
+	if farm.renovate(project, stars):
+		_renovated(project)
+
+
+func _hire(project: int) -> void:
+	if farm.hire(project):
+		sfx.play("coin")
+		_renovated(project)
+
+
+func _renovated(project: int) -> void:
+	_building = 0
+	if project == FarmSim.PROJECT_FENCE:  # the new field is on the map from now on
+		enter(FARM)
+		sim.stand_below(MapView.WORKBENCH)
+		_show()
+	else:
+		_map.show_renovations()
+	hud.say("%s done: %s" % [PROJECT_NAMES[project], PROJECT_GAINS[project]])
+
+
+## The stove, once the roof is tight: meals are cooked and eaten at once.
+func _open_stove() -> void:
+	var lines := [["Leave", func() -> void: pass, true]]
+	for meal in FarmSim.MEAL_COUNT:
+		var needs := farm.get_meal(meal)
+		var parts: String = "%d %s" % [needs.y, Items.NAMES[needs.x].to_lower()]
+		if needs.w:
+			parts += ", %d %s" % [needs.w, Items.NAMES[needs.z].to_lower()]
+		lines.append(["Cook %s   +%d   (%s)" % [MEAL_NAMES[meal], farm.get_meal_stamina(meal), parts], _cook.bind(meal), false,
+				farm.can_cook.bind(meal)])
+	lines.append(["Look at the stove", tell.bind(HOME_NODES[STOVE]), true])
+	menu.open(lines, func() -> String: return "Stamina %d of %d" % [farm.get_stamina(), FarmSim.STAMINA], 300)
+
+
+func _cook(meal: int) -> void:
+	if farm.cook(meal):
+		sfx.play("sizzle")
+		if farm.get_stamina() >= FarmSim.TIRED:
+			_told_tired = false
+	else:
+		sfx.play("refuse")
 
 
 func _choose_build(piece: int) -> void:
@@ -1078,12 +1188,16 @@ func _offer_peaceful() -> Array:
 	var place := ""
 	var nearest := REACH + 1
 	for tile: String in {FARM: FARM_PLACES, TOWN: TOWN_PLACES, HOME: HOME_PLACES.keys()}[area]:
+		if tile == MapView.CAT and farm.has_flag("cat_home"):
+			continue  # gone from town
 		var distance := sim.distance_to(tile, REACH)
 		if distance >= 0 and distance < nearest:
 			nearest = distance
 			place = tile
 	if place == HEDGE and farm.has_flag("gate"):
 		place = ""  # nothing more to do there: walk through the gate
+	if _cat and sim.get_player_position().distance_to(_cat.position) < nearest:
+		return ["stroke the cat", tell.bind("cat")]
 	if area == FARM and place == MapView.PRESERVING_SHED:
 		if farm.preserves_ready():
 			var recipe := farm.get_preserve_recipe(farm.get_preserve_batch())
@@ -1091,6 +1205,12 @@ func _offer_peaceful() -> Array:
 		if farm.get_preserve_batch() != 0:
 			return ["The preserves will be ready in the morning"]
 		return ["use the preserving shed", _open_preserving_shed]
+	if area == HOME and place == STOVE and farm.is_renovated(FarmSim.PROJECT_ROOF):
+		return ["cook at the stove", _open_stove]
+	if area == FARM and place == ANVIL:
+		if farm.is_renovated(FarmSim.PROJECT_FORGE):
+			return ["use the forge", _open_anvil.bind(true)]
+		return ["The forge is cold. See the workbench"]
 	match place:
 		MapView.WORKBENCH:
 			return ["use the workbench", _open_workbench]
@@ -1161,8 +1281,8 @@ func _eat(item: int) -> void:
 
 
 func _open_brewing() -> void:
-	var title := "Barn brewing\nRestores up to %d health. Ben packs one per run.\n%d carrots, %d apples in the bag" % [
-		WorldSim.POTION_HEAL, farm.get_count(FarmSim.CARROT), farm.get_count(FarmSim.APPLE)]
+	var title := "Barn brewing\nA brew makes %d. Each restores up to %d health; Ben packs one per run.\n%d carrots, %d apples in the bag" % [
+		farm.get_brew_yield(), WorldSim.POTION_HEAL, farm.get_count(FarmSim.CARROT), farm.get_count(FarmSim.APPLE)]
 	menu.open([
 		["Brew health potion   (1 carrot, 1 apple)", _brew_health_potion, true,
 			farm.can_brew_health_potion, FarmSim.HEALTH_POTION],
@@ -1173,7 +1293,7 @@ func _open_brewing() -> void:
 func _brew_health_potion() -> void:
 	if farm.brew_health_potion():
 		sfx.play("sizzle")
-		hud.say("+1 health potion")
+		hud.say("+%d health potion%s" % [farm.get_brew_yield(), "s" if farm.get_brew_yield() > 1 else ""])
 
 
 func _collect_eggs() -> void:
@@ -1345,7 +1465,7 @@ func _direct_music() -> void:
 	var target := 0.3
 	if sim.get_player_state() == WorldSim.STATE_DEAD:
 		target = 0.1
-	elif menu.visible or talk.visible or winch.visible:
+	elif menu.visible or talk.visible or winch.visible or renovation.visible:
 		target = 0.2
 	elif is_peaceful():
 		target = 0.6 if moving else 0.3
@@ -1364,7 +1484,7 @@ func _direct_music() -> void:
 ## Spoons on the farm: below the well somebody eats, and Lunch outside the hedge taps its lid. Heard near them only,
 ## fainter further away.
 func _clink() -> void:
-	if area != FARM or menu.visible or talk.visible or winch.visible:
+	if area != FARM or menu.visible or talk.visible or winch.visible or renovation.visible:
 		return
 	_clink_in -= 1
 	if _clink_in > 0:
@@ -1760,7 +1880,7 @@ func _jolt(shake: float, msec: int, strength: float) -> void:
 # --- Menu and settings -----------------------------------------------------------------
 
 func open_menu() -> void:
-	if menu.visible or winch.visible or talk.visible:
+	if menu.visible or winch.visible or renovation.visible or talk.visible:
 		return
 	var items := [["Go on", func() -> void: pass, true]]
 	if area == TRAINING:

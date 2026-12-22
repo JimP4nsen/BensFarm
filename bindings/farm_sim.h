@@ -5,9 +5,12 @@
 #include <godot_cpp/variant/array.hpp>
 #include <godot_cpp/variant/packed_int32_array.hpp>
 #include <godot_cpp/variant/packed_string_array.hpp>
+#include <algorithm>
+
 #include <godot_cpp/variant/string.hpp>
 #include <godot_cpp/variant/vector2i.hpp>
 #include <godot_cpp/variant/vector3i.hpp>
+#include <godot_cpp/variant/vector4i.hpp>
 
 #include "convert.h"
 #include "farm.h"
@@ -41,6 +44,10 @@ public:
     bool can_eat(int item) const;
     bool eat(int item);
 
+    Vector2i get_missed_crop() const { // the cat's plot, or (-1, -1)
+        const auto plot = farm_.missed_crop();
+        return plot ? Vector2i(plot->first, plot->second) : Vector2i(-1, -1);
+    }
     int work_at(int x, int y, int item) const; // WORK_*
     int work(int x, int y, int item, int only);
     bool update_meadow(const Ref<WorldSim> &sim, int x, int y) const {
@@ -62,6 +69,21 @@ public:
     bool start_preserves(int recipe);
     int collect_preserves();
     bool can_brew_health_potion() const { return farm_.can_brew_health_potion(); }
+    // Renovation, by PROJECT_*: what it costs (wood, stone, Tobias's coins), doing it with the stars of the
+    // mini-game, or paying Tobias.
+    bool is_renovated(int project) const { return valid_project(project) && farm_.renovated(to_project(project)); }
+    Vector3i get_project_cost(int project) const;
+    bool can_renovate(int project) const { return valid_project(project) && farm_.can_renovate(to_project(project)); }
+    bool renovate(int project, int stars) { return valid_project(project) && farm_.renovate(to_project(project), stars); }
+    bool can_hire(int project) const { return valid_project(project) && farm_.can_hire(to_project(project)); }
+    bool hire(int project) { return valid_project(project) && farm_.hire(to_project(project)); }
+    // Meals at the stove, by MEAL_*: (item, count, item, count), and the stamina they give.
+    Vector4i get_meal(int meal) const;
+    int get_meal_stamina(int meal) const;
+    bool can_cook(int meal) const { return farm_.can_cook(meal); }
+    bool cook(int meal) { return farm_.cook(meal); }
+    int get_egg_basket() const { return farm_.egg_basket(); }
+    int get_brew_yield() const { return farm_.brew_yield(); }
     bool brew_health_potion() { return farm_.brew_health_potion(); }
 
     bool buy(int item, int count);
@@ -181,6 +203,8 @@ protected:
     static void _bind_methods();
 
 private:
+    static bool valid_project(int project) { return project >= 0 && project < bf::kProjectCount; }
+    static bf::Project to_project(int project) { return static_cast<bf::Project>(project); }
     static bool valid_weapon(int weapon) { return weapon >= 0 && weapon < bf::kWeaponCount; }
     static bool valid_active(int active) { return active > 0 && active < bf::kActiveCount; }
     static PackedStringArray to_array(const std::vector<std::string> &texts);
@@ -212,6 +236,36 @@ protected:
 
 private:
     bf::Winch winch_;
+};
+
+// The renovation mini-games, see core/renovation.h.
+class RenovationSim : public RefCounted {
+    GDCLASS(RenovationSim, RefCounted)
+
+public:
+    void start(int project, int64_t seed) {
+        game_ = bf::Renovation(static_cast<bf::Project>(std::clamp(project, 0, bf::kProjectCount - 1)),
+                               static_cast<std::uint64_t>(seed));
+    }
+    void step(float steer, bool button) { game_.step(steer > 0.5f ? 1 : steer < -0.5f ? -1 : 0, button); }
+
+    int get_project() const { return static_cast<int>(game_.project()); }
+    int get_progress() const { return game_.progress(); }
+    int get_goal() const { return game_.goal(); }
+    int get_mistakes() const { return game_.mistakes(); }
+    int get_stars() const { return game_.stars(); }
+    int get_cursor() const { return game_.cursor(); }
+    int get_target() const { return game_.target(); }
+    int get_window() const { return game_.window(); }
+    int get_side() const { return game_.side(); }
+    bool is_resting() const { return game_.resting(); }
+    bool is_done() const { return game_.done(); }
+
+protected:
+    static void _bind_methods();
+
+private:
+    bf::Renovation game_;
 };
 
 } // namespace godot

@@ -611,6 +611,22 @@ TEST(every_crop_earns_more_than_its_seed) {
     for (const CropSpec &crop : kCrops) CHECK(spec(crop.fruit).sell > spec(crop.seed).buy);
 }
 
+TEST(a_crop_left_ripe_overnight_is_missed_until_it_is_picked) {
+    Farm farm = small_farm();
+    CHECK(!farm.missed_crop()); // ripe this morning is not missed
+    farm.sleep();
+    CHECK(farm.missed_crop() && farm.missed_crop()->first == 2);
+    CHECK(farm.value("missed") == 2); // the carrot and the cabbage
+    farm.sleep();
+    CHECK(plot_at(farm, 2).grown == spec(Crop::Carrot).days + 1); // no further
+    Farm loaded;
+    CHECK(loaded.load(farm.save(), small_map()).empty());
+    CHECK(loaded == farm);
+    farm.work(2, 1, Item::CarrotSeed);
+    farm.work(3, 1, Item::CarrotSeed);
+    CHECK(!farm.missed_crop());
+}
+
 TEST(the_well_can_be_repaired_once_and_skill_saves_material) {
     Farm poor = small_farm();
     CHECK(!poor.repair_well(3));
@@ -1433,4 +1449,126 @@ TEST(the_winch_rewards_steering_and_always_ends) {
     }
     std::printf("  winch without steering: at most %d s\n", slowest / kStepsPerSecond);
     CHECK(slowest < 180 * kStepsPerSecond);
+}
+
+// --- Renovation ----------------------------------------------------------------
+
+namespace {
+
+TileMap tile_map(const std::string &text) {
+    TileMap map;
+    CHECK(map.load(text).empty());
+    return map;
+}
+
+// Plays a renovation as somebody would who reacts in time; `late` steps after the right moment.
+int play(Renovation &game, int late = 0) {
+    int steps = 0;
+    bool hot = false;
+    while (!game.done() && steps < 60 * 240) {
+        bool button = false;
+        int steer = 0;
+        switch (game.project()) {
+        case Project::Roof: button = game.cursor() == game.target() + late; break;
+        case Project::Fence: button = !game.resting() && std::abs(game.cursor() - game.target()) <= 20; break;
+        case Project::Barn:
+            if (!game.resting() && game.cursor() >= game.target() + late) steer = game.side();
+            break;
+        case Project::Forge:
+            if (game.cursor() < game.target() - 40) hot = true;
+            if (game.cursor() > game.target() + 40) hot = false;
+            button = hot;
+            break;
+        }
+        game.step(steer, button);
+        ++steps;
+    }
+    return steps;
+}
+
+} // namespace
+
+TEST(every_renovation_takes_about_half_a_minute_and_a_steady_hand_gets_three_stars) {
+    for (int i = 0; i < kProjectCount; ++i) {
+        for (std::uint64_t seed = 1; seed <= 8; ++seed) {
+            Renovation game(static_cast<Project>(i), seed);
+            const int steps = play(game);
+            if (!game.done() || game.stars() != 3 || steps < 60 * 15 || steps > 60 * 60) {
+                std::printf("project %d seed %d: %d steps, %d mistakes\n", i, static_cast<int>(seed), steps, game.mistakes());
+            }
+            CHECK(game.done() && game.stars() == 3);
+            CHECK(steps >= 60 * 15 && steps <= 60 * 60);
+        }
+    }
+}
+
+TEST(a_slip_costs_stars_but_never_the_work) {
+    for (const Project project : {Project::Roof, Project::Fence, Project::Barn, Project::Forge}) {
+        Renovation game(project, 3);
+        // Hammering blindly: in the end it is done, or at least nothing is lost that was made.
+        int best = 0;
+        for (int step = 0; step < 60 * 60; ++step) {
+            game.step((step / 7) % 3 - 1, (step / 11) % 2 == 0);
+            CHECK(game.progress() >= best);
+            best = game.progress();
+        }
+        CHECK(game.stars() < 3);
+    }
+    Renovation late(Project::Roof, 1);
+    for (int step = 0; step < kBeat * 10; ++step) late.step(0, late.cursor() == kBeatHit + kBeatWindow + 3);
+    CHECK(late.progress() == 0 && late.mistakes() > 5 && late.stars() == 1);
+}
+
+TEST(renovating_costs_material_or_coins_and_brings_what_it_promises) {
+    const TileMap map = tile_map(map_named("farm"));
+    Farm farm;
+    farm.start(map);
+    CHECK(!farm.can_renovate(Project::Roof) && !farm.can_hire(Project::Roof));
+    farm.add(Item::Wood, 10);
+    farm.add(Item::Stone, 4);
+    CHECK(farm.renovate(Project::Roof, 3)); // three stars save two fifths
+    CHECK(farm.count(Item::Wood) == 4 && farm.count(Item::Stone) == 0);
+    CHECK(farm.renovated(Project::Roof) && !farm.renovate(Project::Roof, 3));
+    CHECK(farm.egg_basket() == kBigBasket);
+
+    farm.add_money(1000);
+    CHECK(!farm.can_hire(Project::Barn)); // nobody has met Tobias
+    farm.set_flag("met_tobias", true);
+    const int money = farm.money();
+    CHECK(farm.brew_yield() == 1 && farm.hire(Project::Barn) && farm.brew_yield() == 2);
+    CHECK(farm.money() == money - spec(Project::Barn).money);
+
+    // Meals: the eggs make more of themselves cooked.
+    CHECK(!farm.can_cook(0)); // no eggs, and he is rested
+    farm.add(Item::Egg, 2);
+    CHECK(!farm.can_cook(0));
+    for (const Plot &plot : std::vector<Plot>(farm.plots())) farm.work(plot.x, plot.y, Item::CarrotSeed, Work::Harvest);
+    const int tired = farm.stamina();
+    CHECK(tired < kStamina && farm.cook(0));
+    CHECK(farm.stamina() > tired && farm.count(Item::Egg) == 0);
+}
+
+TEST(the_mended_fence_opens_a_second_field_that_the_save_keeps) {
+    const std::string text = map_named("farm");
+    const TileMap map = tile_map(text);
+    Farm farm;
+    farm.start(map);
+    const std::size_t before = farm.plots().size();
+    CHECK(shape_farm(farm, text) == text || !farm.renovated(Project::Fence));
+    farm.add(Item::Wood, 14);
+    CHECK(farm.renovate(Project::Fence, 1));
+    CHECK(farm.plots().size() == before + static_cast<std::size_t>(kSecondField.width * kSecondField.height));
+    const TileMap shaped = tile_map(shape_farm(farm, text));
+    CHECK(shaped.soil(kSecondField.x, kSecondField.y) && shaped.solid(kSecondField.x - 1, kSecondField.y));
+    CHECK(!shaped.solid(kSecondField.x, kSecondField.y - 1) && !shaped.solid(kSecondField.x, kSecondField.y + kSecondField.height));
+
+    farm.add(Item::CarrotSeed, 1);
+    CHECK(farm.work(kSecondField.x, kSecondField.y, Item::CarrotSeed) == Work::Plant);
+    Farm loaded;
+    CHECK(loaded.load(farm.save(), map).empty());
+    CHECK(loaded == farm);
+    // Without the flag the save has no such plots.
+    Farm old;
+    CHECK(old.load("bensfarm 13\nplot 10 20 carrot 1 0\nend\n", map).empty());
+    CHECK(old.plots().size() == before);
 }

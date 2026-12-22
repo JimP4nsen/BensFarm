@@ -6,8 +6,8 @@ with CMake, for Windows and Android (Retroid Pocket 6). The plan is in `todo.md`
 ## Layout
 - `core/` - rules and simulation, no Godot dependency: `world` (the step), `player`, `enemy`, `boss` (the Rootmother), `mill` (the Drowned Mill: the race, furrows, the Miller and his stone), `replay`, `tile_map`;
   all numbers of the fight are in `combat.h`, also the floors of the cellar and their rooms (`kFloors`); `farm` (day, field, money, friendship, save; its numbers are in `farm.h`), `winch`,
-  `story` (the language of the `.story` files, conversations)
-- `bindings/` - GDExtension wrapper classes (`WorldSim`, `FarmSim`, `WinchSim`)
+  `renovation` (the four mini-games of the renovations), `story` (the language of the `.story` files, conversations)
+- `bindings/` - GDExtension wrapper classes (`WorldSim`, `FarmSim`, `WinchSim`, `RenovationSim`)
 - `tests/` - core unit tests; `tests/saves/` - a save of every version of the format
 - `godot/` - Godot project: `scenes/main.gd` (game loop), `scripts/` (views, controls), `maps/` (maps as text),
   `story/` (what people say and what there is to do; the format is explained in `core/story.h`),
@@ -17,7 +17,7 @@ with CMake, for Windows and Android (Retroid Pocket 6). The plan is in `todo.md`
 - `tools/art/make_farm_art.py` - original M2 sprites for farming, trade, the cellar, and the winch
 - `tools/art/make_town_art.py` - first version of the town's people, houses and street furniture
 - `tools/art/make_home_art.py` - first version of the inside of the house, and the watering can
-- `godot/tools/` - scripts that save pictures of the fight, of the Rootmother's room (`boss_shots.gd`, also with pepper oil), of the town, of light and shadows through the day (`light_shots.gd`), of the fence by the pond as it becomes a hedge with a gate (`hedge_shots.gd`), of every hand-made cellar room and the first room of each floor (`room_shots.gd`), and of the Miller's arena (`mill_shots.gd -- <folder> [seconds] [between] [weapon]`, needs a window), and of the pond with its duck, the skill tree and Ben collapsing (`nature_shots.gd -- <folder>`, needs a window)
+- `godot/tools/` - scripts that save pictures of the fight, of the Rootmother's room (`boss_shots.gd`, also with pepper oil), of the town, of light and shadows through the day (`light_shots.gd`), of the fence by the pond as it becomes a hedge with a gate (`hedge_shots.gd`), of every hand-made cellar room and the first room of each floor (`room_shots.gd`), and of the Miller's arena (`mill_shots.gd -- <folder> [seconds] [between] [weapon]`, needs a window), of the renovation mini-games, the second field and the cat (`renovation_shots.gd -- <folder>`, needs a window), and of the pond with its duck, the skill tree and Ben collapsing (`nature_shots.gd -- <folder>`, needs a window)
 - `tools/art/make_training_art.py` - fallback sprites for the later waves and training room
 - `tools/art/make_boss_art.py` - fallback Rootmother sprite
 - `tools/art/make_mill_art.py` - the Drowned Mill's boss, stone, timber and water sprites
@@ -113,6 +113,21 @@ then press **D-pad up** or **Q** to restore up to 60 health. An unused potion co
 
 Strike wooden supply crates along the edges of some cellar rooms. They can hold ore, compost,
 or a health potion. At most one crate drops a potion per run.
+
+**Renovations.** **Renovate the farm** at the workbench: do a project yourself for wood and stone, with a
+mini-game of about half a minute, or, once Ben has met Tobias, pay him instead. A slip never loses the work; each
+star above the first saves a fifth of the material. **B** or **Space** leaves a game, **A** or **J** plays it (the
+barn takes left and right).
+
+| Project | Wood, stone, or coins | Mini-game | Then |
+|---|---|---|---|
+| Roof | 10, 4, or 120 | press on the beat | meals at the stove (omelette, stew, baked apples give more stamina than what goes in); the egg basket holds 12 |
+| Fence | 14, 0, or 150 | press when the plank is over the gap | a second field of 16 plots south of the first |
+| Barn | 12, 6, or 180 | left or right when the call reaches the line | a brew makes two potions |
+| Forge | 4, 14, or 220 | pump the bellows and stay in the band | the anvil by the barn upgrades at home (new weapons are still Marta's) |
+
+**The cat.** Stroke the town cat on three different days and it follows Ben home. There it paws at a crop that was
+left ripe overnight, and otherwise sits by the door.
 
 ## Art
 The [farm and character studies](design/concept/README.md) guide the playable art. Godot renders at 960 × 540

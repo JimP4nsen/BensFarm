@@ -13,7 +13,8 @@
 #   basket         back home after beating the Rootmother (also the morning after);  fence  the field's fence by the pond
 #   board          the notice board;   present_<person>, present_loved_<person>   after a present
 # Events for the game: shop, anvil (their menus), present_<person> (choose a present), skills (choose a skill),
-# gate (the farm is built again with the gate in the hedge, and Lunch walks through it).
+# gate (the farm is built again with the gate in the hedge, and Lunch walks through it),
+# cat_follows (the cat leaves town; from now on it is on the farm).
 
 # --- What to do next -------------------------------------------------------------------------
 
@@ -1147,7 +1148,8 @@ node wick_chat1
 
 node wick_chat2
   set wick_chat2
-  Wick: Follow the cat. It goes round the pond, then past the shop, then round the pond. I think it's on duty.
+  [!cat_home] Wick: Follow the cat. It goes round the pond, then past the shop, then round the pond. I think it's on duty.
+  [cat_home] Wick: The cat's stopped doing its round. Have you got it? You've got it.
 
 node wick_present
   [today_present_wick] Wick: You've already given me one! Do grown-ups not count?
@@ -1178,9 +1180,46 @@ node cat
   [today_cat] : The cat has been stroked today. It has ticked you off its list.
   [today_cat] end
   set today_cat
+  [cat_home] goto cat_farm
+  [cat_strokes_2] goto cat_follows
+  [cat_strokes_1] goto cat_second
+  set cat_strokes_1
   [!met_cat] : A ginger cat. It looks at Ben as if he were late.
   set met_cat
   : It allows three strokes. At the fourth it remembers an appointment.
+
+# On the third day it has made up its mind.
+node cat_second
+  set cat_strokes_2
+  : The cat leans against his boot before he has even bent down.
+  : It allows five strokes. It seems to be counting something else.
+
+node cat_follows
+  set cat_home
+  : Ben straightens up to go. The cat stands up too.
+  Ben: No. You have a town.
+  : The cat looks at the town, and then at him, and sets off towards the farm.
+  event cat_follows
+
+node cat_farm
+  [missed>=1] goto cat_missed
+  [!cat_doorstep] goto cat_doorstep
+  [!cat_boot] goto cat_boot
+  clear cat_doorstep
+  clear cat_boot
+  : The cat purrs with its eyes shut. The farm is, so far, acceptable.
+
+node cat_missed
+  : The cat taps the ripe one with a paw, and looks at Ben. Then it taps it again.
+  Ben: I saw it. I was busy.
+
+node cat_doorstep
+  set cat_doorstep
+  : The cat has taken the warm step by the door, all of it.
+
+node cat_boot
+  set cat_boot
+  : The cat inspects his boot for news of the cellar, and finds some it does not like.
 
 node house_stove
   [oil_known] goto house_stove_oil

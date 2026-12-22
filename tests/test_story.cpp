@@ -147,7 +147,7 @@ TEST(mistakes_in_a_story_are_found) {
 // --- The game's story -------------------------------------------------------------------------------
 
 TEST(the_story_fits_on_the_screen_and_uses_what_the_game_knows) {
-    std::set<std::string> events{"shop", "anvil", "skills", "gate"};
+    std::set<std::string> events{"shop", "anvil", "skills", "gate", "cat_follows"};
     for (const PersonSpec &person : kPeople) events.insert(std::string("present_") + person.key);
     const std::set<std::string> speakers{"", "Ben", "Iwan", "Marta", "Grete", "Lo", "Tobias", "Dr. Aas", "Quill", "Wick", "The letter", "The note", "The list"};
     for (const auto &[id, body] : act1().nodes()) {
@@ -955,4 +955,17 @@ TEST(iwan_shows_ben_the_pepper_oil_once_floor_three_is_open_and_the_stove_fills_
     Farm loaded;
     CHECK(loaded.load(farm.save(), map).empty());
     CHECK_EQ(loaded.count(Item::Oil), kOilCharges);
+}
+
+TEST(on_the_third_day_of_stroking_the_cat_follows_ben_home) {
+    Farm farm = new_farm();
+    for (int day = 1; day <= 3; ++day) {
+        CHECK(!farm.flag("cat_home"));
+        const auto events = talk(farm, "cat");
+        CHECK(events == (day == 3 ? std::vector<std::string>{"cat_follows"} : std::vector<std::string>{}));
+        talk(farm, "cat"); // a second stroke on the same day counts for nothing
+        farm.sleep();
+    }
+    CHECK(farm.flag("cat_home"));
+    CHECK(starts(farm, "cat"));
 }

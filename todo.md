@@ -43,7 +43,9 @@ and irrigation are still pending.
    home a save with `mastery scythe 2400` knows the Whirlwind. See the questions under [After the demo passes](#after-the-demo-passes--expand-m4-in-small-batches).
 12. **Fight the Miller** (training room: pause menu, "Debug: fight the Miller", or F7). See the questions under
    [M7a](#m7a--the-miller-in-one-arena-built-2026-12-18). Watch whether the lane and the ring say "lure it into a frame".
-13. **The demo playtest** of [M5c](#m5c--give-the-win-a-morning-of-its-own) is still worth doing, even though the gate counts as passed.
+13. **Play the renovations and fetch the cat** ("money and things" in the pause menu a few times, then the workbench
+    by the barn; stroke the cat in town on three days). See the questions under [M6](#m6-farm-complete).
+14. **The demo playtest** of [M5c](#m5c--give-the-win-a-morning-of-its-own) is still worth doing, even though the gate counts as passed.
 
 The plan from M3c onward is a proposal. The moment to aim for comes from [the concept](design/concept/README.md).
 Ben grows peppers to burn the Rootmother's roots, brings living wood home and grows a fence overnight.
@@ -671,11 +673,21 @@ Start with Ben's skill tree and second weapon. Use the same enemies and seed to 
       or one health potion per run. Check whether players spot the crates while fighting.
 - [x] Replacement pixel art for the workbench, coop and hens, orchard, preserving shed, new item icons
       and intact and broken supply crates.
-- [ ] Give the town cat a reason to follow him home. Try letting it paw at a missed ripe crop. Watch whether
-      players seek it out even on days when the field is empty.
-- [ ] Build the remaining renovation games with Tobias's paid alternative. Tie the roof to storage and cooking,
-      the fence to the second field and the forge to upgrades. Brewing is available at the barn while its renovation
-      is pending. Keep the little gate.
+- [x] The town cat (2026-12-22): stroked on three different days it follows Ben home (flag `cat_home`; the town
+      map loses its `9`, the farm gets `FarmCat`). It paws at a crop that was ripe overnight (such a plot counts one
+      day past ripe, `Farm::missed_crop`, story value `missed`), else it sits by the door.
+- [ ] Watch whether players seek the cat out even on days when the field is empty.
+- [x] The renovations (2026-12-22): roof, fence, barn and forge at the workbench, each as a mini-game
+      (`core/renovation.h`) or by Tobias for coins. Flags `fixed_<project>`, numbers `kProjects` in `farm.h`; save
+      version 14. Choices made while building, **for the owner to confirm**: the roof gives meals at the stove and
+      an egg basket of 12 (there was no storage to unlock); the barn makes two potions a brew; the forge at home only
+      upgrades, Marta still forges new weapons; the second field is at `kSecondField` (two trees in front of it went).
+      The whole farm yields 66 wood and 38 stone and trees do not grow back: the projects take 40 and 24, coop and
+      shed another 21 wood.
+- [x] ImageGen art for the workbench's renovation list and the four games, with timing markers drawn over
+      each scene. The cottage roof, barn and home forge show their repairs as soon as the job is done.
+- [ ] Owner plays the four games (are they fun, is half a minute right, do they need their own sounds?).
+      "Fields safe at night" waits for the raids.
 - [ ] Grow to 12 crops over three seasons. Pair each with a recipe, sale or combat use. Compare a morning
       with one field to two with sprinklers from the Mill. More land should leave time for friends and a run.
 - [ ] Try night raids as an optional way to defend the farm for a reward. Keep the promise that crops never die.
