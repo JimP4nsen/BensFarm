@@ -32,7 +32,8 @@ public:
     // slots: ACTIVE_* on R2, L1, L2; variants: VARIANT_* of the rope's skill, then of each ACTIVE_* from 1.
     // special: the weapon's special attack can be tried (in the training room it always can).
     String load_training(const String &text, int64_t seed, int level, int held, int skill = 0, int practice = 0, int oil = 0,
-                         const PackedInt32Array &slots = {}, const PackedInt32Array &variants = {}, bool special = true);
+                         const PackedInt32Array &slots = {}, const PackedInt32Array &variants = {}, bool special = true,
+                         bool second = false);
     int get_weapon() const { return static_cast<int>(world_.setup().held); } // WEAPON_*
     int get_skill() const { return static_cast<int>(world_.setup().skill); }  // SKILL_*
     int get_active() const { return get_slot(0); } // ACTIVE_* on R2
@@ -45,6 +46,9 @@ public:
     // The special attack: whether he knows the held weapon's, the bar (0 to 1, full at 1), and whether letting go of
     // the heavy attack now makes it.
     bool has_special() const { return world_.setup().special; }
+    bool is_second_special() const { return world_.setup().second; } // a full bar makes the weapon's second one
+    bool is_hammer_away() const; // thrown, and not caught yet
+    Vector2 get_thrown_hammer() const { return Vector2(world_.player().mark.x, world_.player().mark.y) / bf::kSub; }
     float get_power() const;
     bool is_special_ready() const { return world_.special_held(); }
     int get_run_mastery() const { return world_.setup().mastery; } // damage the held weapon dealt in this run
@@ -94,7 +98,7 @@ public:
     // of the Rootmother: its length, steps it has been burning (0: not), and in ENEMY_WINDUP 1 once it no longer
     // follows Ben, else which way it sweeps back (1: clockwise). A root's progress in ENEMY_SWEEP is 1 once it swings.
     PackedFloat32Array get_enemies() const;
-    // Per shot: id, x, y, direction x, y, 1 if it was batted back.
+    // Per shot: id, x, y, direction x, y, 1 if it was batted back, 1 if it is a water snail's jet (else a seed).
     PackedFloat32Array get_shots() const;
     // Per thing on the floor: id, LOOT_* (or LOOT_COUNT + FOOD_* from a chest), x, y, steps it has been there.
     PackedInt32Array get_pickups() const;
@@ -115,19 +119,21 @@ public:
     int get_lash_width() const { return bf::kPlayerRadius + bf::kLashWidth; } // from the line of a lash: what hurts
 
     int get_room() const { return world_.setup().room; } // 0: no room of the cellar
+    bool is_mill() const { return world_.setup().dungeon == bf::Dungeon::Mill; } // a room of the Drowned Mill
+    bool is_raid() const { return world_.setup().raid; } // a night raid on the field
     int get_depth() const { return world_.setup().depth; } // floor of the cellar, from 0
-    int get_room_count() const { return bf::floor_spec(world_.setup().depth).rooms; } // of this floor
+    int get_room_count() const { return bf::floor_spec(world_.setup().depth, world_.setup().dungeon).rooms; } // of this floor
     int get_room_waves() const; // of this room; 0: what waits in it, then it is clear
     // The map of a room (from 1) of a floor (from 0) in the fixed order, without ".txt"; empty if there is no such
     // room. A run that shuffles its rooms asks FarmSim.get_first_map and get_next_map.
-    static String get_room_map(int depth, int room);
+    static String get_room_map(int depth, int room, bool mill);
     // Behind the door of this room: its map, and what waits there as a count per ENEMY_* kind (roots: those in the
     // floor; the Rootmother: 1). Both empty if there is no door.
     String get_next_map() const;
     PackedInt32Array get_next_room() const;
     bool is_next_chest() const; // the next room has a chest (the last of a floor)
     int get_chest(int kind) const; // LOOT_*: what the chest in the last room holds on this floor
-    int get_floor_count() const { return bf::kFloorCount; }
+    int get_floor_count() const { return bf::floor_count(world_.setup().dungeon); } // of this dungeon
     bool is_room_clear() const { return world_.room_clear(); }
     int get_food(int kind) const; // FOOD_*
     int get_loot(int kind) const; // LOOT_*

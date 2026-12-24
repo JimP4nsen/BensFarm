@@ -387,6 +387,7 @@ TEST(a_bot_that_never_baits_cannot_win) {
 }
 
 // --- Snags: stumps in the cellar floor with roots that lash like hers ----------------------
+// No floor has them (the roots are hers alone); their maps are played here as a room without waves.
 
 namespace {
 
@@ -430,7 +431,7 @@ RoomRun play_room(const std::string &map, std::uint64_t seed, Setup setup, int l
 } // namespace
 
 TEST(a_snag_grows_one_root_from_its_stump_and_waits) {
-    World w = arena(map_file("roots_1"), in_room(2, 2));
+    World w = arena(map_file("roots_1"), in_room(kBossFloor, 1));
     const Enemy *s = snag(w);
     CHECK(s != nullptr);
     if (!s) return;
@@ -442,14 +443,14 @@ TEST(a_snag_grows_one_root_from_its_stump_and_waits) {
     CHECK(w.map().solid(19, 4));
     CHECK(!w.vulnerable(*s));
     CHECK(!until(w, EventType::Rise, 300)); // Ben comes in out of its reach
-    World near = arena(starting_at(16, 9, map_file("roots_1")), in_room(2, 2));
+    World near = arena(starting_at(16, 9, map_file("roots_1")), in_room(kBossFloor, 1));
     CHECK(until(near, EventType::Rise, 300));
     CHECK(!near.room_clear());
 }
 
 TEST(a_snag_root_cut_cold_grows_back_and_one_cut_burning_takes_the_snag) {
     // Cold: Ben stays where he came in, and the lash does not pass the brazier.
-    World cold = arena(starting_at(18, 10, map_file("roots_1")), in_room(2, 2));
+    World cold = arena(starting_at(18, 10, map_file("roots_1")), in_room(kBossFloor, 1));
     const Enemy *r = dodge_a_lash(cold);
     CHECK(r && r->fire == 0);
     if (!r) return;
@@ -459,7 +460,7 @@ TEST(a_snag_root_cut_cold_grows_back_and_one_cut_burning_takes_the_snag) {
     CHECK(!cold.room_clear());
 
     // Through the coals, by the bot: the snag dies, drops ore, and the quiet room is clear.
-    const RoomRun run = play_room(map_file("roots_1"), 5, in_room(2, 2));
+    const RoomRun run = play_room(map_file("roots_1"), 5, in_room(kBossFloor, 1));
     CHECK(run.snag_killed);
     CHECK(run.world.room_clear());
     CHECK(snag(run.world) == nullptr);
@@ -468,13 +469,13 @@ TEST(a_snag_root_cut_cold_grows_back_and_one_cut_burning_takes_the_snag) {
 }
 
 TEST(braided_snags_lash_in_pairs_and_fall_to_a_burning_knot) {
-    World w = arena(map_file("roots_2"), in_room(3, 1));
+    World w = arena(map_file("roots_2"), in_room(kBossFloor, 1));
     const Enemy *s = snag(w);
     CHECK(s && s->health == 2 && w.paired(*s));
     CHECK_EQ(static_cast<int>(roots(w).size()), 2);
     bool pinned = false, tangled = false;
     RoomRun run;
-    CHECK(run.world.load_map(map_file("roots_2"), 2, in_room(3, 1)).empty());
+    CHECK(run.world.load_map(map_file("roots_2"), 2, in_room(kBossFloor, 1)).empty());
     for (; run.steps < 60 * 60 * 3 && !run.world.room_clear() && run.world.player().state != PlayerState::Dead; ++run.steps) {
         run.world.step(bf_test::root_input(run.world, run.steps));
         if (const Enemy *p = root_in(run.world, EnemyState::Pinned)) {
@@ -490,11 +491,11 @@ TEST(braided_snags_lash_in_pairs_and_fall_to_a_burning_knot) {
 // Every room with roots can be cleared with both weapons from a full health bar.
 TEST(the_root_rooms_can_be_cleared_with_both_weapons) {
     constexpr int kSeeds = 10;
-    for (const auto &[name, depth, room] : {std::tuple{"roots_1", 2, 2}, std::tuple{"roots_2", 3, 1}}) {
+    for (const char *name : {"roots_1", "roots_2"}) {
         for (int weapon = 0; weapon < kWeaponCount; ++weapon) {
             int won = 0, health = 0, seconds = 0;
             for (std::uint64_t seed = 1; seed <= kSeeds; ++seed) {
-                Setup setup = in_room(depth, room);
+                Setup setup = in_room(kBossFloor, 1);
                 setup.held = static_cast<Weapon>(weapon);
                 const RoomRun run = play_room(map_file(name), seed, setup);
                 if (!run.world.room_clear()) continue;
@@ -559,14 +560,14 @@ bool strike_with_oil(World &w, int id) {
 } // namespace
 
 TEST(oil_goes_on_the_blade_one_charge_at_a_time_and_never_twice) {
-    World w = arena(map_file("roots_1"), with_oil(2, 2, 3));
+    World w = arena(map_file("roots_1"), with_oil(kBossFloor, 1, 3));
     w.step({0, 0, 0, 0, kOilBlade});
     CHECK(w.setup().oiled);
     CHECK(saw(w, EventType::Eat, static_cast<int>(Food::Oil)));
     CHECK_EQ(oil_left(w), 2);
     for (int i = 0; i < 100; ++i) w.step({0, 0, 0, 0, i % 2 ? kOilBlade : 0});
     CHECK_EQ(oil_left(w), 2); // oil on oil would be wasted
-    World none = arena(map_file("roots_1"), in_room(2, 2));
+    World none = arena(map_file("roots_1"), in_room(kBossFloor, 1));
     none.step({0, 0, 0, 0, kOilBlade});
     CHECK(!none.setup().oiled);
     // It stays on the blade into the next room, and in a replay.
@@ -581,7 +582,7 @@ TEST(oil_goes_on_the_blade_one_charge_at_a_time_and_never_twice) {
 
 TEST(an_oiled_strike_sets_a_snag_root_alight_without_a_brazier) {
     // Where Ben comes in, the lash does not pass the brazier: cut cold, it would grow back.
-    World w = arena(starting_at(18, 10, map_file("roots_1")), with_oil(2, 2, 1));
+    World w = arena(starting_at(18, 10, map_file("roots_1")), with_oil(kBossFloor, 1, 1));
     w.step({0, 0, 0, 0, kOilBlade});
     const Enemy *r = dodge_a_lash(w);
     CHECK(r && r->fire == 0);
@@ -605,7 +606,7 @@ TEST(an_oiled_strike_sets_a_snag_root_alight_without_a_brazier) {
 
 TEST(an_oiled_strike_lights_a_pinned_root_but_the_roots_still_have_to_cross) {
     // Left of the stumps, so that no lash passes the braziers between them.
-    World w = arena(starting_at(8, 10, map_file("roots_2")), with_oil(3, 1, 3));
+    World w = arena(starting_at(8, 10, map_file("roots_2")), with_oil(kBossFloor, 1, 3));
     w.step({0, 0, 0, 0, kOilBlade});
     const Enemy *pinned = nullptr;
     for (int i = 0; i < 900 && !pinned; ++i) {

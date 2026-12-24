@@ -13,7 +13,8 @@ const DETAIL_SCALE := 0.5
 const FLASH := preload("res://shaders/flash.gdshader")
 ## By WorldSim.ENEMY_* kind. BossView handles the Rootmother's articulated roots.
 const SHEETS := [preload("res://art/turnip.png"), preload("res://art/cask.png"), preload("res://art/onion.png"),
-	preload("res://art/puffball.png"), preload("res://art/spud.png"), null, preload("res://art/rootmother.png"), null]
+	preload("res://art/puffball.png"), preload("res://art/spud.png"), null, preload("res://art/rootmother.png"), null, null, null,
+	preload("res://art/snail.png")]
 const WHEEL_RADIUS := 23.0  # of the rolling cask, in pixels of its sheet
 
 var health := 1.0
@@ -84,6 +85,8 @@ func show_state(at: Vector2, state: int, direction: Vector2, health_now: float, 
 		WorldSim.ENEMY_STAGGER, WorldSim.ENEMY_STUNNED, WorldSim.ENEMY_HOOKED:
 			frame = HURT
 			rotation = 0.12 * sin(_steps * 0.5)
+			if _kind == WorldSim.ENEMY_SNAIL and state == WorldSim.ENEMY_STAGGER:
+				frame = STAND  # only on its back is it open
 		WorldSim.ENEMY_RECOVER:
 			# Deflated, or with the lid down: the moment to hit back.
 			frame = HURT if _kind in [WorldSim.ENEMY_PUFFBALL, WorldSim.ENEMY_SPUD] else STAND

@@ -13,7 +13,7 @@ namespace godot {
 namespace {
 
 constexpr int kEnemyStride = 17;
-constexpr int kShotStride = 6;
+constexpr int kShotStride = 7;
 constexpr int kEventStride = 4;
 constexpr int kPickupStride = 5;
 constexpr std::size_t kMaxRecording = 60 * 60 * 30; // half an hour
@@ -31,7 +31,7 @@ float share(int part, int whole) {
 String WorldSim::load_map(const String &text, int64_t seed) { return load(text, seed, {}); }
 
 String WorldSim::load_training(const String &text, int64_t seed, int level, int held, int skill, int practice, int oil,
-                               const PackedInt32Array &slots, const PackedInt32Array &variants, bool special) {
+                               const PackedInt32Array &slots, const PackedInt32Array &variants, bool special, bool second) {
     bf::Setup setup;
     setup.weapon = level;
     setup.held = static_cast<bf::Weapon>(std::clamp(held, 0, bf::kWeaponCount - 1));
@@ -47,7 +47,12 @@ String WorldSim::load_training(const String &text, int64_t seed, int level, int 
     setup.skill_variant = variant(0);
     for (int i = 1; i < bf::kActiveCount; ++i) setup.variants[static_cast<std::size_t>(i)] = variant(i);
     setup.special = special;
+    setup.second = second;
     return load(text, seed, setup);
+}
+
+bool WorldSim::is_hammer_away() const {
+    return world_.special_is(bf::Weapon::Hammer, true) && world_.player().timer >= bf::kThrowWindup;
 }
 
 int WorldSim::get_slot(int slot) const {
@@ -93,7 +98,7 @@ PackedFloat32Array WorldSim::get_clouds() const {
 
 int WorldSim::get_chest(int kind) const {
     if (kind < 0 || kind >= bf::kLootCount) return 0;
-    return bf::chest(static_cast<bf::Loot>(kind), world_.setup().depth);
+    return bf::chest(static_cast<bf::Loot>(kind), world_.setup().depth, world_.setup().dungeon);
 }
 
 int WorldSim::get_room_waves() const {
@@ -101,8 +106,8 @@ int WorldSim::get_room_waves() const {
     return room ? room->waves : 0;
 }
 
-String WorldSim::get_room_map(int depth, int room) {
-    const bf::Room *spec = bf::room_spec(depth, room);
+String WorldSim::get_room_map(int depth, int room, bool mill) {
+    const bf::Room *spec = bf::room_spec(depth, room, mill ? bf::Dungeon::Mill : bf::Dungeon::Cellar);
     return spec ? String(spec->map) : String();
 }
 
@@ -114,20 +119,21 @@ String WorldSim::get_next_map() const {
 
 bool WorldSim::is_next_chest() const {
     const bf::Setup next = bf::next_room(world_.setup());
-    const bf::Room *room = world_.setup().room > 0 ? bf::room_spec(next.depth, next.room) : nullptr;
-    return room && next.room == bf::floor_spec(next.depth).rooms && !room->boss;
+    const bf::Room *room = world_.setup().room > 0 ? bf::room_spec(next.depth, next.room, next.dungeon) : nullptr;
+    return room && next.room == bf::floor_spec(next.depth, next.dungeon).rooms && !room->boss;
 }
 
 PackedInt32Array WorldSim::get_next_room() const {
     const bf::Setup setup = world_.setup();
     PackedInt32Array out;
     const bf::Setup next = bf::next_room(setup);
-    const bf::Room *room = setup.room > 0 ? bf::room_spec(next.depth, next.room) : nullptr;
+    const bf::Room *room = setup.room > 0 ? bf::room_spec(next.depth, next.room, next.dungeon) : nullptr;
     if (!room) return out;
     out.resize(bf::kEnemyKindCount);
     out.fill(0);
     out[static_cast<int64_t>(bf::EnemyKind::Root)] = room->roots;
-    out[static_cast<int64_t>(bf::EnemyKind::Rootmother)] = room->boss ? 1 : 0;
+    const bool mill = next.dungeon == bf::Dungeon::Mill;
+    out[static_cast<int64_t>(mill ? bf::EnemyKind::Miller : bf::EnemyKind::Rootmother)] = room->boss ? 1 : 0;
     for (int i = 0; i < room->waves; ++i) {
         const bf::Wave &w = room->wave[static_cast<std::size_t>(i)];
         out[static_cast<int64_t>(bf::EnemyKind::Turnip)] += w.turnips;
@@ -135,6 +141,7 @@ PackedInt32Array WorldSim::get_next_room() const {
         out[static_cast<int64_t>(bf::EnemyKind::Onion)] += w.onions;
         out[static_cast<int64_t>(bf::EnemyKind::Puffball)] += w.puffballs;
         out[static_cast<int64_t>(bf::EnemyKind::Spud)] += w.spuds;
+        out[static_cast<int64_t>(bf::EnemyKind::Snail)] += w.snails;
     }
     return out;
 }
@@ -312,6 +319,7 @@ PackedFloat32Array WorldSim::get_shots() const {
         *at++ = dir.x;
         *at++ = dir.y;
         *at++ = s.reflected ? 1.0f : 0.0f;
+        *at++ = s.from == bf::EnemyKind::Snail ? 1.0f : 0.0f;
     }
     return out;
 }
@@ -409,9 +417,9 @@ void WorldSim::fill_power() {
 void WorldSim::_bind_methods() {
     BIND(load_map, "text", "seed");
     ClassDB::bind_method(D_METHOD("load_training", "text", "seed", "level", "held", "skill", "practice", "oil", "slots", "variants",
-                                  "special"),
+                                  "special", "second"),
                          &WorldSim::load_training, DEFVAL(0), DEFVAL(0), DEFVAL(0), DEFVAL(PackedInt32Array()),
-                         DEFVAL(PackedInt32Array()), DEFVAL(true));
+                         DEFVAL(PackedInt32Array()), DEFVAL(true), DEFVAL(false));
     BIND(get_weapon);
     BIND(get_skill);
     BIND(get_active);
@@ -422,6 +430,9 @@ void WorldSim::_bind_methods() {
     BIND(get_skill_variant);
     BIND(get_thorns);
     BIND(has_special);
+    BIND(is_second_special);
+    BIND(is_hammer_away);
+    BIND(get_thrown_hammer);
     BIND(get_power);
     BIND(is_special_ready);
     BIND(get_run_mastery);
@@ -435,7 +446,9 @@ void WorldSim::_bind_methods() {
     BIND(get_next_map);
     BIND(is_next_chest);
     BIND(get_floor_count);
-    ClassDB::bind_static_method(get_class_static(), D_METHOD("get_room_map", "depth", "room"), &WorldSim::get_room_map);
+    ClassDB::bind_static_method(get_class_static(), D_METHOD("get_room_map", "depth", "room", "mill"),
+                                &WorldSim::get_room_map, DEFVAL(false));
+    BIND(is_mill);
     BIND(get_chest, "kind");
     BIND(stand_below, "tile");
     BIND(come_from, "tile");
@@ -443,6 +456,7 @@ void WorldSim::_bind_methods() {
     BIND(get_tile_below);
     BIND(get_walkers);
     BIND(get_depth);
+    BIND(is_raid);
     BIND(find_tile, "tile");
     BIND(get_pickups);
     BIND(get_room);
@@ -561,6 +575,7 @@ void WorldSim::_bind_methods() {
     BIND_NUMBER(ENEMY_SNAG, bf::EnemyKind::Snag);
     BIND_NUMBER(ENEMY_MILLER, bf::EnemyKind::Miller);
     BIND_NUMBER(ENEMY_STONE, bf::EnemyKind::Stone);
+    BIND_NUMBER(ENEMY_SNAIL, bf::EnemyKind::Snail);
     BIND_NUMBER(WAVE_KINDS, bf::kWaveKinds);
 
     BIND_NUMBER(ENEMY_EMERGE, bf::EnemyState::Emerge);
@@ -615,6 +630,10 @@ void WorldSim::_bind_methods() {
     BIND_NUMBER(EVENT_TANGLE, bf::EventType::Tangle);
     BIND_NUMBER(EVENT_BASKET_BREAK, bf::EventType::BasketBreak);
     BIND_NUMBER(EVENT_CRATE_BREAK, bf::EventType::CrateBreak);
+    BIND_NUMBER(EVENT_FLIP, bf::EventType::Flip);
+    BIND_NUMBER(EVENT_HURL, bf::EventType::Hurl);
+    BIND_NUMBER(EVENT_DASH, bf::EventType::Dash);
+    BIND_NUMBER(EVENT_PIN, bf::EventType::Pin);
     BIND_NUMBER(EVENT_UPROOT, bf::EventType::Uproot);
     BIND_NUMBER(EVENT_SHOT_IMPACT, bf::EventType::ShotImpact);
     BIND_NUMBER(EVENT_INTERRUPT, bf::EventType::Interrupt);

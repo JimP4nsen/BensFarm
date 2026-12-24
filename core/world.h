@@ -67,6 +67,9 @@ struct Setup {
     bool special = false; // he knows the special attack of the weapon he holds
     int mastery = 0;      // damage of that weapon's blows that landed in this run, counted at home
     bool crate_potion = false; // a crate has already dropped a potion in this run
+    bool raid = false;    // a night raid on the field (kRaids by depth), not a room of the cellar
+    Dungeon dungeon = Dungeon::Cellar; // whose floors depth and room count
+    bool second = false; // a full bar makes the weapon's second special (kSecondSwings)
 
     Variant variant(Active move) const { return variants[static_cast<std::size_t>(move)]; }
 
@@ -101,7 +104,10 @@ struct Player {
     Variant thorn_variant = Variant::None;
     int power = 0;     // the bar of the special attack: damage of the weapon's blows, up to kPowerFull
     Vec leap;          // Vault: how far each step of the leap goes
-    int crack = 0;     // Earthquake: how far the crack can run before a wall, in sub-pixels
+    int crack = 0;     // Earthquake: how far the crack can run before a wall, in sub-pixels; Hammer throw: how far still
+    Vec mark;          // Hammer throw: where the hammer is; Dash cut: where he set off
+    bool back = false; // Hammer throw: it is on its way back
+    int skewered = 0;  // Skewer: the enemy on the spear, 0: nobody yet
     Vec land;          // swinging on the rope under a beam: where he comes down; zero otherwise
     bool wet = false;  // wades in water
 
@@ -184,6 +190,7 @@ struct Shot {
     Vec velocity;
     int steps = 0;
     bool reflected = false; // now flies for Ben
+    EnemyKind from = EnemyKind::Onion; // who spat it: an onion's seed, or a water snail's jet
 
     Vec pos() const { return {x, y}; }
 };
@@ -280,6 +287,10 @@ enum class EventType : std::uint8_t {
     Haul,       // he hauls it back up its furrow; at the stone
     Splash,     // Ben steps into water (value 0) or out of it (value 1); at him
     CrateBreak,
+    Flip,       // the rope pulled a water snail out of the race: it lies on its back; at it
+    Hurl,       // the hammer leaves his hand (value 0), turns round (1), is caught (2); at it
+    Dash,       // the dash cut opens; at the place he set off from, value: how far he came in pixels
+    Pin,        // the spear pinned somebody to a wall or a post; at them
 };
 
 struct Event {
@@ -315,18 +326,22 @@ public:
     const std::vector<Furrow> &furrows() const { return furrows_; }
     // How the water carries what stands here: the race and the furrows, sub-pixels per step; zero on dry floor.
     Vec current_at(Vec at) const;
+    bool in_water(Vec at) const; // the race, also under a beam, or a furrow
+    // A water snail in the water, closed up: nothing hurts it, but the rope catches it.
+    bool shelled(const Enemy &enemy) const;
     // The Miller, or nullptr; and whether his sluice is open (half his health is gone).
     const Enemy *miller() const;
     bool flooded(const Enemy &miller) const;
     // Where a stone sent this way from its place stops, in sub-pixels from there, and whether a frame jams it.
     int stone_reach(const Enemy &stone, Vec dir, bool *jams) const;
     // A swing of Ben's: of his weapon, or one of the skills' cuts.
-    const Swing &swing_spec(int index) const { return swing_of(setup_.held, index); }
+    const Swing &swing_spec(int index) const { return swing_of(setup_.held, index, setup_.second); }
     int counter_steps() const; // how long the Counter stance lasts
     bool room_clear() const { return room_clear_; }
     // The special attack: whether the bar is full and he knows it, and whether holding on now makes it.
     bool special_ready() const;
     bool special_held() const;
+    bool special_is(Weapon weapon, bool second) const; // the one he is making
     int special_steps() const; // how long the state Special lasts with the weapon he holds; 0 for the flurry
     // What he has now; also what he enters the next room with.
     Setup setup() const;
@@ -362,7 +377,10 @@ public:
     // Strength of the enemies on this floor (Floor::level).
     int level() const;
     // The room of the cellar Ben is in, or nullptr.
-    const Room *room() const { return room_spec(setup_.depth, setup_.room); }
+    const Room *room() const {
+        if (setup_.raid) return setup_.room > 0 ? &kRaids[static_cast<std::size_t>(std::min(setup_.depth, kRaidCount - 1))] : nullptr;
+        return room_spec(setup_.depth, setup_.room, setup_.dungeon);
+    }
 
     int spawn(EnemyKind kind, int x, int y); // sub-pixels; returns the id
     void spawn_crowd(int count);             // for measuring: at the gates, all kinds
@@ -387,6 +405,12 @@ private:
     void start_special(const Input &input, Vec move);
     void step_special(Vec move);
     void step_quake();
+    void step_throw(Vec move);
+    void step_dash();
+    void step_skewer();
+    void smash_crates(Vec from, Vec to, int width); // all along a line
+    // A special's blow on whoever stands on the line, once for each number of a swing.
+    void strike_line(Vec from, Vec to, int width, Vec knock);
     void step_water(); // the water carries Ben and the enemies along, and Ben wades slowly
     void landed(int swing, int damage); // a blow of Ben's landed (swing: its index): mastery and the bar
     void step_clouds();
@@ -457,6 +481,8 @@ private:
     void hit_miller(Enemy &miller, int damage);
     void stone_hits(const Enemy &stone); // hurts Ben if it rolls over him
     void step_furrows();
+    void crawl(Enemy &snail, Vec to_player, int distance); // in its water, or back to it
+    Vec race_gate(); // where a water snail comes up
 
     // world.cpp
     void step_walkers();

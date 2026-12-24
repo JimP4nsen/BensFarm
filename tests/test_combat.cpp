@@ -1364,9 +1364,10 @@ TEST(every_r2_skill_helps_the_bot) {
 namespace {
 
 // Ben with this weapon and its special learned, in the hall without waves.
-World special_hall(Weapon weapon, bool known = true) {
+World special_hall(Weapon weapon, bool known = true, bool second = false) {
     Setup setup = holding(weapon);
     setup.special = known;
+    setup.second = second;
     World w;
     CHECK(w.load_map(hall(), 1, setup).empty());
     w.no_crits(); // these count damage exactly
@@ -1582,20 +1583,129 @@ TEST(the_vault_leaps_over_a_cask_and_thrusts_at_it_from_behind) {
     CHECK(passed);
 }
 
+TEST(the_reaping_arc_pulls_light_enemies_in_and_reaches_round_a_lid) {
+    World w = special_hall(Weapon::Scythe, true, true);
+    hold_special(w);
+    const int turnip = place(w, EnemyKind::Turnip, 58);
+    const int spud = w.spawn(EnemyKind::Spud, w.player().x + px(40), w.player().y + px(34));
+    const int cask = w.spawn(EnemyKind::Cask, w.player().x + px(40), w.player().y - px(38));
+    hold_on(w, kEmergeSteps + 1);
+    const Vec from = find(w, turnip)->pos();
+    const Vec heavy = find(w, cask)->pos();
+    CHECK(let_go(w));
+    CHECK(w.player().swing == kSpecial && w.player().state == PlayerState::Swing);
+    bool spud_hit = false;
+    for (int i = 0; i < 26; ++i) {
+        CHECK(!saw(w, EventType::Block));
+        w.step({});
+        const Enemy *s = find(w, spud);
+        spud_hit = spud_hit || !s || s->health < spec(EnemyKind::Spud).health;
+    }
+    CHECK(spud_hit);
+    const Enemy *t = find(w, turnip);
+    CHECK(!t || from.x - t->x > px(12)); // dead at once, or a step closer
+    if (t) CHECK(t->x - w.player().x >= px(10));
+    CHECK(find(w, cask)->health < spec(EnemyKind::Cask).health);
+    CHECK(length(find(w, cask)->pos() - heavy) < px(14)); // a heavy one hardly moves
+}
+
+TEST(the_thrown_hammer_flies_out_and_back_and_a_roll_calls_it_home) {
+    World w = special_hall(Weapon::Hammer, true, true);
+    hold_special(w);
+    const int cask = place(w, EnemyKind::Cask, 70);
+    hold_on(w, kEmergeSteps + 1);
+    CHECK(let_go(w));
+    CHECK(until(w, EventType::Hurl, kThrowWindup + 2));
+    int hits = 0;
+    int far = 0;
+    bool turned = false;
+    bool caught = false;
+    for (int i = 0; i < kThrowMost && !caught; ++i) {
+        w.step({});
+        hits += count(w, EventType::Hit);
+        far = std::max(far, w.player().mark.x - w.player().x);
+        turned = turned || w.player().back;
+        caught = w.player().state == PlayerState::Walk;
+    }
+    CHECK(turned && caught);
+    CHECK_EQ(hits, 2); // once each way
+    CHECK(far > px(90) && far <= px(kThrowReach + 8));
+    CHECK_EQ(find(w, cask)->health, spec(EnemyKind::Cask).health - 2 * kSecondSwings[1].damage);
+
+    World roll = special_hall(Weapon::Hammer, true, true);
+    hold_special(roll);
+    CHECK(let_go(roll));
+    steps(roll, kThrowWindup + 6);
+    roll.step(press(kDodge, -kAxisMax));
+    CHECK(roll.player().state == PlayerState::Dodge);
+}
+
+TEST(the_dash_cut_goes_through_a_spud_and_strikes_its_back) {
+    World w = special_hall(Weapon::Sword, true, true);
+    hold_special(w);
+    const int spud = place(w, EnemyKind::Spud, 44);
+    hold_on(w, kEmergeSteps + 1);
+    CHECK(let_go(w));
+    bool cut = false;
+    for (int i = 0; i < kDashWindup + kDashSteps + 6; ++i) {
+        w.step({});
+        cut = cut || saw(w, EventType::Dash);
+        CHECK(!saw(w, EventType::Block) && !saw(w, EventType::PlayerHurt));
+    }
+    CHECK(cut);
+    const Enemy *e = find(w, spud);
+    CHECK(e && w.player().x > e->x + px(10) && w.player().dir.x < 0);
+    CHECK_EQ(e->health, spec(EnemyKind::Spud).health - kSecondSwings[2].damage);
+}
+
+TEST(the_skewer_carries_a_light_enemy_to_a_wall_and_a_heavy_one_stops_it) {
+    World w = special_hall(Weapon::Spear, true, true);
+    hold_special(w);
+    const int onion = place(w, EnemyKind::Spud, 50); // tough enough to live through it
+    hold_on(w, kEmergeSteps + 1);
+    const int from = find(w, onion)->x;
+    CHECK(let_go(w));
+    steps(w, kSkewerWindup + kSkewerSteps + 2);
+    const Enemy *e = find(w, onion);
+    CHECK(e && e->x - from > px(60)); // carried along
+    CHECK(w.player().skewered == onion);
+
+    // The same with a wall close behind it: pinned there.
+    World wall = special_hall(Weapon::Spear, true, true);
+    steps(wall, 60, {kAxisMax, 0, 0, 0, 0}); // 84 px to the right: the wall is some 70 px on
+    hold_special(wall);
+    const int pinned = place(wall, EnemyKind::Spud, 34);
+    hold_on(wall, kEmergeSteps + 1);
+    CHECK(let_go(wall));
+    CHECK(until(wall, EventType::Pin, kSkewerWindup + kSkewerSteps + 30));
+    CHECK(find(wall, pinned) && find(wall, pinned)->state == EnemyState::Rooted);
+
+    World heavy = special_hall(Weapon::Spear, true, true);
+    hold_special(heavy);
+    const int cask = place(heavy, EnemyKind::Cask, 40);
+    hold_on(heavy, kEmergeSteps + 1);
+    CHECK(let_go(heavy));
+    steps(heavy, kSkewerWindup + kSkewerSteps);
+    CHECK(heavy.player().skewered == 0);
+    CHECK(find(heavy, cask)->health < spec(EnemyKind::Cask).health);
+    CHECK(heavy.player().x < find(heavy, cask)->x);
+}
+
 TEST(specials_are_in_the_replay) {
     Setup setup = holding(Weapon::Hammer);
     setup.special = true;
+    setup.second = true;
     setup.mastery = 330;
     const BotRun run = play_bot(6, 12, 60 * 60, setup);
     Replay read;
     CHECK(parse_replay(format_replay(run.replay), read).empty());
-    CHECK(read.setup.special && read.setup.mastery == 330);
+    CHECK(read.setup.special && read.setup.second && read.setup.mastery == 330);
     CHECK(run_replay(read).checksum() == read.expect);
     CHECK(run.world.setup().mastery > 330);
     // Recorded before the specials: none.
     Replay old;
     CHECK(parse_replay("setup 1 0 100 0 0 0 0 0 0 1 2 0 0 0 0 0 1 0 2 3 0 0 0 0 0 0 0\nrow #@#\n", old).empty());
-    CHECK(!old.setup.special && old.setup.mastery == 0);
+    CHECK(!old.setup.special && !old.setup.second && old.setup.mastery == 0);
     CHECK(!parse_replay("setup 1 0 100 0 0 0 0 0 0 1 2 0 0 0 0 0 1 0 2 3 0 0 0 0 0 0 0 2\nrow #@#\n", old).empty());
 }
 
@@ -1605,17 +1715,19 @@ TEST(no_special_costs_the_bot_much) {
     constexpr int kSeeds = 16;
     int with[kWeaponCount]{};
     for (int weapon = 0; weapon < kWeaponCount; ++weapon) {
-        int waves[2]{};
+        int waves[3]{};
         int specials = 0;
-        for (int known = 0; known < 2; ++known) {
+        int seconds = 0;
+        for (int known = 0; known < 3; ++known) { // without, with the first, with the second
             Setup setup = holding(static_cast<Weapon>(weapon));
-            setup.special = known == 1;
+            setup.special = known > 0;
+            setup.second = known == 2;
             for (std::uint64_t seed = 1; seed <= kSeeds; ++seed) {
                 World w;
                 CHECK(w.load_map(training_map(), seed, setup).empty());
                 for (int i = 0; i < 60 * 60 * 5 && w.player().state != PlayerState::Dead; ++i) {
                     w.step(bf_test::bot_input(w, i, 12));
-                    if (known) specials += saw(w, EventType::Special);
+                    if (known) (known == 1 ? specials : seconds) += saw(w, EventType::Special);
                 }
                 waves[known] += w.wave();
             }
@@ -1624,7 +1736,10 @@ TEST(no_special_costs_the_bot_much) {
         std::printf("  bot, rolling, %s: wave %d.%d without its special, %d.%d with it (%.1f specials a run)\n",
                     bf_test::weapon_name(weapon), waves[0] / kSeeds, waves[0] % kSeeds * 10 / kSeeds, waves[1] / kSeeds,
                     waves[1] % kSeeds * 10 / kSeeds, specials / static_cast<double>(kSeeds));
-        CHECK(specials > 0);
+        std::printf("    and %d.%d with its second (%.1f a run)\n", waves[2] / kSeeds, waves[2] % kSeeds * 10 / kSeeds,
+                    seconds / static_cast<double>(kSeeds));
+        CHECK(specials > 0 && seconds > 0);
+        CHECK(waves[2] * 10 >= waves[0] * 9);
         CHECK(waves[1] * 10 >= waves[0] * 9);
     }
     for (int weapon = 0; weapon < kWeaponCount; ++weapon) {

@@ -1,31 +1,39 @@
 # Bens Farm: Roadmap and Handover
 
-Last updated 2026-12-21 (stamina with food at the table and Dr. Aas, the skill tree as a picture with locks, life
+Last updated 2026-12-24 (stamina with food at the table and Dr. Aas, the skill tree as a picture with locks, life
 outdoors checked on the Retroid: see their sections). M2 passed. M3 and M3b are built and still need the owner's playthrough. M4 is built (hammer,
 first skill point, the choice at the rope, practice after a defeat) and waits for its playtest. M5a's boss fight is
-built, and so is Iwan's pepper oil (2026-12-18). M5b is built in a fixed order: five floors, the snag (a root in the floor) on
-floors 3 and 4, a larder with food, and the Rootmother as floor 5. Shuffled rooms are built too (2026-12-18): a
+built, and so is Iwan's pepper oil (2026-12-18). M5b is built in a fixed order: five floors (the snag, a root in the
+floor, was taken off floors 3 and 4 on 2026-12-24: roots are hers alone), a larder with food, and the Rootmother as floor 5. Shuffled rooms are built too (2026-12-18): a
 floor already passed swaps the layouts of its wave rooms by the day; the newest floor stays in order.
 M5c's story is built: her basket's living wood and supper list come home; the wood grows into a hedge by the pond,
 and Ben cuts Lunch a gate. Its art pass is done (the owner, 2026-12-18), and so is its sound pass (2026-12-18).
 The owner treated the demo gate as passed (2026-12-18) and moved on; its playtests are still open below.
 Expanding M4 has begun: the sword and the spear are built (2026-12-18), and so are experience and a second skill per
 branch on R2 (2026-12-18), the other slots with a third move per branch and rank 2 with variants (2026-12-18), and
-the first special attack per weapon and critical hits (2026-12-18). The second specials wait (the owner chose to go on
-with the dungeons first). M7a is built (2026-12-18): the Miller of the Drowned Mill in one arena, from the training room.
-Farm expansion has begun with the southern meadow, gathering and new crop plots. The Mill's floors, water snail
-and irrigation are still pending.
+the first special attack per weapon and critical hits (2026-12-18), and the second specials (2026-12-24). M7a is built (2026-12-18): the Miller of the Drowned Mill in one arena, from the training room.
+Farm expansion has begun with the southern meadow, gathering and new crop plots. M7b is built (2026-12-24): the Mill
+as a second dungeon down the same well, the water snail, and the pump at home. It waits for its playtest.
 
 ## What to do next
+
+**Everything below is a few presses away in the debug menu** (debug builds: pause menu, "Debug", or F8): moments of the
+story, every floor, fights, raids, seasons, renovations, specials. The player's own game is put aside before the first
+change and comes back with "Back to my own game".
+
+The graphics pass adds seasonal turf and foliage, worn paths, shallow pond banks, field puddles,
+weather and ambient motion, wall scenery for both dungeons, a detailed Miller sheet, and matching
+wood and brass panels with a parchment journal. Preview the farm at dawn, in rain and in autumn,
+and compare the Miller's wind-up and the Rootmother's lash against the scenery on the handheld.
 
 1. **Play the opening from a fresh save** with Ben and the owner. Start with [M3c](#m3c-the-first-three-days).
    Watch where they get stuck and when they first want to fight. Keep the existing save safe.
 2. **Playtest M4's two ways to win the same fight.** Hammer at the rack, the three skills at the banner of the
    training room, then the cellar. See the questions under [M4](#m4-two-ways-to-fight).
-3. **Play the Rootmother** (training room: pause menu, "Debug: fight the Rootmother", or F6). See the questions
+3. **Play the Rootmother** (debug menu, "Fights", or F6). See the questions
    under [M5a](#m5a--build-the-boss-in-one-room-first). Fix the cue before the numbers.
 4. **Play floors 3 to 5** (a save with `depth 4` opens all of them at the well). See the questions under
-   [M5b](#m5b--make-every-floor-teach-something): does the quiet room teach the brazier before she does?
+   [M5b](#m5b--make-every-floor-teach-something): are the fights in place of the root rooms fair?
 5. **Play the morning after** (a save with `flag beat_rootmother` tells the basket at the next morning). See the
    questions under [M5c](#m5c--give-the-win-a-morning-of-its-own). Listen for the questions of its sound pass there.
 6. **Try the pepper oil** (a save with `depth 2` and a pepper: Iwan tells the recipe, the stove at home cooks it; or
@@ -39,13 +47,18 @@ and irrigation are still pending.
 10. **Try L1, L2 and rank 2** (training room: the banner lists every skill, at rank 1 or either variant; a save with
    `xp 560` has five points for the bag). See the questions under [After the demo passes](#after-the-demo-passes--expand-m4-in-small-batches).
 11. **Try the special attacks** (training room: every weapon has its special there; fight until the bar under the moves
-   is gold, or "Debug: fill the special's bar" in the pause menu, then hold the heavy attack past its glow and let go). At
+   is gold, or "Fill the special's bar" in the debug menu, then hold the heavy attack past its glow and let go). At
    home a save with `mastery scythe 2400` knows the Whirlwind. See the questions under [After the demo passes](#after-the-demo-passes--expand-m4-in-small-batches).
-12. **Fight the Miller** (training room: pause menu, "Debug: fight the Miller", or F7). See the questions under
+12. **Fight the Miller** (debug menu, "Fights", or F7). See the questions under
    [M7a](#m7a--the-miller-in-one-arena-built-2026-12-18). Watch whether the lane and the ring say "lure it into a frame".
 13. **Play the renovations and fetch the cat** ("money and things" in the pause menu a few times, then the workbench
     by the barn; stroke the cat in town on three days). See the questions under [M6](#m6-farm-complete).
-14. **The demo playtest** of [M5c](#m5c--give-the-win-a-morning-of-its-own) is still worth doing, even though the gate counts as passed.
+    Then **go down the Drowned Mill** (a save with `well 1`, `flag first_descent` and `flag mill_open` has its first
+    floor in the well's menu; `flag mill_2` and `flag mill_3` open the rest; `flag pump_promised` and a night build the
+    pump). See the questions under [M7b](#m7b--the-mills-floors-and-the-pump-built-2026-12-24).
+14. **Sow a season and ring the bell** ("money and things", the season's page at the cart; the bell by the field from
+    18:00). See the questions under [M6](#m6-farm-complete).
+15. **The demo playtest** of [M5c](#m5c--give-the-win-a-morning-of-its-own) is still worth doing, even though the gate counts as passed.
 
 The plan from M3c onward is a proposal. The moment to aim for comes from [the concept](design/concept/README.md).
 Ben grows peppers to burn the Rootmother's roots, brings living wood home and grows a fence overnight.
@@ -346,7 +359,7 @@ Start with Ben's skill tree and second weapon. Use the same enemies and seed to 
       preview and recognise the leaves as a Hitch target. Check the bash and dodge timing with both weapons.
 - [x] Let Iwan show Ben how to turn a home-grown pepper into oil at the stove. Try a flask with three charges.
       An oiled strike can ignite a root. The last two roots still need to cross, and the leaves still need Hitch.
-      Built 2026-12-18. Once floor 3 is open (`depth>=2`, the floor with the snag), Iwan has news (`iwan_oil`): Odette
+      Built 2026-12-18. Once her floor is open (`depth>=4`; until 2026-12-24 it was floor 3, with the snag), Iwan has news (`iwan_oil`): Odette
       fetched a flask of his pepper oil every autumn, "for the roots". It sets `oil_known`; the stove at home
       (`house_stove_oil`) then turns one pepper into a full flask (`Item::Oil`, the item counts charges, at most
       `kOilCharges` = 3; a part-full flask is topped up). In the cellar the flask is a third slot beside the food
@@ -361,10 +374,10 @@ Start with Ben's skill tree and second weapon. Use the same enemies and seed to 
       Tests: `oil_goes_on_the_blade_one_charge_at_a_time_and_never_twice`,
       `an_oiled_strike_sets_a_snag_root_alight_without_a_brazier`,
       `an_oiled_strike_lights_a_pinned_root_but_the_roots_still_have_to_cross`,
-      `iwan_shows_ben_the_pepper_oil_once_floor_three_is_open_and_the_stove_fills_the_flask`, smoke test `check_cellar`
+      `iwan_shows_ben_the_pepper_oil_once_her_floor_is_open_and_the_stove_fills_the_flask`, smoke test `check_cellar`
 - [ ] Owner checks the oil: is three charges for one pepper too generous (she has four roots and one knot), does
-      the oil make the braziers pointless on floor 3, is the flame at Ben's hand visible enough on the Retroid, should
-      Iwan tell it earlier (before Ben has met a snag) or only after a defeat by a root?
+      the oil make her braziers pointless, is the flame at Ben's hand visible enough on the Retroid, should Iwan tell
+      it as soon as her floor is open (as now) or only after a defeat by a root?
 - [x] Try the fight from training during development: "Debug: fight the Rootmother" in the training room's pause
       menu, or F6; her pause menu has "Fight her again", "Back to the training" and "Back to the farm". Takes the
       weapon and skill of the training room. `godot/tools/boss_shots.gd` saves pictures of a bot fighting her.
@@ -391,21 +404,23 @@ Start with Ben's skill tree and second weapon. Use the same enemies and seed to 
 |---|---|
 | 1 | Pull a turnip, bat back a seed, dodge a cask into a wall. Leave space to see each trick. |
 | 2 | Get behind a spud or break its guard. Turn a puffball's burst against it. |
-| 3 | Meet a sixth enemy, a root that regrows. Lure its swipe across one brazier in a quiet room. |
-| 4 | Give two roots enough room to cross. Teach Hitch between posts and offer an extra fight for supplies. |
+| 3 | All five kinds together, stronger. |
+| 4 | The same, and an extra fight for supplies. |
 | 5 | The Rootmother combines fire, crossing roots and Hitch. |
 
 - The floor and walls have their own tile atlas on each depth: original stone, damp slate, mossy stone,
   sandstone, and root-threaded earth. Shuffled layouts use the atlas for the depth they appear on.
   The deeper atlases are generated by `tools/art/make_cellar_floors.py`.
 
-- [x] **The snag**, the sixth enemy (built 2026-12-18): a stump in the floor (`^`, solid) with one root that
+- [x] **The snag** (built 2026-12-18, on no floor since 2026-12-24: the owner wants roots that lash only in the
+      Rootmother's fight. Its code, art and the maps `roots_1` and `roots_2` are still there for the tests): a stump in the floor (`^`, solid) with one root that
       behaves like hers: it waits until Ben comes within reach, rises, lashes, lies there, sweeps back; cut cold it
       grows back, cut while it burns the snag dies (4 ore). Snags on `=` are one enemy, braided: their roots lash in
       pairs like hers when she is fierce, and only a burning knot kills them. `EnemyKind::Snag` owns its roots as she
       does (`World::owner_of`, `paired`, `step_owner` in `boss.cpp`); BossView draws stumps (charred when dead) and
       roots without a basket. No art of its own yet: the stump is drawn in code from `root.png`.
-- [x] Fixed order (built 2026-12-18). Floors 1 and 2: the old levels 1 and 2. Floor 3: `cellar_1`, the quiet room
+- [x] Fixed order (built 2026-12-18; since 2026-12-24 `cellar_2` and `cellar_4` with two waves each stand in for
+      `roots_1` and `roots_2`, so the numbers for floors 3 and 4 below are old). Floors 1 and 2: the old levels 1 and 2. Floor 3: `cellar_1`, the quiet room
       `roots_1` (one snag, one brazier, Ben enters out of its reach), `cellar_3`. Floor 4: `roots_2` (two braided
       snags, braziers between them, three posts), then `larder` (two waves, its chest holds 2 carrots and a pepper
       besides the ore), whose door leads down to her. Floor 5: `rootmother` (it has a rope up now, for after the win).
@@ -413,12 +428,9 @@ Start with Ben's skill tree and second weapon. Use the same enemies and seed to 
       0.7 with three wave rooms); floor 4 2.0 of 2 and 1.7. The root bot (`bf_test::root_input` in `tests/bot.h`, her
       bot made general) clears both root rooms 10 of 10 with both weapons and without a hit: it reads the warnings
       perfectly, so this says only that the rooms can be solved
-- [ ] Owner checks by hand: is the quiet room's lesson found without words (the death clue names the brazier), can
-      one see that the two stumps are braided, is the larder an "extra fight for supplies" or should it be a side
+- [ ] Owner checks by hand: does she teach fire and crossing roots on her own, now that no floor prepares for it
+      (the death clue names the brazier), is the larder an "extra fight for supplies" or should it be a side
       room one may skip (not built: today it is on the way), is floor 4 too easy after floor 3?
-- [ ] The hint after a cold cut ("Cut... but it is still alive") is shown in snag rooms too; on floor 3 there is
-      no other text about the brazier. Decide whether the quiet room needs a line in the story
-
 - [x] Play the rooms in a fixed order first. Then shuffle hand-made rooms by seed, keeping introductions before
       combinations. Test spawn space, reachable exits, useful posts and replays across seeds. Compare the bots'
       rooms cleared with M3b.
@@ -641,14 +653,19 @@ Start with Ben's skill tree and second weapon. Use the same enemies and seed to 
       call `World::no_crits()`. The Rootmother's arena tests do too, so their numbers are without crits.
 - [ ] Owner checks the critical hits: is one in ten too often to feel special, or too rare to notice? Should the
       hammer's slow blows crit more often than the scythe's quick ones? Is the gold too close to the special's gold?
-- [ ] **The second special of each weapon**, at a second step of mastery, as proposed: Scythe *Reaping arc* (a wide
-      cut that pulls light enemies a step in), Hammer *Hammer throw* (out and back like the rope, flinging what it
-      meets), Sword *Dash cut* (a lunge through an enemy to its back), Spear *Skewer* (a thrust that carries a light
-      enemy along and pins it to a wall or post). Decided by the owner (2026-12-18): **the bag chooses** which special a
-      full bar makes, and the second one is learned at **6000 mastery**. Deferred: the owner chose to go on with the
-      Drowned Mill first. Nothing of it is built.
-      Test each against the room it should change: the reaping arc against a swarm of turnips on floor 1, the throw
-      against onions, the dash cut against spuds, the skewer in a room with posts.
+- [x] **The second special of each weapon** (built 2026-12-24, as the owner decided on 2026-12-18): learned at 6000
+      mastery (`kSecondMastery`), and **the bag chooses** which one a full bar makes (flag `second_<weapon>`,
+      `Setup::second`; no new save version). Numbers in `kSecondSwings`.
+      **Reaping arc** (scythe): one wide cut, 62 px, that pulls light enemies in to 20 px; it comes from behind, so a
+      spud's lid does not help. **Hammer throw**: 126 px out or to a wall, and back to his hand, 18 each way, flings on
+      the way out; he can walk slowly, and a roll calls it back. **Dash cut** (sword): through the closest one, safe on
+      the way, 34 to all he passed, and he turns to their backs. **Skewer** (spear): a run of 108 px that carries the
+      first light one; a wall or post pins it for 2 s (`Pin`, 24 more), a heavy one stops him. He is not safe in it.
+      Bot (16 seeds, waves without / first / second): scythe 12.6 / 12.6 / 11.8, hammer 12.1 / 11.8 / 12.1, sword
+      13.3 / 13.0 / 13.1, spear 13.3 / 12.8 / 12.6. The training room's banner switches between the two.
+- [ ] Owner checks the second specials: does each change how a room is fought (the arc against turnips, the throw against
+      onions, the dash against spuds, the skewer in a room with posts)? Should the skewer be safe while he runs? Are
+      6000 mastery (about seven runs) too many? Sounds are borrowed.
 - [ ] Extend upgrades to +10. Try one rune that changes the third swing before adding both slots and four loot
       rarities. Keep or swap should be a quick decision on a handheld. Check damage in whole hits after each change.
 
@@ -688,21 +705,34 @@ Start with Ben's skill tree and second weapon. Use the same enemies and seed to 
       each scene. The cottage roof, barn and home forge show their repairs as soon as the job is done.
 - [ ] Owner plays the four games (are they fun, is half a minute right, do they need their own sounds?).
       "Fields safe at night" waits for the raids.
-- [ ] Grow to 12 crops over three seasons. Pair each with a recipe, sale or combat use. Compare a morning
-      with one field to two with sprinklers from the Mill. More land should leave time for friends and a run.
-- [ ] Try night raids as an optional way to defend the farm for a reward. Keep the promise that crops never die.
+- [x] Twelve crops over three seasons of 14 days (2026-12-24; the owner agreed to the proposal). Carrot, cabbage and
+      pepper stay on sale all year, because errands and the cellar's food need them; nine more come three to a
+      season (`kCrops`, `Farm::for_sale`). Each has a meal, a jar, a potion or a price; all pay 4 to 5.6 coins a day
+      and plot. Save version 15. The nine crops have replacement pixel art for all four stages, with matching
+      seed-bag, harvest and preserve icons. `make_crop_art.py` still makes the original fallback previews.
+- [ ] Owner plays a season: do the nine crops feel different, and are 13 slots of seeds too many to step through?
+- [ ] Compare a morning with one field to two with the pump (now possible: M7b). More land should leave
+      time for friends and a run.
+- [x] Night raids (2026-12-24; the owner agreed to the proposal): the bell by the field (`N`), from 18:00, once a day,
+      after the first cleared room. An arena of its own (`raid.txt`), because enemies do not find their way round the
+      farm's fences. `Setup::raid` with `kRaids` by depth; only the reward is at stake. The mended fence adds rails.
+      The field bell has replacement pixel art with a bronze bell and red pull rope.
+- [ ] Owner plays the raids: are they too easy (the bot that rolls wins them all, with three carrots; the test
+      `night_raids_can_be_won_and_replayed` prints the numbers)? Are 40, 60 and 90 coins worth the evening? Does
+      anybody find the bell? Nothing in the story mentions it yet.
 
 ### M7: Acts 2 to 4
 - [ ] In each act, change a familiar room or street after a win. Give a friend a level 3 scene where they
       do something with Ben. Add the remaining people as their part in the story comes up.
 - [ ] The Drowned Mill teaches Hitch over currents. Beat the Miller to bring irrigation home. Play this
-      alongside the second field in M6 so the benefit can be felt. Built so far: [M7a](#m7a--the-miller-in-one-arena-built-2026-12-18).
+      alongside the second field in M6 so the benefit can be felt. Built: [M7a](#m7a--the-miller-in-one-arena-built-2026-12-18)
+      and [M7b](#m7b--the-mills-floors-and-the-pump-built-2026-12-24); open until the owner has played both.
 
 #### M7a · The Miller in one arena (built 2026-12-18)
 The owner's choices (2026-12-18): the Miller first, in one arena, playable from the training room as M5a was; floors
 and the irrigation reward come in later batches. Currents push, and beams overhead are rope targets. The Miller sends
 his grindstone along lanes; a stone jammed on a frame leaves him open. Two phases as the Rootmother has. The floors'
-one new enemy is the **water snail** (not built yet).
+one new enemy is the **water snail** (built in M7b).
 
 - **Water** (`core/mill.cpp`, numbers in `combat.h` under "The Drowned Mill"). `<` and `>` are the race: it carries
   Ben and drifting enemies at `kRaceSpeed` (48 px/s), and Ben wades at half his walking speed (`kWadeSpeed`). A beam
@@ -720,7 +750,7 @@ one new enemy is the **water snail** (not built yet).
   4 s, and furrows stay 15 s; the old ones are refreshed too.
 - **View** (`godot/scripts/mill_view.gd`): original pixel art for the Miller's poses, rotating stone, frames, rope
   eyes, race and furrows. His warning lane locks onto its route, a ring marks a jam, and a blue tint and drips
-  show the open sluice. Sounds are borrowed (`water` for the splash). Arena `godot/maps/miller.txt`.
+  show the open sluice. His stone has sounds of its own since M7b (`roll`, `jam`, `haul`). Arena `godot/maps/miller.txt`.
 - **Game.** Pause menu "Debug: fight the Miller", F7; after a defeat the notes give the strength left and the hint for
   frames or for the race and beams, and offer to fight him again. Music `boss`.
 - **Bot** (`mill_input` in `tests/bot.h`): waits behind the closest frame so the stone jams, strikes while he strains,
@@ -733,8 +763,38 @@ one new enemy is the **water snail** (not built yet).
 - [ ] Owner plays the Miller: is the warning lane enough to see where the stone goes, and is the ring readable as
       "stand behind this frame"? Is 5 s of strain long enough for the hammer's slow blows? Is the swat fair (it has no
       warning on the floor yet)? Is the race too strong or too weak? Is the scythe's 54 s too long?
-- [ ] Next: the Mill's floors (currents and beams, the water snail), the way in from the farm, and irrigation at home.
-      The Miller's own sounds are still due.
+- [x] The Mill's floors, the way in from the farm, irrigation at home and his own sounds: M7b.
+
+#### M7b · The Mill's floors and the pump (built 2026-12-24)
+Built without asking the owner first; the choices below are proposals until they have played it.
+
+- **A second dungeon, not more floors of the cellar.** `Dungeon {Cellar, Mill}` and `Setup::dungeon`; `kMillFloors`
+  has three floors: two rooms, two rooms, the Miller. They open floor by floor, clearing floor 2 leads on down to him,
+  and the rooms are never shuffled. Same well, listed above the cellar's floors; one run a day for both together.
+- **The way in** is a story: once the hedge has its gate, Tobias hears a wheel turning under the pond (`tobias_mill`,
+  flag `mill_open`). So the Mill comes after the Rootmother and her morning.
+- **Water snail** (`Snail`, `mill.cpp`). It clings to the race, comes out of it, and is shut to every blow while it
+  is wet. The rope thrown by Ben **standing on dry floor** flips it out onto its back (`Flip`): stunned, double damage.
+  From the water he has no footing and it stays shut. A dry one crawls back to the nearest water. It keeps 60 to
+  110 px away and spits a jet that pushes harder than a blow (`kJetPush`), often into the race.
+- **Rooms** `mill_1` to `mill_4.txt`: one race; two that flow against each other; a dry bridge between two pieces; three
+  races with a frame. Floor 1 is as strong as the cellar's second, floor 2 as its third.
+- **The pump.** The Miller leaves a brass wheel (`wheel`), Tobias builds it in overnight (`pump_promised`, then
+  `irrigation`), and `morning_pump` tells of it. It stands on the bank and waters both fields every morning, also what
+  is sown there during the day. **Not the meadow:** more land still costs time, and rain keeps a point.
+- **Art:** replacement pixel art for the snail's five poses and the pump's four animation frames. The snail rears
+  up before firing and exposes its pale foot when flipped. The wheel turns as water spills from the trough.
+- **No new save version:** all progress is flags (`mill_open`, `mill_2`, `mill_3`, `beat_miller` and those above).
+- **Sounds** `roll`, `jam`, `haul`, `jet` and `flip` (`make_sounds.py`), made without anybody having listened to them.
+- **Bot, scythe** (numbers printed by `test_mill.cpp`): floor 1 rolling 1.8 of 2 rooms, never rolling 1.4; floor 2 1.6
+  and 0.8. Without the rope the snails cannot be beaten.
+- **Tests:** snail, flip, jet, rooms, floors, replay, opening order and pump in `test_mill.cpp`, the story in
+  `test_story.cpp`, all of it once through the game in `check_mill_floors` of the smoke test. Pictures: `room_shots.gd`.
+- [ ] Owner plays the Mill: does anybody work out "dry feet, then the rope" without the note after a defeat? Is a shut
+      snail a riddle or a nuisance? Do two races against each other confuse or amuse? Is floor 2 too hard after floor 1?
+- [ ] Owner listens to the five sounds: does the stone's rumble end about when it stops, and is the jam the best of them?
+- [ ] Owner lives with the pump for a week: is the watering can missed? Is it right that the meadow stays dry?
+- [x] Retroid (2026-12-24): floor 2 of the Mill, 60 fps with at most one late frame in 120. Not played by hand there.
 - [ ] Agree with the owner on why Ben fled before writing act 3. In the Ember Quarry interrupt the Foreman's
       bell, bring back greenhouse glass and find Odette.
 - [ ] In the Hollow Court face the Keeper Before with Ben's own moves. Test all three endings, including
@@ -855,6 +915,17 @@ Only for the look; the core knows nothing of it, apart from `WorldSim.get_enemie
 - [ ] Owner checks: too much in a crowd (rings from every kill), is the glint readable on the Retroid, should the red
       edge follow the "shake" switch in the pause menu? Retroid: frame times in the 40-enemy crowd (F9).
 
+## Ground and cloud shadows (built 2026-12-24)
+Only for the look. Farm, town and the raid's arena (`MapView.open_air`).
+- `godot/shaders/ground.gdshader` (`GroundView`): grass, paths, dug soil and the pond in one pass. The borders come
+  from a picture of the terrain (one texel per tile, filtered) plus noise, so they are round and ragged; dug soil
+  stays square. The pond has depth, moving light and foam at the bank. The stones along it are still drawn by `MapView`.
+- `godot/shaders/clouds.gdshader`: shadows of clouds over everything, from the farm and the town by day; not in the
+  rain, and not with "Lights and shadows" off. They replace `NatureView`'s four faint ellipses.
+- Rows 0-4 of `edges.png` (the old borders) are no longer drawn; row 5 (stones) is.
+- [x] Retroid: GPU time per frame fell from 4.5-5.7 ms to 2.7-3.1 ms (farm and town), still 60 fps.
+- [ ] Owner check: the round borders, the water and the strength of the clouds, by eye on the Retroid.
+
 ## Light and shadows (built 2026-12-18)
 Only for the look; the core knows nothing of it. Settings (in the pause menu): "Lights and shadows".
 - `Lights` (`godot/scripts/lights.gd`): point lights by the letter of a prop (`SOURCES`): braziers, stove and forge
@@ -889,8 +960,8 @@ Only for the look; the core knows nothing of it. Settings (in the pause menu): "
 - Town adults and the cat are scaled to fit outdoor Ben. The well, anvil, bookcase and stool are adjusted against
   the characters in their own areas.
 - The door to the next room is always in the middle of the back wall: the cellar rooms have an odd width
-  (31, 35) so that one tile is the exact middle. Four tiles to each side of it the wall stays bare, and the floor
-  in front of it stays empty. Once the room is clear, dust and a flash burst from the door; then warm light pulses
+  (31, 35) so that one tile is the exact middle. Leave space on either side for the stone pillars and keep the floor
+  in front of it clear. Once the room is clear, dust and a flash burst from the door; then warm light pulses
   in the arch and falls across the floor, and sparks drift out (`MapView.WayLight`, shown even with lights off).
 - The exit rope lowers into a cellar room when its last enemy is beaten. The climb prompt appears when it reaches the floor.
 - Fuller cellar floors (owner: "the dungeons are very empty", 2026-12-20). `MapView._scatter_clutter` dresses
@@ -905,10 +976,29 @@ Only for the look; the core knows nothing of it. Settings (in the pause menu): "
   The rough versions can be regenerated in the preview directory with `tools/art/make_cellar_clutter.py`.
   Two more supply crates each in `cellar_2`, `cellar_4` and `roots_2`, which had none.
   Pictures of every room and of the first room of each floor: `godot/tools/room_shots.gd`.
-- [ ] Owner checks the fuller floors on the Retroid: do enemies and warnings still read at a glance over the
-  clutter, are the stains visible at all in the dark? Next step if the rooms still feel empty: things that stand
-  (pillars, barrel stacks, broken shelving). They would be solid and change the fight, so each one needs to be
-  checked against "no inner corners" and `every_layout_has_room_to_come_up_to_reach_and_to_hitch`.
+- [x] Dungeon scenery (2026-12-24). The cellar's paving tells the story of a seed with water, a blossom,
+      the harvest and finally the Rootmother's tree. The motif follows the depth through a shuffle. The Mill
+      has a carved millstone where dry ground permits. Keep these inlays faint under the warnings.
+      `dungeon_scenery.gd` draws the fixed stonework through MapView. Sparks, reflections and gears turn up
+      on a separate layer. The mill race runs under GroundFx so the current cannot hide an attack warning.
+      All this uses the existing maps and collision shapes.
+- [x] Checked the rooms and both boss cues in Windows captures, then timed four rooms on the Retroid
+      in an isolated debug app. Drawing the hit-flash shader behind the map at startup on Android took
+      the first wave's worst frame from 108 ms to 25 ms. Five 120-frame samples including a second visit
+      to the cellar averaged 59.3–59.7 fps each, worst 29.1 ms in the Miller fight. Hand play still open.
+- [x] Freestanding scenery (2026-12-24). The five cellar layouts, larder and four Mill rooms have 76 new
+      solid objects between them. The 32 barrel stacks and sacks break with a swing, leave walkable debris
+      and have a one-in-four chance of compost. Their own random stream keeps the crate rolls and fights
+      reproducible. Pillars light the floor, waterwheels turn, pipes drip and motes drift around stumps.
+      Tall props fade for anyone moving behind them. In the boss rooms only side walls changed.
+- [x] Checked the rooms in Windows captures and six 120-frame samples in an isolated Retroid debug app
+      (58.8–59.8 fps per sample). Moved obstacles off the Mill banks where the bot got stuck trying to hook
+      a snail. `every_layout_has_room_to_come_up_to_reach_and_to_hitch` now includes the Mill and larder and
+      checks all walkable tiles before anything breaks. Keep solid objects isolated, out of beam landings
+      and away from gates, posts and entrances. A side-wall `h` carries a wheel or pipe in the Mill and a
+      stump in the Rootmother's arena.
+- [ ] Owner checks the fuller floors on the Retroid. Are the barrels and grain sacks recognisably breakable?
+      Can Ben see the warnings and find a clear angle for his rope, especially between the Mill's currents?
 
 ## Decisions in M5
 - Shuffled rooms change the layout, not the order of what waits (2026-12-18): the waves of a floor introduce each
@@ -970,6 +1060,15 @@ Only for the look; the core knows nothing of it. Settings (in the pause menu): "
 5. Is the final title "Bens Farm"?
 
 ## Known quirks (see also the lists in BGT and PirateIsland)
+- A new crop: `Crop`, `kCrops`, its seed and fruit in `Item`, `kItems` and `kFoodStamina` (`farm.h`), the names in
+  `items.gd`, a row in `crops_seasons.png` and icons in `produce.png`. New items go at the end: icons go by order.
+- **Debug menu** (`debug_menu.gd`): it edits the text of the save and loads it again. A new moment of the story goes into
+  `STORY`, in order, with the flags it adds; the smoke test plays them all. The flag `debug_game` marks a changed game; the
+  own one waits in `farm.save.before_debug`.
+- `|` is a frame in the mill and the pump on the farm (all letters are used up); `<`/`>` on a map bring in `MillView`.
+- `Setup::dungeon` decides what `depth` means: ask `is_mill()` before using `get_depth()` as a floor of the cellar.
+- A room with snails in its waves needs a race: they come out of the water (`race_gate`), not out of the gates.
+- A night raid counts as room 1 of a floor (`WorldSim.get_room()` is 1, for loot and food): ask `is_raid()` first.
 - A `sound` in the story must be one of `Sfx.NAMES`; add it to the list in `the_story_fits_on_the_screen...` too.
 - A condition in the story is checked when its line is reached, not when the node starts. After `take`, a later
   `[carrot<1]` can hold too: branch with `goto` instead (see `footprints`).

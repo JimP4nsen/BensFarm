@@ -4,7 +4,11 @@ extends Node2D
 
 const TILE := 16
 const TILES := preload("res://art/tiles.png")
+const OutdoorGround := preload("res://scripts/outdoor_ground.gd")
 const EDGES := preload("res://art/edges.png")
+const SHORE_STONES := 5  # its row of EDGES
+const CLOUDS := preload("res://shaders/clouds.gdshader")
+const SHADE := 0.15  # of the grass next to a tree
 const FENCE := preload("res://art/fence.png")
 const COOP := "("
 const COOP_ART := preload("res://art/coop.png")
@@ -15,12 +19,18 @@ const PRESERVING_SHED := "K"  # the same solid tile marks the stove on the house
 const PRESERVING_SHED_ART := preload("res://art/preserving_shed.png")
 const SHED_FRAME := Vector2(68, 72)
 const WORKBENCH := "`"
+const BELL := "N"  # on the farm; in town the letter is the notice board
+const BELL_ART := preload("res://art/bell.png")
 static var _wooden_gate: ImageTexture
 ## The broken stretch of the field's fence and what grows there, in 32 × 48 frames.
 const HEDGE := preload("res://art/hedge.png")
 const HEDGE_FRAMES := {"-": 0, ")": 2, "/": 3}
 const HEDGE_PLANTED := 1
 const SPOON := 4  # Lunch's, while the hedge shuts it out
+const PUMP := "|"  # on the farm; in the mill the letter is a frame
+const PUMP_FRAMES := 4  # its wheel turns
+const PUMP_TURN := 10  # steps between them
+const PUMP_ART := preload("res://art/pump.png")
 const HEDGE_TILES := "-)/"
 const GARDEN := preload("res://art/garden.png")
 const MEADOW := preload("res://art/meadow.png")
@@ -35,6 +45,7 @@ const CELLAR_ATLASES: Array[Texture2D] = [
 	preload("res://art/cellar_rootbed.png"),
 ]
 const CellarFixtures := preload("res://scripts/cellar_fixtures.gd")
+const DungeonScenery := preload("res://scripts/dungeon_scenery.gd")
 const SUPPLY_CRATE := preload("res://art/supply_crate.png")
 const CRATE_FRAME := Vector2(40, 40)
 const CELLAR_WALLS := "Hbhwdknixg[]"  # the letters after H: something stands or hangs in front of it
@@ -189,7 +200,7 @@ const OPENING := {"d": preload("res://art/door.png"), "k": preload("res://art/ch
 const COLUMNS := {
 	COOP: 0,
 	PRESERVING_SHED: 0,
-	WORKBENCH: 0, "'": 0,
+	WORKBENCH: 0, "'": 0, PUMP: 0,
 	".": 0, "X": 0, "C": 0, "B": 0, "T": 0, "{": 0, "r": 0, "f": 0, "-": 0, ")": 0, "/": 0, "I": 0, "M": 0, "G": 0, "N": 0, "y": 0, "t": 0,
 	",": 1, "@": 1, "W": 1, "S": 1, "A": 1, "E": 1, "1": 1, "2": 1, "3": 1, "4": 1,
 	"5": 1, "6": 1, "7": 1, "8": 1, "9": 1,
@@ -212,6 +223,7 @@ var _orchard := {}
 var _farm: FarmSim
 var _shed_cell := Vector2i(-1, -1)
 var _shed: Sprite2D
+var _pump: Sprite2D
 var _coop_cell := Vector2i(-1, -1)
 var _hens: Array[Sprite2D] = []
 var _hen_tiles: Array[Vector2i] = []
@@ -220,8 +232,14 @@ var house_frame := Rect2()  ## The visible room, in simulation coordinates.
 var house_floor := Rect2()  ## The floor and its side trim, for cast shadow clipping.
 
 var _sim: WorldSim
+var _ground: GroundView
+var _clouds: Node2D
 var _cellar_atlas: Texture2D
+var season := 0
+var wet_outdoors := false
+var open_air := false  ## the farm, the town or the raid's arena: their ground is GroundView's
 var _cellar_fixtures: CellarFixtures
+var _dungeon: DungeonScenery
 var _opening: Array[Sprite2D] = []
 var _way: Array[WayLight] = []  # light from behind the door, once it is open
 var _exit_rope: Sprite2D
@@ -250,6 +268,14 @@ func build(sim: WorldSim, integrate_cellar_fixtures: bool, cellar_depth := 0, fa
 	_cellar_atlas = CELLAR_ATLASES[clampi(cellar_depth, 0, CELLAR_ATLASES.size() - 1)]
 	if integrate_cellar_fixtures:
 		_cellar_fixtures = CellarFixtures.new()
+	if sim.find_tile("H").x >= 0:
+		_dungeon = DungeonScenery.new()
+		_dungeon.build(sim, cellar_depth)
+		add_child(_dungeon)
+	if open_air:
+		_ground = GroundView.new()
+		add_child(_ground)
+		_add_clouds(sim.get_map_size())
 	things.y_sort_enabled = true
 	add_child(things)
 	_indoors = sim.find_tile("j").x >= 0
@@ -266,6 +292,20 @@ func build(sim: WorldSim, integrate_cellar_fixtures: bool, cellar_depth := 0, fa
 				if tile != "E":
 					house_floor = house_floor.merge(area) if house_floor.has_area() else area
 			var feet := Vector2(x * TILE + TILE / 2.0, (y + 1) * TILE)
+			if _dungeon and (tile in DungeonScenery.PROP_TILES or tile == "h"):
+				var prop := _dungeon.wall_prop(cell) if tile == "h" else tile
+				if prop != "":
+					var index := DungeonScenery.PROP_TILES.find(prop)
+					var frame := DungeonScenery.PROP_FRAME
+					var region := Rect2(Vector2(index % 3, index / 3) * frame, frame)
+					var inward := 1 if x * 2 < size.x else -1
+					if tile == "h":
+						feet.x += inward * 8
+					var sprite := _add_prop(DungeonScenery.PROPS, feet, region)
+					sprite.flip_h = inward < 0
+					_dungeon.place(sprite, prop)
+					props[cell] = sprite
+					continue
 			if tile == "V":
 				feet.x -= TILE / 2.0  # two tiles wide
 			elif tile == "a":
@@ -316,8 +356,13 @@ func build(sim: WorldSim, integrate_cellar_fixtures: bool, cellar_depth := 0, fa
 				props[cell] = crate
 			elif tile == PRESERVING_SHED and _farm:
 				_add_preserving_shed(cell)
+			elif tile == PUMP and _farm:
+				var pump := _add_prop(PUMP_ART, feet, Rect2(0, 0, PUMP_ART.get_width() / float(PUMP_FRAMES), PUMP_ART.get_height()))
+				pump.set_meta("contact_size", Vector2(30, 9))
+				props[cell] = pump
+				_pump = pump
 			elif PROPS.has(tile):
-				var sprite := _add_prop(SUPPLY_SHELF, feet, SUPPLY_SHELF_FRONT) if supply_shelf else _add_prop(PROPS[tile], feet)
+				var sprite := _add_prop(SUPPLY_SHELF, feet, SUPPLY_SHELF_FRONT) if supply_shelf else _add_prop(BELL_ART if tile == BELL and _farm else PROPS[tile], feet)
 				sprite.scale *= float(PROP_SCALES.get(tile, 1.0))
 				props[cell] = sprite
 				if tile in CELLAR_WALLS or (tile in HOUSE_WALLS and tile != "a"):
@@ -367,6 +412,7 @@ func build(sim: WorldSim, integrate_cellar_fixtures: bool, cellar_depth := 0, fa
 				sprite.scale *= TOWN_ADULT_SCALE
 				props[cell] = sprite
 				_people[tile] = sprite
+				sprite.set_meta("idle_scale", sprite.scale)
 				_marks[tile] = _add_mark(sprite.position - Vector2(0, frame.y * sprite.scale.y))
 			elif WALKERS.has(tile):
 				var frame: Vector2 = WALKERS[tile].get_size() / Vector2(4, 1 if tile == CAT else 4)
@@ -586,9 +632,16 @@ func _feet(cell: Vector2i) -> Vector2:
 
 
 ## Updates the people and cellar exits once per physics step.
-func show_people(ben: Vector2) -> void:
+func show_people(ben: Vector2, enemies: PackedFloat32Array) -> void:
 	_steps += 1
+	if _dungeon:
+		_dungeon.advance(ben, enemies)
+	if _pump:
+		_pump.region_rect.position.x = (_steps / PUMP_TURN) % PUMP_FRAMES * _pump.region_rect.size.x
 	_show_hens()
+	if is_instance_valid(_lunch):
+		var peek := smoothstep(0.92, 1.0, sin(_steps * 0.021))
+		_lunch.offset.y = -GARDEN_FRAME.y + roundf(peek * 2.0)
 	var bob := absf(sin(_steps * 0.08)) * 3.0
 	_show_walkers(ben, bob)
 	for tile: String in _people:
@@ -596,6 +649,10 @@ func show_people(ben: Vector2) -> void:
 		var frame := (_steps / BREATH + tile.unicode_at(0)) % 2
 		sprite.region_rect.position.x = frame * sprite.region_rect.size.x
 		var to := ben - sprite.position
+		var working := to.length() > 35.0 and ((_steps / 100 + tile.unicode_at(0)) % 6 == 0)
+		var motion := smoothstep(0.48, 1.0, sin(_steps * (0.25 if tile == "A" else 0.12))) if working else 0.0
+		var idle_scale: Vector2 = sprite.get_meta("idle_scale")
+		sprite.scale = idle_scale * Vector2(1.0 + motion * 0.035, 1.0 - motion * 0.07)
 		if to.length() < 60.0 and absf(to.x) > 4.0:
 			sprite.flip_h = to.x < 0.0
 		_marks[tile].position.y = _marks[tile].get_meta("y") - bob
@@ -744,12 +801,14 @@ func _draw() -> void:
 	if _indoors:
 		_draw_house(size)
 		return
+	if _ground:
+		_show_ground(size)
 	var cellar_faces: Array[Vector2i] = []
 	for y in size.y:
 		for x in size.x:
 			var cell := Vector2i(x, y)
 			var tile := _tile(cell)
-			if tile == "%" and not _indoors:
+			if _dungeon and (tile == "%" or tile in DungeonScenery.PROP_TILES):
 				tile = ":"
 			if tile in CELLAR_WALLS or CELLAR_COLUMNS.has(tile):
 				var front := _is_cellar_face(cell, size.y)
@@ -764,9 +823,15 @@ func _draw() -> void:
 			var terrain: int = COLUMNS[tile]
 			var area := Rect2(x * TILE, y * TILE, TILE, TILE)
 			var variation := _variation(cell)
-			_draw_region(TILES, area, terrain, variation, TERRAIN_FRAME)
-			if terrain == 1 or terrain == 3:
-				_draw_edges(cell, area, terrain)
+			var shade := SHADE if terrain == 0 and _is_shaded(cell) else 0.0
+			if terrain > 3:  # the others are GroundView's
+				draw_texture_rect_region(TILES, area,
+					Rect2(terrain * TERRAIN_FRAME, variation * TERRAIN_FRAME, TERRAIN_FRAME, TERRAIN_FRAME))
+			elif terrain == 3:
+				_draw_shore(cell, area)
+			if terrain != 3:
+				OutdoorGround.dress(self, area, cell, terrain, 0 if terrain != 1 else _path_banks(cell),
+					season, _sim.get_tile(x, y) == "\\", shade, wet_outdoors)
 			if tile == ".":
 				if _sim.get_tile(x, y) == "\\" and posmod(x * 13 + y * 7, 11) < 4:
 					_draw_detail(MEADOW, area.get_center())
@@ -777,12 +842,16 @@ func _draw() -> void:
 					_draw_detail(MEADOW, area.get_center())
 			elif terrain == 3:
 				_draw_pondlife(cell, tile, area, variation)
+	if _dungeon:
+		_dungeon.draw_floor(self)
 	_draw_clutter()
 	for cell in cellar_faces:
 		CellarFixtures.draw_wall_segment(self, _cellar_atlas, cell.x, (cell.y + 1) * TILE)
 		_draw_wall_roots(cell, size.y)
+	if _dungeon:
+		_dungeon.draw_walls(self)
 	if _cellar_fixtures:
-		_cellar_fixtures.draw(self, _cellar_atlas, size)
+		_cellar_fixtures.draw(self, _cellar_atlas)
 	for y in size.y:
 		for x in size.x:
 			var cell := Vector2i(x, y)
@@ -809,6 +878,8 @@ func _draw_clutter() -> void:
 		var center := Vector2(stain.x + 0.5, stain.y + 0.5) * TILE
 		var region := Rect2(Vector2(stain.z, _clutter_row) * STAIN_FRAME, STAIN_FRAME)
 		draw_texture_rect_region(STAINS, Rect2(center - stain_size / 2.0, stain_size), region)
+	if _dungeon:
+		_dungeon.draw_details(self, _stains)
 	var heap_size := Vector2.ONE * HEAP_FRAME * DETAIL_SCALE
 	for heap in _heaps:
 		var area := Rect2(Vector2(heap.x + 1, heap.y + 1) * TILE - heap_size / 2.0, heap_size)
@@ -841,10 +912,13 @@ func _draw_wall_roots(cell: Vector2i, height: int) -> void:
 			continue
 		var left := int(_is_cellar_face(anchor + Vector2i.LEFT, height))
 		var right := int(_is_cellar_face(anchor + Vector2i.RIGHT, height))
-		var strip_width := WALL_ROOTS.get_width() / float(1 + left + right)
-		var area := Rect2(cell.x * TILE, (cell.y + 1) * TILE - 32, TILE, 32)
-		var source := Rect2((left - dx) * strip_width, 0, strip_width, WALL_ROOTS.get_height())
-		draw_texture_rect_region(WALL_ROOTS, area, source)
+		var ivy := anchor.x * 2 < _sim.get_map_size().x or _cellar_atlas == CELLAR_ATLASES[4]
+		var region := DungeonScenery.ROOTS if ivy else Rect2(Vector2.ZERO, WALL_ROOTS.get_size())
+		region.size.x /= 1 + left + right
+		region.position.x += (left - dx) * region.size.x
+		var height_px := 40 if ivy else 32
+		var area := Rect2(cell.x * TILE, (cell.y + 1) * TILE - height_px, TILE, height_px)
+		draw_texture_rect_region(DungeonScenery.ART if ivy else WALL_ROOTS, area, region)
 
 
 func _draw_house(size: Vector2i) -> void:
@@ -925,23 +999,59 @@ func _side_wall_inward(cell: Vector2i, walls: String) -> int:
 	return 0
 
 
-func _draw_edges(cell: Vector2i, area: Rect2, terrain: int) -> void:
-	var exposed := 0
+## The stones along the bank of the pond.
+func _draw_shore(cell: Vector2i, area: Rect2) -> void:
 	for side in SIDES.size():
-		var neighbour: int = COLUMNS[_tile(cell + SIDES[side])]
-		if terrain == 3 and neighbour != 3:
-			exposed |= 1 << side
-			_draw_region(EDGES, area, side, 1)
-			_draw_region(EDGES, area, side, 2)
-			if (cell.x * 17 + cell.y * 19 + side) % 7 < 2:
-				_draw_region(EDGES, area, side, 5)
-		elif terrain == 1 and neighbour == 0:
-			exposed |= 1 << side
-			_draw_region(EDGES, area, side, 0)
-	for side in SIDES.size():
-		var corner := (1 << side) | (1 << ((side + 3) % 4))
-		if (exposed & corner) == corner:
-			_draw_region(EDGES, area, side, 4 if terrain == 3 else 3)
+		if COLUMNS[_tile(cell + SIDES[side])] == 3:
+			continue
+		if (cell.x * 17 + cell.y * 19 + side) % 7 < 2:
+			_draw_region(EDGES, area, side, SHORE_STONES)
+		OutdoorGround.shore_stone(self, area, SIDES[side], cell)
+
+
+func _is_shaded(cell: Vector2i) -> bool:
+	return SIDES.any(func(side: Vector2i) -> bool: return _tile(cell + side) in ["T", "{"])
+
+
+func _show_ground(size: Vector2i) -> void:
+	var terrain := PackedInt32Array()
+	var shaded := PackedByteArray()
+	var variations := PackedInt32Array()
+	for y in size.y:
+		for x in size.x:
+			var cell := Vector2i(x, y)
+			var column: int = COLUMNS.get(_tile(cell), 0)
+			terrain.append(column)
+			shaded.append(1 if column == 0 and _is_shaded(cell) else 0)
+			variations.append(_variation(cell))
+	_ground.show_map(size, terrain, shaded, variations, season, wet_outdoors)
+
+
+func _add_clouds(size: Vector2i) -> void:
+	_clouds = Node2D.new()
+	_clouds.z_index = 3  # over the trees, the people and what flies
+	var cover := ShaderMaterial.new()
+	cover.shader = CLOUDS
+	_clouds.material = cover
+	_clouds.draw.connect(func() -> void: _clouds.draw_rect(Rect2(Vector2.ZERO, Vector2(size) * TILE), Color.WHITE))
+	_clouds.hide()
+	add_child(_clouds)
+
+
+## How dark the shadows of the clouds are, 0..1. None at night, in the rain or indoors.
+func set_clouds(strength: float) -> void:
+	if not _clouds:
+		return
+	_clouds.visible = strength > 0.0
+	(_clouds.material as ShaderMaterial).set_shader_parameter("strength", strength)
+
+
+func _path_banks(cell: Vector2i) -> int:
+	var banks := 0
+	for side in SIDES:
+		if COLUMNS[_tile(cell + side)] == 0:
+			banks += 1
+	return banks
 
 
 func _draw_pondlife(cell: Vector2i, tile: String, area: Rect2, variation: int) -> void:
@@ -958,12 +1068,13 @@ func _add_woodland(tile: String, cell: Vector2i, feet: Vector2) -> Sprite2D:
 	var variation := hash(cell)
 	var offset := Vector2(variation % 9 - 4, -((variation >> 8) & 7))
 	var sprite: Sprite2D
+	var species := 0
 	if tile == "{":
 		var origin := Vector2(((variation >> 16) & 1) * WOODLAND_FRAME.x, WOODLAND_FRAME.y)
 		sprite = _add_prop(WOODLAND, feet + offset, Rect2(origin, WOODLAND_FRAME))
 	else:
 		var grove := Vector2i(Vector2(cell) / 5.0)
-		var species := hash(grove) % TREES.size()
+		species = hash(grove) % TREES.size()
 		if variation % 5 == 0:
 			species = (species + 1) % TREES.size()
 		if (variation >> 16) & 1:
@@ -972,7 +1083,7 @@ func _add_woodland(tile: String, cell: Vector2i, feet: Vector2) -> Sprite2D:
 		else:
 			sprite = _add_prop(TREES[species], feet + offset)
 	sprite.flip_h = bool((variation >> 24) & 1)
-	sprite.material = NatureView.sway(THICKET_LEAN if tile == "{" else TREE_LEAN)
+	sprite.material = NatureView.sway(THICKET_LEAN if tile == "{" else TREE_LEAN, season if species != 2 else -1)
 	return sprite
 
 
@@ -980,10 +1091,17 @@ func break_crate(at: Vector2) -> void:
 	var cell := Vector2i((at / TILE).floor())
 	var crate: Sprite2D = props.get(cell)
 	if crate:
-		crate.region_rect.position.x = CRATE_FRAME.x
+		if crate.texture == DungeonScenery.PROPS:
+			var debris := BROKEN_BARREL if _dungeon.remove_stock(crate) == ";" else EMPTY_SACK
+			crate.texture = HEAPS
+			crate.region_rect = Rect2(Vector2(debris, _clutter_row) * HEAP_FRAME, Vector2.ONE * HEAP_FRAME)
+			crate.offset = Vector2(-HEAP_FRAME / 2.0, -HEAP_FRAME * 0.75)
+			crate.modulate = Color.WHITE
+		else:
+			crate.region_rect.position.x = CRATE_FRAME.x
 		crate.set_meta("flat", true)
 		crate.reparent(self)
-		move_child(crate, things.get_index())
+		move_child(crate, _dungeon.get_index())  # keep debris below pickups and attack warnings
 
 
 func _add_prop(texture: Texture2D, feet: Vector2, region := Rect2()) -> Sprite2D:
@@ -1015,6 +1133,8 @@ func _tile(cell: Vector2i) -> String:
 		"?": return "T"
 		"0": return "r"
 		"\\": return "."
+	if _sim.is_raid() and tile in ["e", "@"]:
+		return "."  # they come out of the grass
 	# The start has no ground of its own: in a cellar it looks like the tile beside it.
 	if tile == "@" and _sim.get_tile(cell.x - 1, cell.y) == ":":
 		return ":"
@@ -1154,7 +1274,10 @@ func _show_hens() -> void:
 		var phase := _steps * 0.035 + i * PI
 		hen.position = (at + Vector2(sin(phase) * 4.0, cos(phase * 2.0) * 1.5 + i * 2.0)).round()
 		hen.flip_h = cos(phase) < 0
-		hen.rotation = 0.15 * smoothstep(0.78, 1.0, cos(phase * 3.0)) * (-1.0 if hen.flip_h else 1.0)
+		var peck := smoothstep(0.40, 0.95, cos(phase * 3.0))
+		hen.rotation = 0.24 * peck * (-1.0 if hen.flip_h else 1.0)
+		var flap := smoothstep(0.88, 1.0, sin(phase * 0.8))
+		hen.scale = Vector2(1.0 + flap * 0.21, 1.0 - peck * 0.09 + flap * 0.13) * DETAIL_SCALE
 
 
 func show_build_preview(cell: Vector2i, piece: int, available: bool) -> void:

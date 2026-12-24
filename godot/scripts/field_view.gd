@@ -4,6 +4,8 @@ extends Node2D
 
 const TILE := MapView.TILE
 const CROPS := preload("res://art/crops.png")
+const SEASON_CROPS := preload("res://art/crops_seasons.png")  # the rows after those of CROPS
+const CROP_ROWS := 3  # in CROPS
 const FRAME := Vector2(32, 36)
 const NOWHERE := Vector2i(-1, -1)
 const CROP_LEAN := 0.04  # in the wind (NatureView.sway)
@@ -58,8 +60,28 @@ func show_plots(plots: PackedInt32Array) -> void:
 			continue
 		if not _plants.has(tile):
 			_plants[tile] = _add_plant(tile)
-		_plants[tile].region_rect = Rect2(Vector2(plots[i + 3], crop) * FRAME, FRAME)
+		var seasonal := crop >= CROP_ROWS
+		_plants[tile].texture = SEASON_CROPS if seasonal else CROPS
+		_plants[tile].region_rect = Rect2(Vector2(plots[i + 3], crop - CROP_ROWS if seasonal else crop) * FRAME, FRAME)
 	queue_redraw()
+
+
+func lift_harvest(tile: Vector2i) -> void:
+	var plant: Sprite2D = _plants.get(tile)
+	if plant == null:
+		return
+	var harvest := Sprite2D.new()
+	harvest.texture = plant.texture
+	harvest.region_enabled = true
+	harvest.region_rect = plant.region_rect
+	harvest.position = plant.position + Vector2(0, -8)
+	harvest.scale = plant.scale * 0.8
+	harvest.z_index = 2
+	_things.add_child(harvest)
+	var rise := harvest.create_tween().set_parallel(true)
+	rise.tween_property(harvest, "position:y", harvest.position.y - 14, 0.32).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_QUAD)
+	rise.tween_property(harvest, "modulate:a", 0.0, 0.19).set_delay(0.13)
+	rise.chain().tween_callback(harvest.queue_free)
 
 
 func _add_plant(tile: Vector2i) -> Sprite2D:
@@ -79,6 +101,9 @@ func _draw() -> void:
 	for tile in _wet:
 		var area := Rect2(Vector2(tile) * TILE, Vector2.ONE * TILE)
 		draw_texture_rect(_damp_soil, area, false)
+		var glint := area.position + Vector2(4 + posmod(hash(tile), 5), 10)
+		draw_rect(Rect2(glint, Vector2(5, 2)), Color("547071", 0.57))
+		draw_rect(Rect2(glint, Vector2(3, 1)), Color("a3b8ad", 0.64))
 	if target != NOWHERE:
 		var center := (Vector2(target) + Vector2(0.5, 0.5)) * TILE
 		var ink := Color("ffe6ad") if _available else Color(0.92, 0.84, 0.69, 0.5)

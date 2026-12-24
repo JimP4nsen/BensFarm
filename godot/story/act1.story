@@ -11,6 +11,7 @@
 #   well           at the well, as long as it cannot be repaired;  well_repaired: right afterwards
 #   first_descent  before the first way down;  skill_point  back home after the first cleared room
 #   basket         back home after beating the Rootmother (also the morning after);  fence  the field's fence by the pond
+#   wheel          back home after beating the Miller
 #   board          the notice board;   present_<person>, present_loved_<person>   after a present
 # Events for the game: shop, anvil (their menus), present_<person> (choose a present), skills (choose a skill),
 # gate (the farm is built again with the gate in the hedge, and Lunch walks through it),
@@ -37,10 +38,15 @@ goal [wood_planted, !fence_grown] The living wood grows at night. Sleep on it
 goal [fence_grown, !gate] Lunch is shut out by the hedge: cut a little gate
 goal [supper_list, !list_iwan] Show Iwan the supper list
 goal [list_iwan, !list_wick] Show Wick the supper list
+# M7: the Drowned Mill. Tobias hears it once the hedge has its gate.
+goal [gate, !mill_open] Something turns under the pond. Ask Tobias in town
+goal [brass_wheel, !pump_promised] Show Tobias the brass wheel
+goal [pump_promised, !irrigation] Tobias builds the pump tonight. Sleep on it
+goal [mill_open, !beat_miller] Go down the well to the Drowned Mill
 goal [skill_points>=1] A skill point: choose in the bag what the rope does
 goal [first_descent, met_marta, !hammer] Marta has something for the cellar
-# M5a: the pepper oil. Floor 3 is where the roots are that only die when they burn.
-goal [met_iwan, depth>=2, !oil_known] Iwan has something for the roots below
+# M5a: the pepper oil. Floor 5 is where the Rootmother is, whose roots only die when they burn.
+goal [met_iwan, depth>=4, !oil_known] Iwan has something for the roots below
 goal [oil_known, !oil_cooked] Cook pepper oil at the stove at home ({pepper}/1 pepper)
 goal [first_descent, met_marta, !ore_done] Bring Marta 5 ore ({ore}/5)
 goal [well_done, met_iwan, soup_done, !stew_done] Bring Iwan 2 peppers for the stew ({pepper}/2)
@@ -67,6 +73,8 @@ chat quill [!met_quill]
 chat wick [!met_wick]
 news quill [met_quill, day>=2, !form_done]
 news tobias [met_tobias, well_done, !bolts_done, ore>=4]
+news tobias [met_tobias, gate, !mill_open]
+news tobias [met_tobias, brass_wheel, !pump_promised]
 news aas [met_aas, first_descent, !samples_done, compost>=3]
 news wick [met_wick, met_lunch, !picnic_done, carrot>=2]
 chat tobias [met_tobias, level_tobias>=1, !tobias_one]
@@ -90,7 +98,7 @@ news marta [met_marta, asked_down, soup_done, bet_won, !winch_parts]
 news marta [met_marta, first_descent, !ore_done, ore>=5]
 news marta [met_marta, first_descent, !hammer]
 news iwan [soup_done, well_done, !stew_done, pepper>=2]
-news iwan [met_iwan, depth>=2, !oil_known]
+news iwan [met_iwan, depth>=4, !oil_known]
 news grete [bet_won, well_done, !cabbage_done, cabbage>=3]
 chat marta [met_marta, level_marta>=1, !marta_one]
 chat marta [met_marta, level_marta>=2, !marta_two]
@@ -107,6 +115,7 @@ node morning
   [!arrived] goto arrival
   [day>=2, !footprints, well<1] goto footprints
   [fence_grown, !told_hedge] goto morning_hedge
+  [irrigation, !told_pump] goto morning_pump
 
 node arrival
   : The last cart of the night does not stop in Hollowmere. It slows down.
@@ -249,6 +258,29 @@ node fence_planted
   : Then every bud turns towards the field, as if somebody had called its name.
   Ben: Tomorrow, then.
 
+# --- M7: the Drowned Mill, and what comes home from it -----------------------------------------------
+
+# Told once Ben is home after beating the Miller.
+node wheel
+  [!beat_miller] end
+  [told_wheel] end
+  set told_wheel
+  set brass_wheel
+  : Ben has carried a brass wheel up the rope. It is as wide as a dinner plate, and it is still turning.
+  : He puts it down on the grass. It rolls a little way towards the pond, and waits.
+  Ben: Somebody ought to look at that. Somebody with a pencil behind each ear.
+
+node morning_pump
+  set told_pump
+  sound water
+  : A new sound this morning. Clack, and a gulp, and clack.
+  : On the bank of the pond stands a wheel in a wooden frame, and from it a gutter runs to the field.
+  : Everything in the field is wet. Nobody has carried a can.
+  [met_lunch] : Lunch sits underneath the gutter, lid open, being rained on by choice.
+  : On the frame is a note, in pencil.
+  The note: Waters both fields. Not the meadow, that's uphill. T. Renn.
+  The note: I came by night so I wouldn't have to look at the well.
+
 # Stamina: yesterday Ben worked until he fell. Dr. Aas found him and carried him home; Farm::collapse took her fee
 # (a fifth of his coins), the game says how much. Told when he wakes, after the morning.
 node collapsed
@@ -348,7 +380,7 @@ node iwan
   [level_iwan>=1, !iwan_one] goto iwan_one
   [level_iwan>=2, !iwan_two] goto iwan_two
   [well_done, soup_done, !stew_asked] goto iwan_stew_ask
-  [depth>=2, !oil_known] goto iwan_oil
+  [depth>=4, !oil_known] goto iwan_oil
   [well_done] Iwan: Ben! Sit anywhere. I mean that, every chair is free.
   [!well_done, met_lunch] Iwan: You look like a man who has seen a saucepan.
   [!well_done, !met_lunch] Iwan: Our farmer! What can I do for you? Please say "soup".
@@ -435,8 +467,9 @@ node iwan_stew
 node iwan_oil
   Iwan: Ben. You smell of the cellar. Of roots, to be exact. Wet ones.
   Iwan: Odette came in every autumn for a flask of my pepper oil. "For the roots," she said. I thought she meant her knees.
-  Ben: There are roots down there that grow back every time I cut them. Unless they burn.
-  Iwan: Then you want them to burn. Listen. One pepper, chopped fine, seeds and all. A pan of oil, low, until it smells like an argument.
+  Ben: Something big is rooted behind the last door. What did Odette say about it?
+  Iwan: "Cut them and they grow back. Unless they burn." So you want them to burn. Listen.
+  Iwan: One pepper, chopped fine, seeds and all. A pan of oil, low, until it smells like an argument.
   Iwan: Strain it into a flask and rub it on the blade before you cut. The first root it bites into goes up like kindling.
   Iwan: Three blades to a flask. Don't rub your eyes afterwards. Don't ask me how I know.
   : Ben can cook pepper oil at the stove at home now, from one pepper of his own.
@@ -835,6 +868,8 @@ node tobias
   [!met_tobias] goto tobias_first
   [!today_tobias] friend tobias 1
   set today_tobias
+  [brass_wheel, !pump_promised] goto tobias_pump
+  [gate, !mill_open] goto tobias_mill
   [level_tobias>=1, !tobias_one] goto tobias_one
   [level_tobias>=2, !tobias_two] goto tobias_two
   [well_done, !bolts_asked] goto tobias_bolts_ask
@@ -868,6 +903,25 @@ node tobias_bolts
   set bolts_done
   : Tobias weighs the ore in his hand, then holds it a little further away from himself.
   Tobias: From down there. Well. Then at least something came back up.
+
+node tobias_mill
+  : Tobias is lying in the street with his ear on the ground. He does not get up.
+  Tobias: Your pond has gone down by a hand. I measured. And listen. There. Wood on wood, and water behind it.
+  Tobias: That's a mill wheel. My grandfather built one here. It stood where your pond is.
+  Ben: What happened to it?
+  Tobias: The pond did.
+  Tobias: Now something has let go of it down there, and it runs again. If you must climb down that well, look for the water.
+  Tobias: Stay under the beams. Beams I trust. He never built a floor worth standing on.
+  set mill_open
+
+node tobias_pump
+  : Tobias turns the wheel over. He finds three letters scratched on the inside, and keeps his thumb on them.
+  Tobias: Grandfather's. He signed where only a carpenter would look.
+  Tobias: Put this in a frame at your pond, with a gutter to the field, and the water walks there by itself.
+  Ben: What do you want for it?
+  Tobias: To hear it run up here for once. Go to bed. I work better when nobody holds the lamp.
+  clear brass_wheel
+  set pump_promised
 
 node tobias_chat
   [!tobias_chat1] goto tobias_chat1

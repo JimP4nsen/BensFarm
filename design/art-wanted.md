@@ -104,18 +104,34 @@ each root and animates the flames above it.
 What must stay readable whatever the art: a root that lies on the floor can be cut (the game outlines it pale), a
 burning one is gone for good when cut, and the red band on the floor shows where the next lash comes down.
 
-## 9. The Miller (M7a, delivered)
-`godot/scripts/mill_view.gd` layers these sprites over the cellar floor atlas. Generate the sheets with
-`python tools/art/make_mill_art.py --output-dir godot/art`.
+## Dungeon details
+
+The shared sheet `dungeon.png` combines two original transparent pixel art sheets from the built-in
+image generator. Keep the floor motifs subdued under warnings. The two rows of 192 × 176 frames
+hold seed, millstone, water, then blossom, wheat and tree. The row at y = 352 holds roots, a gear,
+a pillar, flagstones, an enemy gate, an iron-bound post and an overhead beam. See the rectangles in
+`dungeon_scenery.gd`. The 112 × 80 frames at y = 448 hold grain, a puddle, moss, rubble and roots.
+
+## 9. The Drowned Mill (M7a and M7b)
+
+The game now loads `miller_detailed.png`, a 784 × 120 sheet with the original seven poses and
+the same ground anchor. The built-in image generator used the original pose sheet and the
+Rootmother as references. The brief called for a stout older miller in a white cap, wet indigo
+coat and stained apron, with pale teal highlights, aged iron and transparent gaps between poses.
+`godot/scripts/mill_view.gd` layers the Mill fixtures over the cellar floor atlas. `EnemyView` draws the water
+snail and `MapView` animates the farm pump. `python tools/art/make_mill_art.py` writes the original versions to
+`build/art-preview` for comparison.
 
 | File | Size | Content |
 |---|---|---|
 | `miller.png` | 7 frames of 112 x 120, feet at bottom centre | Rest, heave, brace, swat, hurt, breathing and swat windup. A blue tint and drips mark the open sluice |
 | `millstone.png` | 52 x 52 | Grooved stone with a square iron hub. The game rotates it as it rolls |
-| `mill_frame.png` | 48 x 84 | Braced, iron-bound timber on tile `\|`. The bottom edge is the ground anchor |
-| `mill_beam.png` | 3 cells of 32 x 32 | Tiling timber, end cap and brass rope eye for the race crossings (`"`) |
-| `race.png` | 8 columns x 4 rows of 32 x 32 | Animation phases in the direction of the current. Rows are open water, top bank, bottom bank and both banks |
+| `mill_frame.png` | 48 x 84 | Original preview. The timber on tile `\|` now uses the 40 × 84 frame in `dungeon.png`, anchored at the bottom |
+| `mill_beam.png` | 3 cells of 32 x 32 | The brass rope eye in the last frame sits on the overhead beam from `dungeon.png` at each hook point (`"`) |
+| `race.png` | 8 columns x 4 rows of 32 x 32 | The current shader scrolls the first column. Rows are open water, top bank, bottom bank and both banks |
 | `mill_furrow.png` | 32 x 32 | Water texture that scrolls along the stone's route and fades as the furrow drains |
+| `snail.png` | 5 frames of 68 x 60, feet at bottom centre | Rest, crawl, jet windup, jet attack and flipped onto its shell. The exposed pale foot marks vulnerability |
+| `pump.png` | 4 frames of 80 x 80, feet at bottom centre | Tobias's timber pump, with the Miller's brass wheel turning in place and the trough flowing left |
 
 What must stay readable: the lane on the floor shows where the stone will roll, it turns solid once his aim is fixed,
 and a pulsing ring marks a frame that will jam it. Only then, while he strains at the chain, can he be hurt.

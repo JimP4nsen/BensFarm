@@ -126,6 +126,11 @@ func _warn(kind: int, at: Vector2, angle: float, radius: float, progress: float,
 			draw_lane(self, at + dir * 10, tip, dir.orthogonal() * 3.0,
 					Color(LOCKED, 0.7 * pulse) if locked else strong)
 			draw_spark(self, tip, Color(LOCKED if locked else WARN, 0.8), 2.5)
+	elif kind == WorldSim.ENEMY_SNAIL:
+		var dir := Vector2.from_angle(angle)
+		var tip := at + dir * (10 + 90 * progress)
+		draw_lane(self, at + dir * 10, tip, dir.orthogonal() * 4.0, Color(LOCKED, 0.7 * pulse) if locked else strong)
+		draw_spark(self, tip, Color(LOCKED if locked else WARN, 0.8), 2.5)
 	elif kind == WorldSim.ENEMY_PUFFBALL:
 		var reach := float(sim.get_burst_reach())
 		draw_circle(at, reach, Color(WARN, 0.08))

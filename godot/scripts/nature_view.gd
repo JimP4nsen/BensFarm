@@ -31,6 +31,9 @@ var _farm: FarmSim
 var _props: Dictionary  # MapView.props: the trees the leaves come from
 var _water := {}  # cell -> true
 var _open_water: Array[Vector2i] = []  # water with water all round it: where the duck may swim to
+var _shore: Array[Vector2] = []
+var _eaves: Array[Vector2] = []
+var _chimney := Vector2.INF
 var _ducks: Array[Duck] = []
 var _glints := []  # {at, age, life}
 var _rings := []   # {at, age, life, size}
@@ -43,13 +46,15 @@ var _rng := RandomNumberGenerator.new()
 
 
 ## A material that makes a sprite sway: `lean` texture pixels across for each pixel of its height.
-static func sway(lean: float) -> ShaderMaterial:
-	if not _materials.has(lean):
+static func sway(lean: float, foliage_season := -1) -> ShaderMaterial:
+	var key := Vector2(lean, foliage_season)
+	if not _materials.has(key):
 		var material := ShaderMaterial.new()
 		material.shader = SWAY
 		material.set_shader_parameter("lean", lean)
-		_materials[lean] = material
-	return _materials[lean]
+		material.set_shader_parameter("foliage_season", foliage_season)
+		_materials[key] = material
+	return _materials[key]
 
 
 class Duck extends Sprite2D:
@@ -78,6 +83,17 @@ func build(sim: WorldSim, props: Dictionary, farm: FarmSim) -> void:
 	for cell: Vector2i in _water:
 		if _water_all_round(cell):
 			_open_water.append(cell)
+		elif not _water.has(cell + Vector2i.UP):
+			_shore.append(Vector2(cell * TILE) + Vector2(8, 5))
+	for letter in ["C", "B", "I", "G", "M"]:
+		var cell := sim.find_tile(letter)
+		if props.has(cell):
+			var building: Sprite2D = props[cell]
+			var width := building.texture.get_width() * building.scale.x
+			for fraction in [-0.39, -0.22, 0.24, 0.38]:
+				_eaves.append(building.position + Vector2(width * fraction, -24))
+			if letter == "C":
+				_chimney = building.position + Vector2(0, -76)
 	for cell: Vector2i in _water:
 		if sim.get_tile(cell.x, cell.y) == DUCK_TILE:
 			_add_duck(cell)
@@ -220,7 +236,8 @@ func _ripple(raining: bool) -> void:
 
 
 func _blow_leaves() -> void:
-	if _leaves.size() < LEAVES_AT_MOST and _rng.randf() < LEAF_CHANCE and not _props.is_empty():
+	var autumn := _farm != null and _farm.get_season() == 2
+	if _leaves.size() < LEAVES_AT_MOST and _rng.randf() < LEAF_CHANCE * (2.5 if autumn else 1.0) and not _props.is_empty():
 		var cells := _props.keys()
 		for attempt in 4:
 			var cell: Vector2i = cells[_rng.randi() % cells.size()]
@@ -231,7 +248,7 @@ func _blow_leaves() -> void:
 				continue
 			var crown := tree.position + Vector2(_rng.randf_range(-16, 16), -_rng.randf_range(26, 54))
 			_leaves.append({at = crown, ground = tree.position.y + _rng.randf_range(-4, 12), fall = _rng.randf_range(0.15, 0.3),
-				phase = _rng.randf() * 100.0, colour = LEAF_COLOURS[_rng.randi() % LEAF_COLOURS.size()], rest = 0})
+				phase = _rng.randf() * 100.0, colour = LEAF_COLOURS[_rng.randi_range(2, 3) if autumn else _rng.randi_range(0, 1)], rest = 0})
 			break
 	for leaf in _leaves:
 		if leaf.at.y < leaf.ground:
@@ -263,6 +280,10 @@ func _daylight() -> float:
 
 func _draw() -> void:
 	var day := _daylight()
+	var raining := _farm != null and _farm.is_raining()
+	for i in _shore.size():
+		var at := (_shore[i] + Vector2(sin(_steps * 0.033 + i) * 2.0, i % 3)).round()
+		draw_rect(Rect2(at, Vector2(5 + i % 4, 1)), Color(0.62, 0.78, 0.78, 0.17 + 0.12 * day))
 	for duck in _ducks:  # its shadow on the water
 		draw_set_transform(duck.position + Vector2(0, 6), 0.0, Vector2(1.0, 0.28))
 		draw_circle(Vector2.ZERO, 11.0, Color(0.08, 0.16, 0.24, 0.22))
@@ -278,6 +299,7 @@ func _draw() -> void:
 
 
 func _draw_air() -> void:
+	_draw_weather()
 	for leaf in _leaves:
 		var fade: float = 1.0 - leaf.rest / 150.0
 		var colour: Color = leaf.colour
@@ -301,3 +323,40 @@ func _draw_air() -> void:
 			_air.draw_rect(Rect2(at + Vector2(1, -1), Vector2(1, 2)), colour)
 		# Its shadow on the grass.
 		_air.draw_rect(Rect2((butterfly.at + Vector2(0, 2)).round(), Vector2(2, 1)), Color(0, 0, 0, 0.18 * day))
+
+
+func _draw_weather() -> void:
+	if _farm == null:
+		return
+	var minute := _farm.get_minute()
+	if _farm.is_raining():
+		for i in _eaves.size():
+			var t := posmod(_steps + i * 17, 47)
+			if t < 24:
+				_air.draw_rect(Rect2((_eaves[i] + Vector2(t * 0.08, t)).round(), Vector2(1, 3)),
+					Color("a1ceda", 0.62))
+			elif t < 30:
+				_air.draw_line(_eaves[i] + Vector2(-1, 25), _eaves[i] + Vector2(4, 25),
+					Color("a1ceda", 0.36), 1.0)
+		return
+	if _chimney != Vector2.INF:
+		for i in 5:
+			var t := posmod(_steps + i * 22, 110) / 110.0
+			var at := (_chimney + Vector2(t * 29, -t * 15)).round()
+			var extent := Vector2(5, 4) + Vector2(12, 6) * t
+			_air.draw_texture_rect(Lights.texture(), Rect2(at - extent / 2, extent), false,
+				Color(0.88, 0.83, 0.74, sin(t * PI) * 0.42))
+	if minute >= 1110:
+		for i in range(0, _shore.size(), 2):
+			var phase := _steps * 0.029 + i * 2.8
+			var at := (_shore[i] + Vector2(cos(phase) * 12, -9 + sin(phase * 0.78) * 6)).round()
+			var alpha := pow(maxf(0.0, sin(phase * 0.57)), 2.0)
+			_air.draw_texture_rect(Lights.texture(), Rect2(at - Vector2(4, 4), Vector2(9, 9)), false,
+				Color("fce785", alpha * 0.43))
+			_air.draw_rect(Rect2(at, Vector2.ONE), Color("fff0a0", alpha))
+	elif minute < 460 and _farm.get_season() != 1:
+		for i in 3:
+			var at := Vector2(_sim.get_map_size().x * TILE * (i + 1) / 4.0, 108 + i * 74)
+			at.x += sin(_steps * 0.002 + i) * 37
+			_air.draw_texture_rect(Lights.texture(), Rect2(at - Vector2(108, 12), Vector2(216, 24)), false,
+				Color("cbdad1", (460 - minute) / 650.0))

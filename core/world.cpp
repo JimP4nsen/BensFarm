@@ -34,19 +34,21 @@ std::string World::load_map(std::string_view text, std::uint64_t seed, const Set
     map_ = std::move(map);
     rng_ = Rng(seed);
     setup_ = setup;
-    setup_.depth = std::clamp(setup.depth, 0, kFloorCount - 1);
-    setup_.room = std::clamp(setup.room, 0, floor_spec(setup_.depth).rooms);
+    setup_.depth = std::clamp(setup.depth, 0, floor_count(setup.dungeon) - 1);
+    setup_.room = std::clamp(setup.room, 0, floor_spec(setup_.depth, setup_.dungeon).rooms);
     setup_.practice = std::clamp(setup.practice, 0, kWaveKinds);
     player_.health = std::clamp(setup.health, 1, kPlayerHealth);
     const Vec start = place_on(map_.spawn_x(), map_.spawn_y());
     player_.x = start.x;
     player_.y = start.y;
     Rng crate_rng(seed ^ 0x4352415445ull);
+    Rng stock_rng(seed ^ 0x53544f434bull); // breaking into stores does not reroll the existing supply crates
     for (int y = 0; y < map_.height(); ++y) {
         for (int x = 0; x < map_.width(); ++x) {
             const char tile = map_.at(x, y);
-            if (setup_.room > 0 && tile == '%') {
-                crates_.push_back({x, y, static_cast<int>(crate_rng.uniform(0, 99)), place_on(x, y)});
+            if (setup_.room > 0 && TileMap::dungeon_supply(tile)) {
+                auto &roll = tile == '%' ? crate_rng : stock_rng;
+                crates_.push_back({x, y, static_cast<int>(roll.uniform(0, 99)), place_on(x, y)});
             }
             if (tile == 'e') gates_.push_back(place_on(x, y));
             if (tile >= '5' && tile <= '9') {
@@ -316,13 +318,17 @@ void World::drop_food(int food, Vec at) {
 }
 
 void World::break_crate(const Crate &crate) {
+    const bool stores = map_.at(crate.x, crate.y) != '%';
     map_.break_crate(crate.x, crate.y);
     event(EventType::CrateBreak, crate.at);
     // Keep crate loot from changing the enemy IDs used for steering around obstacles.
     const int id = -1 - crate.y * map_.width() - crate.x;
     Loot loot = Loot::Ore;
     int food = -1;
-    if (crate.roll < 10 && !setup_.crate_potion) {
+    if (stores) {
+        if (crate.roll >= 25) return;
+        loot = Loot::Compost;
+    } else if (crate.roll < 10 && !setup_.crate_potion) {
         setup_.crate_potion = true;
         food = static_cast<int>(Food::HealthPotion);
     } else if (crate.roll >= 45) {
@@ -332,7 +338,7 @@ void World::break_crate(const Crate &crate) {
     pickups_.push_back({id, loot, food, crate.at.x, crate.at.y});
 }
 
-int World::level() const { return floor_spec(setup_.depth).level; }
+int World::level() const { return floor_spec(setup_.depth, setup_.dungeon).level; }
 
 void World::step_pickups() {
     std::erase_if(pickups_, [this](Pickup &p) {
@@ -370,7 +376,7 @@ void World::clear_room() {
                 return at;
             };
             for (std::size_t kind = 0; kind < kChest.size(); ++kind) {
-                const int count = chest(static_cast<Loot>(kind), setup_.depth);
+                const int count = chest(static_cast<Loot>(kind), setup_.depth, setup_.dungeon);
                 for (int i = 0; i < count; ++i) drop(static_cast<Loot>(kind), spot());
             }
             if (const Room *here = room()) {

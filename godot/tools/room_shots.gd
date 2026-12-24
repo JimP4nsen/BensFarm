@@ -1,13 +1,13 @@
 extends SceneTree
-## Saves a picture of every hand-made room of the cellar's floors (the layouts of kLayouts in core/combat.h, the root
-## rooms and the larder), two seconds after Ben came down, and of the first room of each floor with that floor's stone
-## and clutter.
+## Saves a picture of every hand-made room of the cellar's floors (the layouts of kLayouts in core/combat.h and
+## the larder) and of the Drowned Mill, two seconds after Ben came down, of the first room of each floor with that
+## floor's stone and clutter, of the Mill's floors after eight seconds, and of the pump at the pond.
 ## Needs a window.
 ##
 ##   godot --path godot --script res://tools/room_shots.gd -- <folder>
 
 const SAVE := "user://room_shots.save"
-const LAYOUTS := ["cellar_1", "cellar_2", "cellar_3", "cellar_4", "cellar_5", "roots_1", "roots_2", "larder"]
+const LAYOUTS := ["cellar_1", "cellar_2", "cellar_3", "cellar_4", "cellar_5", "larder", "mill_1", "mill_2", "mill_3", "mill_4"]
 
 var main: Node
 var folder := ""
@@ -46,6 +46,18 @@ func _run() -> void:
 		main.descend(depth, 5)
 		await wait(120)
 		await shot("floor_%d" % (depth + 1))
+	var opened := morning.replace("\nend\n", "\nflag mill_open\nflag mill_2\nflag mill_3\nflag irrigation\nend\n")
+	for depth in 3:
+		main.farm.load_save(opened, main._map_text("farm"))
+		main.descend(depth, 5, true)
+		for part in 4:
+			await wait(120)
+			await shot("mill_floor_%d_%d" % [depth + 1, part + 1])
+	main.farm.load_save(opened, main._map_text("farm"))
+	main.go_outside()
+	main.sim.stand_below(MapView.PUMP)
+	await wait(120)
+	await shot("pump")
 	main.save.remove()
 	quit()
 

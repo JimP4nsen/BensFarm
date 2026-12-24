@@ -10,7 +10,8 @@ const NAMES := ["swing", "swing_heavy", "hit", "hit_heavy", "kill", "hurt", "dea
 	"plant", "water", "harvest", "feed", "coin", "refuse", "morning", "pickup", "eat", "door", "upgrade", "crank",
 	"slip", "burst", "block", "clonk", "heave", "smash", "crash", "brace", "guard", "root",
 	"creak", "lash", "ignite", "sever", "sizzle", "regrow", "rustle", "thud", "rage", "pop", "lock",
-	"spoon", "spoon_far", "grow", "snip", "gate"]
+	"spoon", "spoon_far", "grow", "snip", "gate",
+	"roll", "jam", "haul", "jet", "flip"]
 ## The tunes, as Music.sting takes them: [base MIDI note (the root is at most 11 above it), grid in 16ths (0: at once), notes [16ths after the start,
 ## chord tone from the root, velocity, 16ths held, octave]]. With them only <name>_rest.wav plays, if there is
 ## one (the noise of the sound, made by make_sounds.py from the voices that are not "tune"); without the piano
@@ -36,6 +37,7 @@ const TONAL := {
 	"block": 3, "brace": 10, "guard": 0, "clonk": 5, "kill": 5, "reflect": 0, "step_menu": 3, "upgrade_rest": 5,
 	"wave": 5, "clear": 5, "morning": 0, "upgrade": 5, "coin": 0, "pickup": 5, "charged": 0, "harvest": 5,
 	"feed": 8, "eat": 0, "door": 0, "dead": 0, "lock": 0, "spoon": 0, "spoon_far": 5, "gate": 5,
+	"jam": 5,
 }
 const PICKUP_RUN := 0.8 # seconds: a pickup sooner after the last one goes a chord tone higher
 const PLAYERS := 10

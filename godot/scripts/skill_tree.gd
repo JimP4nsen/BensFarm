@@ -138,8 +138,7 @@ func _draw() -> void:
 		return
 	draw_rect(Rect2(Vector2.ZERO, size), Color(0.06, 0.05, 0.08, 0.7))
 	var panel := Rect2(size.x / 2.0 - 224, 6, 448, size.y - 12)
-	draw_rect(panel, Color(DARK, 0.94))
-	draw_rect(panel, Color("5a3a2c"), false, 1.0)
+	preload("res://scripts/interface_art.gd").wood(self, panel)
 	_draw_header(panel)
 	_draw_trunk()
 	for branch in 3:
@@ -223,6 +222,7 @@ func _draw_skill(place: Vector2i) -> void:
 		draw_circle(at, RADIUS - 1.0, colour.darkened(0.55))
 	draw_arc(at, RADIUS, 0.0, TAU, 32, colour if learned else Color(colour, 0.45), 2.0 if learned else 1.0)
 	var locked := _locked(place)
+	_draw_glyph(move, id, at + Vector2(1, 1), Color("171111", 0.72))
 	_draw_glyph(move, id, at, colour.lightened(0.3) if learned else Color(0.6, 0.6, 0.6, 0.3 if locked else 0.7))
 	if locked:  # a small padlock: it grows from the skill below it
 		var lock := at + Vector2(RADIUS - 5, 2)

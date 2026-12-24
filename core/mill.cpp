@@ -2,6 +2,7 @@
 // grindstone. The numbers are in combat.h, under "The Drowned Mill".
 
 #include <algorithm>
+#include <vector>
 
 #include "world.h"
 
@@ -31,17 +32,22 @@ Vec World::current_at(Vec at) const {
     return {map_.flow(tile_of(at.x), tile_of(at.y - 1)) * kRaceSpeed, 0};
 }
 
+bool World::in_water(Vec at) const {
+    return !current_at(at).zero() || map_.water(tile_of(at.x), tile_of(at.y - 1));
+}
+
 void World::step_water() {
     Player &p = player_;
     const bool in_air = p.state == PlayerState::Fly || p.state == PlayerState::Dead ||
-                        (p.state == PlayerState::Special && setup_.held == Weapon::Spear && setup_.special);
+                        special_is(Weapon::Spear, false) || special_is(Weapon::Sword, true);
     const Vec current = current_at(p.pos());
-    const bool wet = !in_air && (!current.zero() || map_.water(tile_of(p.x), tile_of(p.y - 1)));
+    const bool wet = !in_air && in_water(p.pos());
     if (wet != p.wet) event(EventType::Splash, p.pos(), wet ? 0 : 1);
     p.wet = wet;
     if (wet) move_player(current);
     for (Enemy &e : enemies_) {
         if (spec(e.kind).anchored || e.health <= 0 || e.state == EnemyState::Emerge || e.state == EnemyState::Hooked) continue;
+        if (shelled(e)) continue; // it clings to the floor; on its back it drifts like the others
         const Vec drift = current_at(e.pos());
         if (!drift.zero()) move_enemy(e, drift);
     }
@@ -50,6 +56,58 @@ void World::step_water() {
 void World::step_furrows() {
     for (Furrow &f : furrows_) --f.steps;
     std::erase_if(furrows_, [](const Furrow &f) { return f.steps <= 0; });
+}
+
+// --- The water snail ------------------------------------------------------------------
+
+bool World::shelled(const Enemy &e) const {
+    return e.kind == EnemyKind::Snail && e.state != EnemyState::Stunned && e.state != EnemyState::Hooked &&
+           e.state != EnemyState::Emerge && in_water(e.pos());
+}
+
+Vec World::race_gate() {
+    std::vector<Vec> open; // not right beside Ben, as with the gates
+    std::vector<Vec> all;
+    for (int y = 0; y < map_.height(); ++y) {
+        for (int x = 0; x < map_.width(); ++x) {
+            if (map_.at(x, y) != '<' && map_.at(x, y) != '>') continue;
+            const Vec at{x * kTile + kTile / 2, y * kTile + kTile * 3 / 4};
+            all.push_back(at);
+            if (length(at - player_.pos()) >= px(80)) open.push_back(at);
+        }
+    }
+    const std::vector<Vec> &from = open.empty() ? all : open;
+    if (from.empty()) return gates_.front(); // a room without water
+    return from[static_cast<std::size_t>(rng_.uniform(0, static_cast<std::int64_t>(from.size()) - 1))];
+}
+
+void World::crawl(Enemy &e, Vec to_player, int distance) {
+    const int pace = spec(e.kind).speed;
+    if (in_water(e.pos())) {
+        if (distance <= px(kSnailFar) && distance >= px(kSnailNear)) return;
+        const Vec by = with_length(to_player, distance > px(kSnailFar) ? pace : -pace);
+        // Along the race if the straight way would leave it.
+        for (const Vec way : {by, Vec{by.x, 0}, Vec{0, by.y}}) {
+            if (way.zero() || !in_water(e.pos() + way)) continue;
+            move_enemy(e, way);
+            return;
+        }
+        return;
+    }
+    // Back into the closest water.
+    Vec closest;
+    int best = px(10000);
+    for (int y = 0; y < map_.height(); ++y) {
+        for (int x = 0; x < map_.width(); ++x) {
+            if (!map_.water(x, y)) continue;
+            const Vec to = Vec{x * kTile + kTile / 2, y * kTile + kTile * 3 / 4} - e.pos();
+            if (length(to) >= best) continue;
+            best = length(to);
+            closest = to;
+        }
+    }
+    const Vec by = with_length(closest, pace);
+    if (!move_enemy(e, by)) move_enemy(e, {-by.y, by.x}); // past a post
 }
 
 // --- The Miller ----------------------------------------------------------------------

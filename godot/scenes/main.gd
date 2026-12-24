@@ -12,7 +12,7 @@ const TOWN := "town"
 const HOME := "house"
 const TRAINING := "training"
 const BOSS := "rootmother"  # her room: the last floor of the cellar, and from the training room in debug builds
-const MILLER := "miller"  # his arena in the Drowned Mill; so far only from the training room in debug builds
+const MILLER := "miller"  # his arena, the last floor of the Drowned Mill, and from the training room in debug builds
 const ARENAS := [BOSS, MILLER]  # the bosses' rooms, which can be fought from the training room
 const FIRST_ROOM := "cellar_1"  # its fixtures are drawn into the wall
 ## Places to use with the interact button, by their letter on the map.
@@ -35,13 +35,16 @@ const WAY_UP := "U"
 const RACK := "i"  # in the training room: the other weapon
 const BANNER := "n"  # in the training room: another skill to try
 const REACH := 24
-const FARM_PLACES := [WELL, HOUSE, BARN, LUNCH, BROKEN_FENCE, HEDGE, MapView.WORKBENCH, MapView.COOP, MapView.PRESERVING_SHED, ANVIL]
+const BELL := MapView.BELL  # on the farm: calls up a night raid
+const RAID := "raid"  # its arena
+const RAID_NIGHT := 21 * 60  # it is at least this dark there
+const FARM_PLACES := [BELL, WELL, HOUSE, BARN, LUNCH, BROKEN_FENCE, HEDGE, MapView.WORKBENCH, MapView.COOP, MapView.PRESERVING_SHED, ANVIL, MapView.PUMP]
 const TOWN_PLACES := [CART, ANVIL, BOARD, "1", "2", "3", "4", "5", "6", "7", "8", MapView.CAT]
 const TABLE := "Q"  # in the house: Ben eats there, for stamina
 const HOME_PLACES := {BED: "go to bed", "K": "look at the stove", TABLE: "sit at the table", "a": "look at the books"}
 const PROJECT_NAMES := ["Roof", "Fence", "Barn", "Forge"]  # by FarmSim.PROJECT_*
 const PROJECT_GAINS := ["meals at the stove, a bigger egg basket", "a second field", "two potions a brew", "upgrades at home"]
-const MEAL_NAMES := ["omelette", "vegetable stew", "baked apples"]
+const MEAL_NAMES := ["omelette", "vegetable stew", "baked apples", "pea soup", "tomatoes and egg", "leek soup", "roast pumpkin"]
 const HOME_NODES := {"K": "house_stove", "Q": "house_table", "a": "house_books"}
 const DEAD_STEPS := 70  # until the question what to do next
 const ROOT_HINT := "A root cut cold grows back. Let it lash through a brazier, then cut it while it burns"
@@ -57,11 +60,12 @@ const CLUES := [
 	"A snag. Only its roots can be cut",
 	"The Miller's swat. Keep away from him unless he strains at the chain",
 	"The grindstone. Step out of its band before it rolls, or stand behind a frame of the mill",
+	"A water snail's jet. Stand on dry floor and pull it out of the water with the rope",
 ]
 const KIND := ["turnip", "cask", "onion", "puffball", "spud", "root in the floor", "the Rootmother", "snag", "the Miller",
-	"grindstone"]
+	"grindstone", "water snail"]
 const KINDS := ["turnips", "casks", "onions", "puffballs", "spuds", "roots in the floor", "Rootmothers", "snags", "Millers",
-	"grindstones"]
+	"grindstones", "water snails"]
 const CROWD := 40
 ## The music on the way down the well and up again: the farm's fades out, a silence, the cellar's fades in (Music).
 const CLIMB_FADE := 1.2
@@ -92,7 +96,8 @@ const ROOTS := Color("7a5a2e")
 const WARD := Color("9fd4ff")
 ## What flies off an enemy, by WorldSim.ENEMY_* kind.
 const PIECES := [Color("c98abb"), Color("a06a3c"), Color("e8a45c"), Color("cdb7a0"), Color("b98a52"), Color("7a5434"),
-	Color("bd8650"), Color("5e4128"), Color("e6dfcb"), Color("a39d90")]
+	Color("bd8650"), Color("5e4128"), Color("e6dfcb"), Color("a39d90"),
+	Color("7fa8a0")]
 const EMBERS := Color("ffb547")
 const BARK := Color("7a5434")
 
@@ -137,6 +142,7 @@ var menu := PauseMenu.new()
 var skill_tree := SkillTree.new()
 var winch := WinchGame.new()
 var renovation := RenovationGame.new()
+var debug_menu := DebugMenu.new()
 var trade := Trade.new(farm, sfx)
 var talk := TalkBox.new()
 var tells_story := true  ## switched off by tools that only want to see the fight
@@ -156,7 +162,7 @@ var _shadows: Shadows
 var _cold_cuts := 0  # roots cut without fire in this fight: the first ones are explained
 var _field: FieldView
 var _work := FieldWork.new()
-var _in_hand := 0  # index into Items.IN_HAND
+var _in_hand: int = FarmSim.CARROT_SEED  # one of Items.tools
 var _food_slot := 0
 var _run_food: Array[int] = []
 var _daylight := CanvasModulate.new()
@@ -174,6 +180,7 @@ var _building := 0
 var _build_held := false
 var _after_talk := Callable()
 var _training_weapon := WorldSim.WEAPON_SCYTHE  # what Ben took along, unless he changed it at the rack
+var _training_second := false  # its second special is the one a full bar makes there
 var _training_skill := WorldSim.SKILL_NONE      # what he has learned, unless he tries another at the banner
 var _training_slots := PackedInt32Array()       # the same for R2, L1, L2: ACTIVE_*
 var _training_variants := PackedInt32Array()    # VARIANT_* of the rope's skill, then of each ACTIVE_* from 1
@@ -188,6 +195,7 @@ var _told_tired := false   # today: the warning that his stamina runs low
 func _ready() -> void:
 	settings.load_file()
 	_apply_settings()
+	debug_menu.main = self
 	add_child(sfx)
 	add_child(_camera)
 	_camera.make_current()
@@ -249,6 +257,13 @@ func _ready() -> void:
 	if not save.read(farm, _map_text(FARM)):
 		farm.start(_map_text(FARM))
 	_wake_up()
+	if OS.get_name() == "Android":
+		# Draw the hit-flash shader once behind the map during startup. Compiling it when the
+		# first enemy appears stalls the opening wave on the Retroid.
+		var first := EnemyView.new(WorldSim.ENEMY_TURNIP)
+		first.scale = Vector2.ONE * 0.05
+		_camera.add_child(first)
+		RenderingServer.frame_post_draw.connect(first.queue_free, CONNECT_ONE_SHOT)
 
 
 # --- Areas ----------------------------------------------------------------------
@@ -269,7 +284,7 @@ func _wake_up() -> void:
 ## What he brought home from the cellar: her basket's spoils, the first skill point; and in the morning after he
 ## collapsed, who carried him home.
 func _tell_home() -> void:
-	tell("basket", tell.bind("skill_point", tell.bind("collapsed")))
+	tell("basket", tell.bind("wheel", tell.bind("skill_point", tell.bind("collapsed"))))
 
 
 ## Along the road, from the farm to the town or back.
@@ -316,42 +331,89 @@ func enter(map_name: String, game_seed := -1) -> void:
 	if map_name == TOWN and farm.has_flag("cat_home"):
 		text = text.replace(MapView.CAT, ".")  # it lives on the farm now
 	if map_name != TRAINING and map_name not in ARENAS:
-		_training_weapon = farm.get_held_weapon()
-		_own_skills()
+		_own_gear()
 		_practice = 0
 	var problem := sim.load_map(text, game_seed)
 	if map_name == TRAINING or map_name in ARENAS:
 		# Her fight from training takes a full flask along if Ben has pepper oil; it costs him none.
 		problem = sim.load_training(text, game_seed, farm.get_weapon(), _training_weapon, _training_skill,
 				_practice if map_name == TRAINING else 0,
-				3 if map_name == BOSS and farm.get_count(FarmSim.OIL) > 0 else 0, _training_slots, _training_variants)
+				3 if map_name == BOSS and farm.get_count(FarmSim.OIL) > 0 else 0, _training_slots, _training_variants, true,
+				_training_second)
 	_build(map_name, problem)
 
 
 ## Down the well, into the first room of a floor of the cellar. Depth 0 is the first floor.
-func descend(depth := 0, game_seed := -1) -> void:
-	var map_name := farm.get_first_map(depth)
-	_build(map_name, farm.begin_run(sim, _map_text(map_name), randi() if game_seed < 0 else game_seed, depth))
+func descend(depth := 0, game_seed := -1, mill := false) -> void:
+	var map_name := farm.get_first_map(depth, mill)
+	_build(map_name, farm.begin_run(sim, _map_text(map_name), randi() if game_seed < 0 else game_seed, depth, mill))
+	_pack_food()
+	hud.say(_floor_name(depth, mill))
+	Music.play(_song_here(), area, CLIMB_FADE)
+
+
+func _pack_food() -> void:
 	_run_food.assign([WorldSim.FOOD_CARROT, WorldSim.FOOD_PEPPER])
 	if farm.has_flag("oil_known") or sim.get_food(WorldSim.FOOD_OIL) > 0:
 		_run_food.append(WorldSim.FOOD_OIL)
 	if sim.get_food(WorldSim.FOOD_HEALTH_POTION) > 0:
 		_run_food.append(WorldSim.FOOD_HEALTH_POTION)
 	_food_slot = 0
-	hud.say(_floor_name(depth))
+
+
+## Ben rings the bell by the field, and what sleeps under it comes up. Once a day, from dusk on.
+func start_raid(game_seed := -1) -> void:
+	_own_skills()
+	_build(RAID, farm.begin_raid(sim, _map_text(RAID), randi() if game_seed < 0 else game_seed))
+	_pack_food()
+	sfx.play("clonk", 0.0)
+	hud.say("They are coming for the field")
 	Music.play(_song_here(), area, CLIMB_FADE)
 
 
-func _floor_name(depth: int) -> String:
-	return "The Rootmother's floor" if depth == sim.get_floor_count() - 1 else "Floor %d" % (depth + 1)
+func _end_raid(won: bool) -> int:
+	var level := farm.get_level()
+	var knew := _specials()
+	var coins := farm.end_raid(sim, won)
+	if won:
+		enter(FARM)
+		sim.stand_below(BELL)
+		_show()
+		sfx.play("coin")
+		hud.say("The field is safe   +%d coins" % coins)
+	_say_level(level)
+	_say_special(knew)
+	return coins
+
+
+func _offer_bell() -> Array:
+	if not farm.knows_raids():
+		return ["An old field bell. Not before Ben has fought in the cellar"]
+	if farm.can_raid():
+		return ["ring the bell", func() -> void: menu.open([
+			["Ring it, and defend the field", start_raid, true],
+			["Leave it be", func() -> void: pass, true]],
+			"Something under the field answers this bell.\nA win brings coins and what they drop.\nThe crops are never at stake", 230)]
+	if farm.has_flag("today_raid"):
+		return ["The bell has done its work for today"]
+	return ["The bell is for the evening, from 18:00"]
+
+
+func _floor_name(depth: int, mill := false) -> String:
+	if mill:
+		return "The Miller's floor" if WorldSim.get_room_map(depth, 1, true) == MILLER else "The Drowned Mill, floor %d" % (depth + 1)
+	return "The Rootmother's floor" if WorldSim.get_room_map(depth, 1) == BOSS else "Floor %d" % (depth + 1)
 
 
 ## Asks which floor, as soon as there is more than one.
 func _choose_level() -> void:
-	if farm.get_depth() == 0:
+	if farm.get_depth() == 0 and not farm.is_mill_open():
 		descend()
 		return
 	var lines := []
+	if farm.is_mill_open():
+		for depth in range(farm.get_mill_depth(), -1, -1):
+			lines.append([_floor_name(depth, true), descend.bind(depth, -1, true), true])
 	for depth in range(farm.get_depth(), -1, -1):
 		lines.append([_floor_name(depth), descend.bind(depth), true])
 	lines.append(["Not now", func() -> void: pass, true])
@@ -364,18 +426,20 @@ func next_room() -> void:
 	_build(map_name, farm.next_room(sim, _map_text(map_name), randi()))
 	sfx.play("door")
 	if sim.get_depth() != before:
-		hud.say(_floor_name(sim.get_depth()))
+		hud.say(_floor_name(sim.get_depth(), sim.is_mill()))
 
 
 ## Up the rope with everything he found.
 func climb_up() -> void:
-	var before := farm.get_depth()
+	var mill := sim.is_mill()
+	var before := farm.get_mill_depth() if mill else farm.get_depth()
 	var level := farm.get_level()
-	var knew := farm.knows_special(farm.get_held_weapon())
+	var knew := _specials()
 	farm.end_run(sim, false)
 	enter(FARM)
 	Music.play(_song_here(), area, CLIMB_FADE)
-	hud.say("%s is open now" % _floor_name(farm.get_depth()) if farm.get_depth() > before else "Home again")
+	var now := farm.get_mill_depth() if mill else farm.get_depth()
+	hud.say("%s is open now" % _floor_name(now, mill) if now > before else "Home again")
 	_say_level(level)
 	_say_special(knew)
 	_tell_home()
@@ -389,17 +453,22 @@ func _say_level(before: int) -> void:
 
 
 ## After a run: the weapon he fought with has taught him its special attack. The bag says how to make it.
-func _say_special(knew: bool) -> void:
+func _say_special(knew: int) -> void:
 	var weapon := farm.get_held_weapon()
-	if not knew and farm.knows_special(weapon):
-		hud.say_after("The %s's %s! See the bag" % [Trade.WEAPONS[weapon].to_lower(), Trade.SPECIALS[weapon][0]])
+	if _specials() > knew:
+		hud.say_after("The %s's %s! See the bag" % [Trade.WEAPONS[weapon].to_lower(), Trade.special_of(weapon, _specials() == 2)[0]])
 		sfx.play("upgrade", 0.0)
+
+
+## How many specials of the held weapon he knows.
+func _specials() -> int:
+	var weapon := farm.get_held_weapon()
+	return int(farm.knows_special(weapon)) + int(farm.knows_second(weapon))
 
 
 ## The training room against the kind that finished him, before the day ends. What he kept is settled.
 func practise(kind: int) -> void:
-	_training_weapon = farm.get_held_weapon()
-	_own_skills()
+	_own_gear()
 	_practice = kind + 1
 	_sleep_after_training = true
 	enter(TRAINING)
@@ -419,11 +488,21 @@ func go_to_sleep() -> void:
 	var saved := save.write(farm.get_save())  # before the morning's story, which is told again after loading
 	sfx.play("morning", 0.0)
 	hud.say("Day %d" % farm.get_day() if saved else "The game could not be saved!")
+	_say_season()
 	_wake_up()
 
 
+## On the first morning of a season.
+func _say_season() -> void:
+	if farm.get_day() > 1 and (farm.get_day() - 1) % FarmSim.SEASON_DAYS == 0:
+		hud.say_after("%s begins. Grete has new seeds" % Items.SEASONS[farm.get_season()])
+
+
 func start_over() -> void:
+	var changed := farm.has_flag(DebugMenu.FLAG)
 	farm.start(_map_text(FARM))
+	if changed:
+		debug_menu.mark()
 	save.write(farm.get_save())
 	_wake_up()
 
@@ -501,7 +580,15 @@ func _show_story() -> void:
 
 
 func _open_cart() -> void:
-	menu.open(trade.cart(_open_orchard), trade.cart_title, 230)
+	menu.open(trade.cart(_open_orchard, _open_season), trade.cart_title, 230)
+
+
+func _open_season() -> void:
+	menu.open(trade.season(_open_cart, _open_other_seasons), trade.cart_title, 230)
+
+
+func _open_other_seasons() -> void:
+	menu.open(trade.other_seasons(_open_season), trade.cart_title, 230)
 
 
 func _open_orchard() -> void:
@@ -555,8 +642,13 @@ func _build(map_name: String, problem: String) -> void:
 		_map.queue_free()
 	_enemies.clear()
 	_map = MapView.new()
+	_map.season = farm.get_season()
+	_map.wet_outdoors = is_outside() and farm.is_raining()
 	# A shuffled room keeps the visuals of the floor it was assigned to.
-	var cellar_depth := sim.get_floor_count() - 1 if map_name == BOSS else sim.get_depth()
+	var cellar_depth := 4 if map_name == BOSS else sim.get_depth()  # her floor's stone, from the training room too
+	if sim.is_mill():
+		cellar_depth = 0 if map_name == MILLER else 1  # damp slate; his room keeps the stone it was drawn for
+	_map.open_air = is_outside() or map_name == RAID
 	_map.build(sim, map_name == FIRST_ROOM, cellar_depth, farm if map_name == FARM else null)
 	_map.show_renovations()
 	_map.scale = Vector2.ONE * WORLD_SCALE
@@ -564,14 +656,14 @@ func _build(map_name: String, problem: String) -> void:
 	_map.show_well(farm.has_well())
 	_show_story()
 	_player = PlayerView.new(map_name != FARM)
-	if is_outside():
+	if is_outside() or map_name == RAID:
 		_player.scale *= OUTDOOR_BEN_SCALE
 	_map.things.add_child(_player)
 	_ground_fx = GroundFx.new()
 	_ground_fx.sim = sim
 	_ground_fx.player_scale = _player.scale.x
 	_map.add_child(_ground_fx)
-	_map.move_child(_ground_fx, 0)  # over the ground, under everybody
+	_map.move_child(_ground_fx, _map.things.get_index())  # over the scenery, under everybody
 	_ground_fx.trails = _footprints()
 	_field = null
 	if map_name == FARM:
@@ -579,6 +671,11 @@ func _build(map_name: String, problem: String) -> void:
 		_map.add_child(_field)
 		_map.move_child(_field, 0)
 		_field.show_plots(farm.get_plots())
+	elif map_name == RAID:
+		_field = FieldView.new(_map.things)
+		_map.add_child(_field)
+		_map.move_child(_field, 0)
+		_field.show_plots(_raid_plots())
 	_cat = null
 	if map_name == FARM and farm.has_flag("cat_home"):
 		_cat = FarmCat.new()
@@ -591,14 +688,14 @@ func _build(map_name: String, problem: String) -> void:
 		_boss.sim = sim
 		_boss.locked.connect(func(_at: Vector2) -> void: sfx.play("lock", 0.0))
 		_map.add_child(_boss)
-		_map.move_child(_boss, 1)  # over the ground and its marks, under everybody
+		_map.move_child(_boss, _map.things.get_index())
 	_mill = null
 	_jams = 0
-	if sim.get_miller().y > 0:
+	if sim.get_miller().y > 0 or ["<", ">"].any(func(race: String) -> bool: return sim.find_tile(race).x >= 0):
 		_mill = MillView.new()
 		_mill.sim = sim
 		_map.add_child(_mill)
-		_map.move_child(_mill, 1)  # over the ground, under everybody
+		_map.move_child(_mill, _map.things.get_index())
 		_mill.build(_map.things)
 	_nature = null
 	if is_outside():
@@ -638,6 +735,17 @@ func _build(map_name: String, problem: String) -> void:
 		hud.say("The Rootmother")
 	elif map_name == MILLER:
 		hud.say("The Miller")
+
+
+## The crops that stand in the raid's arena, by its letters; only to look at.
+func _raid_plots() -> PackedInt32Array:
+	var plots := PackedInt32Array()
+	for y in sim.get_map_size().y:
+		for x in sim.get_map_size().x:
+			var crop := "clp".find(sim.get_tile(x, y))
+			if crop >= 0:
+				plots.append_array([x, y, crop, 3, 0])
+	return plots
 
 
 ## Where the cat wants to be: beside a crop that was left ripe overnight, else by the door.
@@ -687,7 +795,7 @@ func _physics_process(_delta: float) -> void:
 			_advance_build(attack, field_aim, field_pointer)
 			attack = false
 		else:
-			_work.advance(farm, sim, Items.IN_HAND[_in_hand], attack, field_aim, field_pointer)
+			_work.advance(farm, sim, _in_hand, attack, field_aim, field_pointer)
 			_field.show_target(_work.target, _work.available)
 			attack = attack and not _work.busy
 	if attack and area not in [TOWN, HOME]:  # not among people
@@ -727,6 +835,7 @@ func _physics_process(_delta: float) -> void:
 	if is_peaceful() and farm.step():
 		go_to_sleep()
 		hud.say("Asleep on the spot. Day %d" % farm.get_day())
+		_say_season()
 		return
 	if is_outside() and sim.get_tile_below() == ROAD:
 		travel()
@@ -770,7 +879,7 @@ func _show() -> void:
 			_enemies[id].queue_free()
 			_enemies.erase(id)
 	_ground_fx.queue_redraw()
-	_map.show_people(sim.get_player_position())
+	_map.show_people(sim.get_player_position(), enemies)
 	if _cat:
 		_cat.go(_cat_spot())
 		_cat.advance(sim.get_player_position())
@@ -785,25 +894,28 @@ func _show() -> void:
 
 ## The day's colour over everything, and the lights and shadows.
 func _show_light() -> void:
-	var day := _light(farm.get_minute())
+	var minute := maxi(farm.get_minute(), RAID_NIGHT) if area == RAID else farm.get_minute()
+	var day := _light(minute)
 	var rain_outside := is_outside() and farm.is_raining()
 	_rain.advance(rain_outside)
 	if rain_outside:
 		day *= Color("c2d0e0")
 	var cellar := not is_peaceful()
-	var dark := 1.0 if cellar else Lights.darkness(day)
+	var dark := 1.0 if cellar and area != RAID else Lights.darkness(day)
 	_lights.visible = settings.lights
 	_shadows.visible = settings.lights
+	var clouded := is_outside() and not rain_outside and settings.lights
+	_map.set_clouds(1.0 - Lights.darkness(day) if clouded else 0.0)
 	if not settings.lights:
-		_daylight.color = day if is_outside() else Color.WHITE
+		_daylight.color = day if is_outside() or area == RAID else Color.WHITE
 		return
-	if is_outside():
+	if is_outside() or area == RAID:
 		_daylight.color = day
 	elif area == HOME:
 		_daylight.color = Color.WHITE.lerp(Lights.HOUSE_AT_NIGHT, dark)
 	else:
 		_daylight.color = Lights.CELLAR
-	_lights.advance(sim, farm.get_minute(), dark, is_outside(), _player, cellar)
+	_lights.advance(sim, minute, dark, is_outside() or area == RAID, _player, cellar)
 	_shadows.advance()
 
 
@@ -821,18 +933,19 @@ func _show_slots(controls: Node) -> void:
 		var goals := farm.get_goals()
 		hud.goal = goals[0] if goals else trade.goal()
 	if area == FARM:
-		hud.slot = _in_hand
+		var tools := Items.tools(farm, _in_hand)
+		hud.slot = tools.find(_in_hand)
 		hud.slot_hint = "%s: choose" % controls.label("tools")
 		if _building:
 			hud.slot_hint = "%s: %s     %d wood / %d stone" % [
 				controls.label("attack"), BUILD_NAMES[_building], farm.get_count(FarmSim.WOOD), farm.get_count(FarmSim.STONE)]
 		elif _work.available:
-			var work := farm.work_at(_work.target.x, _work.target.y, Items.IN_HAND[_in_hand])
+			var work := farm.work_at(_work.target.x, _work.target.y, _in_hand)
 			if work != FarmSim.WORK_NONE:
 				hud.slot_hint = "%s: %s" % [controls.label("attack"), WORK_NAMES[work]]
 		elif _work.dry:
 			hud.slot_hint = "The can is empty. There is water in the pond"
-		for item in Items.IN_HAND:
+		for item in tools:
 			hud.slots.append([item, farm.get_count(item)])
 	elif sim.get_room() > 0 and not _run_food.is_empty():
 		hud.slot = _food_slot
@@ -849,7 +962,8 @@ func _show_slots(controls: Node) -> void:
 
 func _choose(by: int) -> void:
 	if is_peaceful():
-		_in_hand = posmod(_in_hand + by, Items.IN_HAND.size())
+		var tools := Items.tools(farm, _in_hand)
+		_in_hand = tools[posmod(tools.find(_in_hand) + by, tools.size())]
 	elif sim.get_room() > 0 and not _run_food.is_empty():
 		_food_slot = posmod(_food_slot + by, _run_food.size())
 
@@ -948,7 +1062,7 @@ func _cook(meal: int) -> void:
 func _choose_build(piece: int) -> void:
 	_building = piece
 	_build_held = false
-	_work.advance(farm, sim, Items.IN_HAND[_in_hand], false)
+	_work.advance(farm, sim, _in_hand, false)
 	if piece == 0:
 		_map.show_build_preview(FieldView.NOWHERE, 0, false)
 
@@ -976,6 +1090,8 @@ func _advance_build(attack: bool, aim: Vector2, pointer: Vector2) -> void:
 
 
 func _show_work(tile: Vector2i, work: int) -> void:
+	if work == FarmSim.WORK_HARVEST:
+		_field.lift_harvest(tile)
 	if work == FarmSim.WORK_PICK_APPLES:
 		_map.refresh_apple_tree(tile)
 		hud.say("Picked apples")
@@ -989,6 +1105,8 @@ func _show_work(tile: Vector2i, work: int) -> void:
 	var center := (Vector2(tile) + Vector2(0.5, 0.5)) * MapView.TILE
 	if work != FarmSim.WORK_WATER:
 		_fight_fx.burst(center + Vector2(0, MapView.TILE / 2.0), WORK_COLOURS[work], 6, 45.0, 2.0)
+	if work in [FarmSim.WORK_HARVEST, FarmSim.WORK_PICK_APPLES]:
+		_fight_fx.burst(center, Color("b6ce59"), 5, 58.0, 1.4)
 	sfx.play(WORK_SOUNDS[work])
 	if work == FarmSim.WORK_WATER:
 		_player.pour(center)
@@ -1030,6 +1148,7 @@ func _fall_over() -> void:
 		hud.say("The game could not be saved!")
 		return
 	hud.say("Day %d" % farm.get_day())
+	_say_season()
 	if lost > 0:
 		hud.say_after("Dr. Aas's fee: -%d coins" % lost)
 
@@ -1071,6 +1190,18 @@ func _offer(controls: Node) -> void:
 		if sim.get_player_timer() < DEAD_STEPS:
 			_mute_held()  # still hammering the button from the fight
 			return
+		if sim.is_raid():
+			if _defeat.is_empty():
+				var kind := sim.get_last_hurt_by()
+				_end_raid(false)
+				_defeat = ["They grow bored and sink back into the ground", "The crops are untouched, but there is no reward"]
+				if kind >= 0:
+					_defeat.append(CLUES[kind])
+			hud.note = _defeat
+			hud.prompt = "%s: crawl into bed" % controls.label("attack")
+			if _pressed("attack"):
+				go_to_sleep()
+			return
 		if sim.get_room() > 0:
 			_offer_defeat(controls)
 			return
@@ -1103,7 +1234,7 @@ func _offer_defeat(controls: Node) -> void:
 	if _defeat.is_empty():
 		_defeat = _defeat_lines(kind)
 		var level := farm.get_level()
-		var knew := farm.knows_special(farm.get_held_weapon())
+		var knew := _specials()
 		farm.end_run(sim, true)  # what he keeps is settled now, whatever he does next
 		_say_level(level)
 		_say_special(knew)
@@ -1164,6 +1295,8 @@ func _stake_lines() -> Array:
 		lines.append("The last room. Nothing more down here today")
 	elif next[WorldSim.ENEMY_ROOTMOTHER]:
 		lines.append("Behind the door, further down: the Rootmother")
+	elif next[WorldSim.ENEMY_MILLER]:
+		lines.append("Behind the door, further down: the Miller")
 	else:
 		var foes := []
 		for kind in next.size():
@@ -1211,6 +1344,10 @@ func _offer_peaceful() -> Array:
 		if farm.is_renovated(FarmSim.PROJECT_FORGE):
 			return ["use the forge", _open_anvil.bind(true)]
 		return ["The forge is cold. See the workbench"]
+	if area == FARM and place == BELL:
+		return _offer_bell()
+	if area == FARM and place == MapView.PUMP:
+		return ["The pump waters both fields every morning"]
 	match place:
 		MapView.WORKBENCH:
 			return ["use the workbench", _open_workbench]
@@ -1281,17 +1418,24 @@ func _eat(item: int) -> void:
 
 
 func _open_brewing() -> void:
-	var title := "Barn brewing\nA brew makes %d. Each restores up to %d health; Ben packs one per run.\n%d carrots, %d apples in the bag" % [
-		farm.get_brew_yield(), WorldSim.POTION_HEAL, farm.get_count(FarmSim.CARROT), farm.get_count(FarmSim.APPLE)]
-	menu.open([
-		["Brew health potion   (1 carrot, 1 apple)", _brew_health_potion, true,
-			farm.can_brew_health_potion, FarmSim.HEALTH_POTION],
-		["Leave", func() -> void: pass, true],
-	], title, 240)
+	var title := "Barn brewing\nA brew makes %d. Each restores up to %d health; Ben packs one per run." % [
+		farm.get_brew_yield(), WorldSim.POTION_HEAL]
+	var lines := []
+	for brew in FarmSim.BREW_COUNT:
+		var needs := farm.get_brew(brew)
+		var parts := "%d %s" % [needs.y, Items.NAMES[needs.x].to_lower()]
+		var have := "have %d" % farm.get_count(needs.x)
+		if needs.w:
+			parts += ", %d %s" % [needs.w, Items.NAMES[needs.z].to_lower()]
+			have += ", %d" % farm.get_count(needs.z)
+		lines.append(["Brew health potion   %s   (%s)" % [parts, have], _brew_health_potion.bind(brew), true,
+				farm.can_brew_health_potion.bind(brew), FarmSim.HEALTH_POTION])
+	lines.append(["Leave", func() -> void: pass, true])
+	menu.open(lines, title, 280)
 
 
-func _brew_health_potion() -> void:
-	if farm.brew_health_potion():
+func _brew_health_potion(brew: int) -> void:
+	if farm.brew_health_potion(brew):
 		sfx.play("sizzle")
 		hud.say("+%d health potion%s" % [farm.get_brew_yield(), "s" if farm.get_brew_yield() > 1 else ""])
 
@@ -1305,7 +1449,7 @@ func _collect_eggs() -> void:
 
 func _open_preserving_shed() -> void:
 	var lines := []
-	for recipe: int in [FarmSim.PRESERVE_JAM, FarmSim.PRESERVE_PICKLES]:
+	for recipe: int in range(1, FarmSim.PRESERVE_COUNT):
 		var details := farm.get_preserve_recipe(recipe)
 		var name: String = Items.NAMES[details.z].to_lower()
 		var ingredient: String = Items.NAMES[details.x].to_lower()
@@ -1371,6 +1515,10 @@ func _miller_lines() -> Array:
 
 
 func _offer_cellar() -> Array:
+	if sim.is_raid():
+		if not sim.is_room_clear() or not sim.get_pickups().is_empty():
+			return []
+		return ["home with the spoils", _end_raid.bind(true)]
 	hud.note = _stake_lines() if sim.get_room() > 0 and sim.is_room_clear() else []
 	if _training_boss() and sim.is_room_clear():
 		return ["fight %s again" % ("her" if area == BOSS else "him"), enter.bind(area)]
@@ -1388,6 +1536,19 @@ func _offer_cellar() -> Array:
 	return []
 
 
+## For the training room: what he holds, which special it makes, and his skills.
+func _own_gear() -> void:
+	_training_weapon = farm.get_held_weapon()
+	_training_second = farm.uses_second(_training_weapon)
+	_own_skills()
+
+
+## From the farm to the training room or a boss for practice, with what he has chosen in the bag just now.
+func train(map_name := TRAINING) -> void:
+	_own_gear()
+	enter(map_name)
+
+
 ## What he has learned, on his buttons, as the training room starts with it.
 func _own_skills() -> void:
 	_training_skill = farm.get_skill()
@@ -1399,7 +1560,16 @@ func _own_skills() -> void:
 
 ## The banner: every skill can be tried here before a point is spent, at rank 1 or as either variant.
 func open_tries() -> void:
-	menu.open(trade.tries(_try_skill), "Try a skill, for free", 440)
+	var other := Trade.special_of(_training_weapon, not _training_second)
+	menu.open(trade.tries(_try_skill, ["Special: %s" % other[0], _try_other_special, true]), "Try a skill, for free", 440)
+
+
+## Both specials of every weapon can be tried here.
+func _try_other_special() -> void:
+	_training_second = not _training_second
+	enter(TRAINING)
+	sfx.play("pickup")
+	hud.say("%s: %s" % Trade.special_of(_training_weapon, _training_second))
 
 
 ## skill or active: the one to try alone (0: none), at this variant; all -1: his own again. The waves begin again.
@@ -1505,7 +1675,7 @@ func _react() -> void:
 		var value := events[i + 3]
 		match events[i]:
 			WorldSim.EVENT_SWING:
-				if value == WorldSim.SPECIAL and sim.get_weapon() == WorldSim.WEAPON_SCYTHE:  # a turn of the whirlwind
+				if value == WorldSim.SPECIAL and sim.get_weapon() == WorldSim.WEAPON_SCYTHE:  # a turn of the whirlwind, the reaping arc
 					sfx.play("swing_heavy")
 					_fight_fx.ring(sim.get_player_position(), FightFx.CUT, float(sim.get_swing_reach()) + 4.0, 10, 2.0)
 				elif value >= WorldSim.CUT:  # the skills' quick cuts and the specials' blows, whatever the weapon
@@ -1621,6 +1791,24 @@ func _react() -> void:
 					_fight_fx.burst(point, DUST, 6, 90.0, 3.0)
 				_fight_fx.ring(from, DUST, 40.0, 16, 3.0)
 				_jolt(9.0, 160, 1.0)
+			WorldSim.EVENT_HURL:  # 0: the hammer leaves his hand, 1: it turns round, 2: he catches it
+				sfx.play(["heave", "clonk", "hook"][value])
+				_fight_fx.burst(at, SPARK if value == 1 else DUST, 8, 80.0)
+				if value == 2:
+					_jolt(2.0, 40, 0.5)
+			WorldSim.EVENT_DASH:  # the cut opens on all he passed, from `at` to him
+				var to := sim.get_player_position()
+				sfx.play("swing_heavy", 0.0, 2.0)
+				_fight_fx.dash(at, to)
+				_fight_fx.dust(to, 8, 70.0)
+				_lights.flash((at + to) / 2.0 + FightFx.HEIGHT, FightFx.SPECIAL, 0.7, 10)
+				_jolt(4.0, 70, 0.7)
+			WorldSim.EVENT_PIN:  # against a wall or a post
+				sfx.play("crash", 0.0)
+				_fight_fx.number(at, "pinned", FightFx.SPECIAL)
+				_fight_fx.burst(at, DUST, 14, 110.0, 3.0)
+				_fight_fx.ring(at, FightFx.SPECIAL, 24.0, 12, 2.0)
+				_jolt(6.0, 100, 0.9)
 			WorldSim.EVENT_VAULT:  # value 0: he takes off; 1: he lands behind it
 				sfx.play("thud" if value == 1 else "dodge")
 				_fight_fx.dust(at, 8 if value == 1 else 5, 60.0)
@@ -1639,8 +1827,17 @@ func _react() -> void:
 				_fight_fx.burst(at, SPARK, 8, 60.0)
 				_fight_fx.ring(at, FightFx.CUT, 22.0, 12, 1.5)
 				_jolt(0.0, 25, 0.4)
+			WorldSim.EVENT_SHOOT when value == 1:  # a water snail's jet
+				sfx.play("jet")
+				_fight_fx.burst(at, MillView.FOAM, 8, 70.0, 2.0)
 			WorldSim.EVENT_SHOOT:
 				sfx.play("shoot")
+			WorldSim.EVENT_FLIP:  # out of the race and onto its back: it is open
+				sfx.play("flip")
+				_fight_fx.number(at, "flipped", MillView.OPEN)
+				_fight_fx.burst(at, MillView.FOAM, 18, 110.0, 3.0)
+				_fight_fx.ring(at, MillView.OPEN, 24.0, 12, 2.0)
+				_jolt(4.0, 60, 0.7)
 			WorldSim.EVENT_SHOT_IMPACT:
 				_fight_fx.seed_impact(at, value == 1)
 			WorldSim.EVENT_REFLECT:
@@ -1776,12 +1973,11 @@ func _react() -> void:
 				sfx.play("creak")
 				_fight_fx.burst(at, DUST, 8, 50.0, 3.0)
 			WorldSim.EVENT_ROLL:
-				sfx.play("crank")
+				sfx.play("roll", 0.05)
 				_fight_fx.dust(at, 8, 70.0)
 				_jolt(3.0, 60, 0.5)
 			WorldSim.EVENT_JAM:
-				sfx.play("clonk", 0.0)
-				sfx.play("crash")
+				sfx.play("jam", 0.0)
 				_fight_fx.burst(at, SPARK, 14, 140.0)
 				_fight_fx.burst(at, DUST, 16, 100.0, 4.0)
 				_fight_fx.ring(at, MillView.OPEN, 30.0, 14, 2.5)
@@ -1791,7 +1987,7 @@ func _react() -> void:
 				if _jams == 1:
 					hud.say("Jammed! He strains at the chain: now")
 			WorldSim.EVENT_HAUL:
-				sfx.play("crank")
+				sfx.play("haul", 0.05)
 			WorldSim.EVENT_SPLASH:
 				sfx.play("water", 0.12, -6.0)
 				_fight_fx.burst(at, MillView.FOAM, 8 if value == 0 else 4, 60.0, 2.0)
@@ -1824,7 +2020,9 @@ func _react() -> void:
 				sfx.play("door")
 				var way_on := sim.get_next_map() != ""
 				hud.say("The way on is open" if way_on else "The chest springs open")
-				if area == BOSS:
+				if area == RAID:
+					hud.say("The field is quiet again")
+				elif area == BOSS:
 					hud.say("The Rootmother falls")
 				elif area == MILLER:
 					hud.say("The Miller falls")
@@ -1886,9 +2084,6 @@ func open_menu() -> void:
 	if area == TRAINING:
 		items.append(["Start the training again", enter.bind(TRAINING), true])
 		items.append(["Home to bed" if _sleep_after_training else "Back to the farm", leave_training, true])
-		if OS.is_debug_build() and not _sleep_after_training:
-			items.append(["Debug: fight the Rootmother", enter.bind(BOSS), true])
-			items.append(["Debug: fight the Miller", enter.bind(MILLER), true])
 	elif _training_boss():
 		items.append(["Fight %s again" % ("her" if area == BOSS else "him"), enter.bind(area), true])
 		items.append(["Back to the training", enter.bind(TRAINING), true])
@@ -1896,20 +2091,12 @@ func open_menu() -> void:
 	elif is_peaceful():
 		items.append(["Journal", open_journal, true])
 		if area == FARM:
-			items.append(["Training room", enter.bind(TRAINING), true])
+			items.append(["Training room", train, true])
 	items.append(["Settings", open_settings, true])
 	if is_peaceful():
 		items.append(["Start a new game", _ask_start_over, true])
 	if OS.is_debug_build():
-		if is_peaceful():
-			items.append(["Debug: money and things", farm.cheat, true])
-		else:
-			items.append(["Debug: save replay", save_replay, true])
-		if sim.get_room() == 0:
-			items.append(["Debug: %d enemies" % CROWD, crowd, true])
-		if not is_peaceful() and sim.has_special():
-			items.append(["Debug: fill the special's bar", sim.fill_power, true])
-		items.append(["Debug: show timing", func() -> void: _overlay.visible = not _overlay.visible, true])
+		items.append(["Debug", debug_menu.open, true])
 	items.append(["Quit", func() -> void: get_tree().quit(), true])
 	menu.open(items, "" if area == TRAINING or area in ARENAS else "Saved every morning")
 
@@ -1923,11 +2110,11 @@ func open_settings() -> void:
 
 
 func open_journal() -> void:
-	menu.open([["Close", func() -> void: pass, true], ["People", _open_people, true]], People.goals(farm))
+	menu.open([["Close", func() -> void: pass, true], ["People", _open_people, true]], People.goals(farm), 190, false, true)
 
 
 func _open_people() -> void:
-	menu.open([["Close", func() -> void: pass, true], ["To do", open_journal, true]], People.journal(farm))
+	menu.open([["Close", func() -> void: pass, true], ["To do", open_journal, true]], People.journal(farm), 190, false, true)
 
 
 func _ask_start_over() -> void:
@@ -1974,7 +2161,9 @@ func _unhandled_input(event: InputEvent) -> void:
 	elif OS.is_debug_build() and event is InputEventKey and event.pressed and not event.echo:
 		match event.keycode:
 			KEY_F3:
-				_overlay.visible = not _overlay.visible
+				toggle_timing()
+			KEY_F8 when not (menu.visible or winch.visible or renovation.visible or talk.visible):
+				debug_menu.open()
 			KEY_F5 when sim.get_room() == 0:
 				enter(TRAINING)
 			KEY_F9 when sim.get_room() == 0:
@@ -1994,7 +2183,11 @@ func _notification(what: int) -> void:
 		open_menu()
 
 
-# --- Debugging --------------------------------------------------------------------------
+# --- Debugging (see also DebugMenu) -----------------------------------------------------
+
+func toggle_timing() -> void:
+	_overlay.visible = not _overlay.visible
+
 
 func crowd() -> void:
 	if area != TRAINING:

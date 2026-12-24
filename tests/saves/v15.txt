@@ -1,0 +1,54 @@
+bensfarm 15
+day 7
+money 123
+weapon 1
+held hammer
+well 1
+water 5
+stamina 60
+depth 1
+xp 90
+mastery scythe 400
+mastery hammer 2600
+item carrot_seed 6
+item cabbage_seed 0
+item pepper_seed 2
+item compost 3
+item carrot 4
+item cabbage 1
+item pepper 0
+item ore 4
+item wood 3
+item stone 2
+item egg 2
+item health_potion 2
+item radish_seed 3
+item strawberry_jam 1
+coop_eggs 9
+build 8 24 gate
+build 9 24 coop
+build 10 24 apple_tree
+orchard 10 24 3
+build 11 24 preserving_shed
+preserve jam 8
+plot 5 14 carrot 2 0
+plot 6 14 cabbage 1 0
+plot 7 15 pepper 3 0
+plot 8 15 - 0 1
+plot 9 15 pumpkin 2 1
+plot 10 20 carrot 3 0
+flag arrived
+flag asked_down
+flag footprints
+flag hammer
+flag met_lunch
+flag fixed_fence
+flag fixed_roof
+flag met_marta
+flag skill_bash
+flag skill_ward
+flag use_bash
+flag well_done
+flag winch_parts
+friend marta 7
+end

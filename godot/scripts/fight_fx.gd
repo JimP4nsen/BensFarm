@@ -17,6 +17,7 @@ const OIL_FLAME := Color("ff9a3c")  ## the oiled blade, until it sets a root ali
 const OIL_CORE := Color("ffe28a")
 const FLASH_STEPS := 8
 const MAX_FLASHES := 12
+const DASH_STEPS := 16
 const HEIGHT := Vector2(0, -10)  # things fly this high above the ground
 const MAX_BITS := 240
 const NUMBER_STEPS := 40
@@ -35,6 +36,7 @@ var sim: WorldSim
 var _glow_layer: Node2D
 var _shots := PackedFloat32Array()
 var _flashes: Array[Dictionary] = []  # {at, colour, start}
+var _dashes: Array[Dictionary] = []  # {from, to, start}
 var _bits: Array[Dictionary] = []     # {at, speed, age, life, colour, size}
 var _numbers: Array[Dictionary] = []  # {at, text, age, colour, size}
 var _ghosts: Array[Dictionary] = []   # {at, age}: the trail of a roll
@@ -64,6 +66,7 @@ func clear() -> void:
 	_flashes.clear()
 	_rings.clear()
 	_slashes.clear()
+	_dashes.clear()
 	_states.clear()
 
 
@@ -162,6 +165,8 @@ func _draw() -> void:
 	_draw_guard()
 	_draw_cut()
 	_draw_seeds()
+	_draw_hammer()
+	_draw_dashes()
 	_draw_enemies()
 	for r in _rings:
 		var progress: float = r.age / float(r.life)
@@ -201,7 +206,16 @@ func _advance_ben() -> void:
 		var from := Vector2.from_angle(randf() * TAU) * randf_range(16.0, 24.0) * (1.4 if special else 1.0)
 		_bits.append({at = me + HEIGHT + from, speed = -from * (5.0 if ready else 3.5), age = 0, life = 8,
 			colour = SPECIAL if special else Color.WHITE if ready else CUT, size = 2.0 if special else 1.5, streak = true})
-	if state == WorldSim.STATE_SPECIAL and sim.get_weapon() == WorldSim.WEAPON_SCYTHE and _bits.size() < MAX_BITS:
+	if state == WorldSim.STATE_SPECIAL and sim.is_second_special() and _bits.size() < MAX_BITS:
+		var behind := -sim.get_player_direction()
+		if sim.is_hammer_away():
+			_bits.append({at = sim.get_thrown_hammer() + HEIGHT, speed = Vector2.from_angle(randf() * TAU) * 20.0, age = 0, life = 14,
+				colour = SPECIAL, size = 2.0, streak = false})
+		elif sim.get_weapon() != WorldSim.WEAPON_HAMMER and sim.get_player_timer() >= PlayerView.RUN_STARTS:
+			for side: float in [-6.0, 0.0, 6.0]:  # the wind of the run
+				_bits.append({at = me + HEIGHT + behind * 8.0 + behind.orthogonal() * side, speed = behind * 60.0, age = 0, life = 10,
+					colour = CUT, size = 1.5, streak = true})
+	elif state == WorldSim.STATE_SPECIAL and sim.get_weapon() == WorldSim.WEAPON_SCYTHE and _bits.size() < MAX_BITS:
 		var angle := _steps * 0.5  # the blade's edge leaves a trail all round
 		var edge := me + HEIGHT + Vector2.from_angle(angle) * Vector2(30.0, 18.0)
 		_bits.append({at = edge, speed = Vector2.from_angle(angle + PI / 2.0) * 40.0, age = 0, life = 10,
@@ -335,7 +349,7 @@ func _draw_seed_glow() -> void:
 	var glow := Lights.texture()
 	for i in range(0, _shots.size(), WorldSim.SHOT_STRIDE):
 		var at := Vector2(_shots[i + 1], _shots[i + 2]) + HEIGHT
-		var colour := RETURNED_SEED if _shots[i + 5] > 0.0 else HOSTILE_SEED
+		var colour := RETURNED_SEED if _shots[i + 5] > 0.0 else MillView.FOAM if _shots[i + 6] > 0.0 else HOSTILE_SEED
 		var pulse := 0.5 + 0.5 * sin(_steps * 0.28 + _shots[i] * 0.9)
 		var radius := Vector2.ONE * lerpf(11.0, 14.0, pulse)
 		_glow_layer.draw_texture_rect(glow, Rect2(at - radius, radius * 2.0), false, Color(colour, 0.65))
@@ -359,15 +373,49 @@ func _draw_seed_glow() -> void:
 			Color(flash.colour, 0.95 * (1.0 - progress)))
 
 
+## The thrown hammer turns over and over, above its shadow.
+func _draw_hammer() -> void:
+	if not sim.is_hammer_away():
+		return
+	var at := sim.get_thrown_hammer()
+	var art := PlayerView.WEAPONS[WorldSim.WEAPON_HAMMER]
+	draw_circle(at, 5.0, Color(0, 0, 0, 0.3))
+	draw_set_transform(at + HEIGHT, _steps * 0.55, Vector2.ONE * PlayerView.DETAIL_SCALE)
+	draw_texture(art, -art.get_size() / 2.0)
+	draw_set_transform(Vector2.ZERO)
+
+
+## The dash cut: a line of light where he went, from FightFx.dash.
+func _draw_dashes() -> void:
+	_dashes = _dashes.filter(func(s: Dictionary) -> bool: return _steps - int(s.start) < DASH_STEPS)
+	for s in _dashes:
+		var left := 1.0 - (_steps - int(s.start)) / float(DASH_STEPS)
+		draw_line(s.from + HEIGHT, s.to + HEIGHT, Color(SPECIAL, 0.7 * left), 5.0 * left)
+		draw_line(s.from + HEIGHT, s.to + HEIGHT, Color(Color.WHITE, left), 2.0 * left)
+
+
+func dash(from: Vector2, to: Vector2) -> void:
+	_dashes.append({from = from, to = to, start = _steps})
+
+
 func _draw_seeds() -> void:
 	for i in range(0, _shots.size(), WorldSim.SHOT_STRIDE):
 		var at := Vector2(_shots[i + 1], _shots[i + 2]) + HEIGHT
 		var direction := Vector2(_shots[i + 3], _shots[i + 4])
 		var reflected := _shots[i + 5] > 0.0
-		var colour := RETURNED_SEED if reflected else HOSTILE_SEED
+		var jet := _shots[i + 6] > 0.0
+		var colour := RETURNED_SEED if reflected else MillView.FOAM if jet else HOSTILE_SEED
 		var tail := direction * (16.0 if reflected else 11.0)
 		draw_line(at, at - tail, Color(colour, 0.5), 2.0)
 		draw_line(at, at - tail * 0.55, Color(colour, 0.85), 3.0)
+		if jet:  # a blob of water with drops behind it
+			draw_circle(at, 4.0, Color("2f6f7d"))
+			draw_circle(at, 3.0, colour)
+			draw_circle(at - Vector2(1, 1), 1.0, Color.WHITE)
+			for drop in 3:
+				draw_circle(at - direction * (6.0 + drop * 4.0) + direction.orthogonal() * sin(_steps * 0.5 + drop * 2.0) * 2.0,
+						1.5 - drop * 0.3, Color(colour, 0.8 - drop * 0.2))
+			continue
 		draw_texture_rect(SEED, Rect2(at - Vector2(4, 4), Vector2(8, 8)), false,
 			Color("b8f5ff") if reflected else Color("ffd0b0"))
 		draw_rect(Rect2(at - Vector2(1.5, 1.5), Vector2(2.5, 2.5)), Color("fff3d4"))
@@ -376,7 +424,7 @@ func _draw_seeds() -> void:
 func _draw_enemies() -> void:
 	var enemies := sim.get_enemies()
 	for i in range(0, enemies.size(), WorldSim.ENEMY_STRIDE):
-		if int(enemies[i + 1]) >= WorldSim.WAVE_KINDS:  # the Rootmother's health is in the corner, her roots' at the roots
+		if int(enemies[i + 1]) >= WorldSim.WAVE_KINDS and int(enemies[i + 1]) != WorldSim.ENEMY_SNAIL:  # the Rootmother's health is in the corner, her roots' at the roots
 			continue
 		var at := Vector2(enemies[i + 2], enemies[i + 3]).round()
 		var top := at - Vector2(0, 38 if int(enemies[i + 1]) == WorldSim.ENEMY_CASK else 31)

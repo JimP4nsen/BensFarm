@@ -249,11 +249,49 @@ inline constexpr std::array<Swing, kWeaponCount> kSpecialSwings{{
     {3, 5, 14, 22, 54, 236, 30, 50, speed(280), 0, 8, 0, false, 50},                    // the thrust after the vault
 }};
 
-constexpr const Swing &swing_of(Weapon weapon, int index) {
+// The second special of each weapon, learned at kSecondMastery. The bag chooses which one a full bar makes.
+inline constexpr int kSecondMastery = 6000;
+// Scythe, Reaping arc: one wide cut that pulls what is light a step in, so that the next swings reach all of it. The
+// blade comes from behind: a spud's lid does not help.
+inline constexpr int kReapRoom = 20; // pixels: closer to Ben than this it pulls nobody
+// Hammer, Hammer throw: it flies out and comes back to his hand, and flings what it meets on the way out. He can walk
+// slowly meanwhile; a roll calls it back.
+inline constexpr int kThrowWindup = 12;
+inline constexpr int kThrowReach = 126;
+inline constexpr int kThrowSpeed = px(7);
+inline constexpr int kThrowWidth = 12; // beyond the enemy's radius
+inline constexpr int kThrowMost = 150; // steps, should it never catch up with him
+// Sword, Dash cut: a lunge through the closest one in front to its back, safe on the way. The cut opens when he stops,
+// on all he passed.
+inline constexpr int kDashWindup = 5;
+inline constexpr int kDashSteps = 9;
+inline constexpr int kDashRecover = 12;
+inline constexpr int kDashReach = 90; // looks this far ahead for somebody
+inline constexpr int kDashPast = 34;  // and stops this far beyond its middle
+inline constexpr int kDashPlain = 80;
+inline constexpr int kDashWidth = 14;
+// Spear, Skewer: a run with the spear ahead. The first light one it meets is carried along; a wall or a post ends the
+// run and pins it there (Rooted), otherwise it is thrown off the tip. A heavy one stops him.
+inline constexpr int kSkewerWindup = 8;
+inline constexpr int kSkewerSteps = 18; // of running
+inline constexpr int kSkewerSpeed = px(6);
+inline constexpr int kSkewerTip = 30;   // how far ahead of him he carries it
+inline constexpr int kSkewerRecover = 10;
+inline constexpr int kSkewerBump = 10;  // damage to those it is run into
+inline constexpr int kPinDamage = 24;
+inline constexpr int kPinSteps = 120;
+inline constexpr std::array<Swing, kWeaponCount> kSecondSwings{{
+    {9, 4, 12, 18, 62, 0, 20, 60, -speed(320), 0, 6},                        // the reaping arc
+    {kThrowWindup, 1, 0, 0, kThrowReach, 236, 18, 100, speed(300), 0, 4, 20}, // the thrown hammer (numbers for the views)
+    {kDashWindup, kDashSteps, kDashRecover, 0, kDashReach, 236, 34, 100, speed(120), 0, 8},
+    {kSkewerWindup, kSkewerSteps, kSkewerRecover, 0, 40, 236, 18, 100, speed(280), 0, 5, 20},
+}};
+
+constexpr const Swing &swing_of(Weapon weapon, int index, bool second = false) {
     return index == kCut       ? kCutSwing
            : index == kNotch   ? kNotchSwing
            : index == kWideCut ? kWideCutSwing
-           : index == kSpecial ? kSpecialSwings[static_cast<std::size_t>(weapon)]
+           : index == kSpecial ? (second ? kSecondSwings : kSpecialSwings)[static_cast<std::size_t>(weapon)]
                                : spec(weapon).swings[static_cast<std::size_t>(index)];
 }
 
@@ -282,9 +320,9 @@ inline constexpr int kHitchPoise = 45; // enough to stop a cask that is rolling
 inline constexpr int kHitchArrive = 20;
 
 // --- Enemies ---------------------------------------------------------------------
-enum class EnemyKind : std::uint8_t { Turnip = 0, Cask, Onion, Puffball, Spud, Root, Rootmother, Snag, Miller, Stone };
-inline constexpr int kEnemyKindCount = 10;
-inline constexpr int kWaveKinds = 5; // the first kinds come in waves; the others are roots and what they grow from
+enum class EnemyKind : std::uint8_t { Turnip = 0, Cask, Onion, Puffball, Spud, Root, Rootmother, Snag, Miller, Stone, Snail };
+inline constexpr int kEnemyKindCount = 11;
+inline constexpr int kWaveKinds = 5; // the first kinds come in waves anywhere; the others are roots, bosses, and the Mill's water snail
 
 struct EnemySpec {
     int health, poise, radius;
@@ -323,6 +361,9 @@ inline constexpr std::array<EnemySpec, kEnemyKindCount> kEnemies{{
     {200, 1000, 18, 8, 8, 0, true, 50, 30, 1, 40, 0, 16, 0, true},
     // His grindstone, on its chain: it cannot be hurt. damage: when it rolls over Ben.
     {1, 1000, 12, 8, 8, 0, true, 0, 0, 0, 0, 0, 26, 0, true},
+    // The water snail: sits in the race, clings to its floor and spits. In the water its shell stops everything; the
+    // rope of somebody who stands dry pulls it out and onto its back (Stunned).
+    {60, 24, 9, 6, 6, speed(30), false, 150, 44, 1, 40, 0, 9, 110},
 }};
 constexpr const EnemySpec &spec(EnemyKind kind) { return kEnemies[static_cast<std::size_t>(kind)]; }
 
@@ -406,6 +447,10 @@ inline constexpr int kFurrowSpeed = speed(54);
 inline constexpr int kFurrowSteps = 300;    // until it has drained
 inline constexpr int kFloodFurrowSteps = 900;
 inline constexpr int kMaxFurrows = 3;
+// The water snail (see kEnemies). It keeps this far from Ben, as far as its water goes, and its jet pushes him.
+inline constexpr int kSnailNear = 60;
+inline constexpr int kSnailFar = 110;
+inline constexpr int kJetPush = speed(420); // a blow of anything else: 260
 
 // --- Waves of the training room ----------------------------------------------------
 inline constexpr int kWavePause = 100;
@@ -416,6 +461,7 @@ struct Wave {
     int turnips, casks, onions;
     int puffballs = 0;
     int spuds = 0;
+    int snails = 0; // only where there is water: they come up in the race
 };
 // The new kinds come up with few others around them, so that there is time to learn them.
 inline constexpr std::array<Wave, 9> kWaves{{{3, 0, 0}, {5, 0, 0}, {3, 0, 2}, {2, 1, 0}, {4, 1, 2}, {5, 2, 1},
@@ -438,17 +484,18 @@ constexpr Wave practice_wave(EnemyKind kind, int wave) {
     case EnemyKind::Rootmother:
     case EnemyKind::Snag:
     case EnemyKind::Miller:
-    case EnemyKind::Stone: w.turnips = count; break; // they do not come in waves
+    case EnemyKind::Stone:
+    case EnemyKind::Snail: w.turnips = count; break; // they do not come in waves
     }
     return w;
 }
 
 // --- The cellar: floors of rooms one after the other, each room with its waves -------------
-// Each floor teaches something (todo.md, M5b): 1 turnips, onions and casks; 2 spuds and puffballs; 3 a root in
-// the floor that grows back unless it burns; 4 two roots that must cross, and a fight for supplies; 5 the
-// Rootmother. Returning from the last room of floors 1 to 3 opens the next one; clearing floor 4 opens the fifth
+// Each floor teaches something (todo.md, M5b): 1 turnips, onions and casks; 2 spuds and puffballs; 3 all
+// of them, stronger; 4 the same and a fight for supplies; 5 the Rootmother. Roots that lash are hers alone: no
+// other floor has any. Returning from the last room of floors 1 to 3 opens the next one; clearing floor 4 opens the fifth
 // at once, and its door leads straight down to her.
-inline constexpr int kRoomWaves = 2; // at most
+inline constexpr int kRoomWaves = 3; // at most (rooms of the cellar have two, a night raid three)
 inline constexpr int kMaxRooms = 3;
 inline constexpr int kFloorCount = 5;
 // Percent more for each level of strength, and one more enemy that may attack at the same time.
@@ -460,8 +507,8 @@ struct Room {
     const char *map;                  // godot/maps/<map>.txt
     int waves = 0;                    // 0: the room is clear when what waits in it is gone
     std::array<Wave, kRoomWaves> wave{};
-    int roots = 0;                    // roots that wait in the floor ('^' one each, '=' all of them braided)
-    bool boss = false;                // the Rootmother waits here
+    int roots = 0;                    // snags in the floor ('^' one each, '=' all of them braided); no floor has any
+    bool boss = false;                // the Rootmother waits here, or the Miller
     std::array<int, 2> food{};        // carrots and peppers in its chest, besides the ore and compost
 };
 struct Floor {
@@ -482,18 +529,41 @@ inline constexpr std::array<Floor, kFloorCount> kFloors{{
     }}},
     {2, 3, {{
         {"cellar_1", 2, {{{1, 0, 1, 1, 1}, {0, 1, 1, 0, 2}}}},
-        {"roots_1", 0, {}, 1}, // a quiet room: the root alone, and one brazier
+        {"cellar_2", 2, {{{1, 0, 1, 1, 1}, {1, 1, 0, 1, 1}}}},
         {"cellar_3", 2, {{{0, 2, 1, 2, 2}, {0, 3, 2, 1, 3}}}},
     }}},
     {2, 2, {{
-        {"roots_2", 0, {}, 2}, // two roots that must cross; posts to get out of their way
+        {"cellar_4", 2, {{{2, 1, 0, 1, 1}, {1, 1, 1, 1, 1}}}},
         {"larder", 2, {{{2, 1, 1, 1, 0}, {1, 1, 1, 1, 2}}}, 0, false, {2, 1}},
     }}},
     {0, 1, {{
         {"rootmother", 0, {}, 0, true},
     }}},
 }};
-constexpr const Floor &floor_spec(int depth) { return kFloors[static_cast<std::size_t>(depth)]; }
+
+// The Drowned Mill, a dungeon of its own beside the cellar (Setup::dungeon), open once the story says so. Floor 1:
+// the race, its beams and the first water snails; 2: more water, and the snails between the others; 3: the Miller.
+// It opens floor by floor as the cellar does. Its rooms stay in order.
+enum class Dungeon : std::uint8_t { Cellar = 0, Mill };
+inline constexpr int kDungeonCount = 2;
+inline constexpr int kMillFloorCount = 3;
+inline constexpr std::array<Floor, kMillFloorCount> kMillFloors{{
+    {1, 2, {{
+        {"mill_1", 2, {{{2, 0, 0, 0, 0, 1}, {2, 0, 1, 0, 0, 2}}}},
+        {"mill_2", 2, {{{3, 0, 0, 0, 1, 1}, {1, 1, 1, 0, 0, 2}}}},
+    }}},
+    {2, 2, {{
+        {"mill_3", 2, {{{2, 0, 1, 1, 0, 2}, {1, 1, 0, 1, 1, 2}}}},
+        {"mill_4", 2, {{{2, 1, 0, 0, 1, 2}, {1, 1, 1, 1, 1, 3}}}},
+    }}},
+    {0, 1, {{
+        {"miller", 0, {}, 0, true},
+    }}},
+}};
+constexpr int floor_count(Dungeon dungeon) { return dungeon == Dungeon::Mill ? kMillFloorCount : kFloorCount; }
+constexpr const Floor &floor_spec(int depth, Dungeon dungeon = Dungeon::Cellar) {
+    return dungeon == Dungeon::Mill ? kMillFloors[static_cast<std::size_t>(depth)] : kFloors[static_cast<std::size_t>(depth)];
+}
 // Hand-made layouts for the rooms that hold only waves. Once a floor is passed, its later runs shuffle them (see
 // room_map in farm.h): what waits in a room stays in the order of kFloors, so every floor still introduces before
 // it combines; only the walls, posts and gates around it change. Each has a door ('d') in its top wall, which
@@ -503,13 +573,24 @@ inline constexpr std::array<const char *, 5> kLayouts{"cellar_1", "cellar_2", "c
 constexpr bool shuffles(const Room &room) {
     return room.waves > 0 && room.roots == 0 && !room.boss && room.food[0] + room.food[1] == 0;
 }
+// Night raids on the field, by strength: that of the first three floors (Setup::raid, with the depth).
+inline constexpr int kRaidCount = 3;
+inline constexpr std::array<Room, kRaidCount> kRaids{{
+    {"raid", 3, {{{3, 0, 0}, {3, 0, 1}, {4, 1, 1}}}},
+    {"raid", 3, {{{3, 0, 1}, {2, 1, 0, 1}, {2, 1, 1, 1, 1}}}},
+    {"raid", 3, {{{3, 0, 1, 1}, {1, 1, 1, 1, 1}, {2, 2, 1, 1, 1}}}},
+}};
 // room: from 1. Nothing outside the floor's rooms.
-constexpr const Room *room_spec(int depth, int room) {
-    if (depth < 0 || depth >= kFloorCount || room < 1 || room > floor_spec(depth).rooms) return nullptr;
-    return &floor_spec(depth).room[static_cast<std::size_t>(room - 1)];
+constexpr const Room *room_spec(int depth, int room, Dungeon dungeon = Dungeon::Cellar) {
+    if (depth < 0 || depth >= floor_count(dungeon) || room < 1 || room > floor_spec(depth, dungeon).rooms) return nullptr;
+    return &floor_spec(depth, dungeon).room[static_cast<std::size_t>(room - 1)];
 }
 inline constexpr int kBossFloor = kFloorCount - 1;
 inline constexpr int kLastTeachingFloor = 2; // returning from its last room opens the next floor; after it, clearing does
+// The same for either dungeon: the last floor is the boss's, and clearing the one before it opens that at once.
+constexpr int boss_floor(Dungeon dungeon) { return floor_count(dungeon) - 1; }
+constexpr int last_teaching_floor(Dungeon dungeon) { return boss_floor(dungeon) - 2; }
+static_assert(boss_floor(Dungeon::Cellar) == kBossFloor && last_teaching_floor(Dungeon::Cellar) == kLastTeachingFloor);
 
 // What Ben brings home.
 enum class Loot : std::uint8_t { Ore = 0, Compost };
@@ -530,13 +611,15 @@ inline constexpr std::array<Drop, kEnemyKindCount> kDrops{{
     {Loot::Ore, 10000, 4}, // a snag, when its last root burns
     {Loot::Ore, 0, 0},
     {Loot::Ore, 0, 0},
+    {Loot::Ore, 10000, 1},
 }};
 // Experience for each kind that falls (a root: when it burns away), whatever the floor.
-inline constexpr std::array<int, kEnemyKindCount> kXp{2, 6, 3, 4, 4, 3, 60, 12, 80, 0};
+inline constexpr std::array<int, kEnemyKindCount> kXp{2, 6, 3, 4, 4, 3, 60, 12, 80, 0, 5};
 
 inline constexpr std::array<int, kLootCount> kChest{4, 2}; // in the last room
 inline constexpr int kDepthOre = 2; // more in the chest for each level
-constexpr int chest(Loot kind, int depth) {
+constexpr int chest(Loot kind, int depth, Dungeon dungeon = Dungeon::Cellar) {
+    if (dungeon == Dungeon::Mill) depth += kBossFloor - 1; // the Mill goes on where the cellar's chests end
     return kChest[static_cast<std::size_t>(kind)] + (kind == Loot::Ore ? depth * kDepthOre : 0);
 }
 

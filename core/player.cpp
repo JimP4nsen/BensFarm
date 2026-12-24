@@ -129,7 +129,8 @@ Vec World::aim_help(Vec dir, int range, int cos_limit, bool *found, bool rope) c
     Vec best = dir;
     for (const Enemy &e : enemies_) {
         const bool leaves = rope && e.kind == EnemyKind::Rootmother && e.health == 1 && e.state == EnemyState::Chase;
-        if (!leaves && (!vulnerable(e) || (rope && spec(e.kind).anchored))) continue;
+        const bool closed = rope && shelled(e); // in its shell the rope catches it all the same
+        if (!leaves && !closed && (!vulnerable(e) || (rope && spec(e.kind).anchored))) continue;
         const Vec to = body_point(e, player_.pos()) - player_.pos();
         const int distance = length(to) - px(spec(e.kind).radius);
         if (distance <= closest && !to.zero() && cosine(dir, to) >= cos_limit) {
@@ -234,16 +235,20 @@ void World::apply_swing(const Swing &swing) {
         // off, also through a spud's lid. Earlier it is an ordinary blow.
         // The flurry breaks it off at any time of the windup, and goes through a spud's lid.
         const bool late = e.timer > spec(e.kind).windup - kAimLockSteps || swing.breaks;
-        if (swing.interrupt && e.state == EnemyState::Windup && !spec(e.kind).anchored && late) {
+        const bool closed = shelled(e);
+        if (swing.interrupt && e.state == EnemyState::Windup && !spec(e.kind).anchored && late && !closed) {
             poise = std::max(poise, spec(e.kind).poise - e.poise_lost);
             event(EventType::Interrupt, e.pos());
         } else if (swing.breaks && e.kind == EnemyKind::Spud) {
             poise = std::max(poise, spec(e.kind).poise - e.poise_lost);
         }
-        const Vec knock = with_length(away.zero() ? player_.dir : away, swing.knock);
+        int push = swing.knock;
+        // Pulled in, but not into him: a push fades out after 16/3 of its first step.
+        if (push < 0) push = -std::clamp((length(away) - px(kReapRoom)) * 3 / 16, 1, -push);
+        const Vec knock = with_length(away.zero() ? player_.dir : away, push);
         damage = critical(damage, e, poise, knock);
         hit_enemy(e, strength(damage), poise, knock);
-        landed(player_.swing, damage);
+        if (!closed) landed(player_.swing, damage); // a shell teaches him nothing
         if (player_.swing == kNotch && e.health > 0) {
             const Variant v = setup_.variant(Active::Bleed);
             bleed(e, v == Variant::A ? kDeepBleedSteps : kBleedSteps, v == Variant::B);
@@ -280,6 +285,11 @@ void World::end_hitch(bool landed) {
     if (Enemy *e = find_enemy(player_.hooked); e && e->state == EnemyState::Hooked) {
         set_enemy_state(*e, EnemyState::Stagger);
         e->timer = kStaggerSteps - kHitchStagger; // longer than usual: time for a swing
+        // Somebody who stands dry has pulled the snail out of the race: it lies on its back.
+        if (e->kind == EnemyKind::Snail && landed && !player_.wet) {
+            set_enemy_state(*e, EnemyState::Stunned);
+            event(EventType::Flip, e->pos());
+        }
     }
     player_.hitch_pause = kHitchPause;
     player_.land = {};
@@ -394,7 +404,19 @@ bool World::special_held() const {
     return player_.state == PlayerState::Charge && special_ready() && player_.timer >= weapon().charge + kSpecialHold;
 }
 
+bool World::special_is(Weapon weapon, bool second) const {
+    return player_.state == PlayerState::Special && setup_.held == weapon && setup_.second == second;
+}
+
 int World::special_steps() const {
+    if (setup_.second) {
+        switch (setup_.held) {
+        case Weapon::Scythe: return 0; // one cut
+        case Weapon::Hammer: return kThrowWindup + 2 * px(kThrowReach) / kThrowSpeed; // about: until it is caught
+        case Weapon::Sword: return kDashWindup + kDashSteps + kDashRecover;
+        case Weapon::Spear: return kSkewerWindup + kSkewerSteps + kSkewerRecover;
+        }
+    }
     switch (setup_.held) {
     case Weapon::Scythe: return kWhirlSteps;
     case Weapon::Hammer: return kQuakeSteps;
@@ -417,28 +439,36 @@ void World::start_special(const Input &input, Vec move) {
     p.power = 0;
     attack_buffer_ = 0;
     const Weapon held = setup_.held;
-    const int range = held == Weapon::Spear ? kVaultReach : swing_spec(kSpecial).reach + kAimHelpExtra;
+    const bool second = setup_.second;
+    const int range = held == Weapon::Spear && !second ? kVaultReach : swing_spec(kSpecial).reach + kAimHelpExtra;
     p.dir = aim_help(aim(input, move), range, kAimHelpCos);
     p.facing = facing_of(p.dir, p.facing);
     event(EventType::Special, p.pos(), static_cast<int>(held));
-    if (held == Weapon::Sword) {
-        p.cuts = kFlurryCuts - 1;
+    if (held == (second ? Weapon::Scythe : Weapon::Sword)) { // the reaping arc, the flurry
+        p.cuts = second ? 0 : kFlurryCuts - 1;
         start_cut(kSpecial);
         return;
     }
     p.swing = kSpecial;
+    p.mark = p.pos();
+    p.back = false;
+    p.skewered = 0;
     set_player_state(PlayerState::Special);
-    if (held != Weapon::Spear) return;
-    // Over the closest one in front, to land a little beyond it; with nobody there, a plain leap.
-    int far = px(kVaultPlain);
-    int closest = px(kVaultReach) + 1;
+    if (held != (second ? Weapon::Sword : Weapon::Spear)) return;
+    // Over the closest one in front, or through it, to land a little beyond it; with nobody there, a plain leap.
+    int far = px(second ? kDashPlain : kVaultPlain);
+    int closest = px(second ? kDashReach : kVaultReach) + 1;
     for (const Enemy &e : enemies_) {
         if (e.health <= 0 || e.state == EnemyState::Emerge) continue;
         const Vec to = e.pos() - p.pos();
         const int edge = length(to) - px(spec(e.kind).radius);
         if (edge >= closest || to.zero() || cosine(p.dir, to) < kAimHelpCos) continue;
         closest = edge;
-        far = length(to) + px(kVaultPast);
+        far = length(to) + px(second ? kDashPast : kVaultPast);
+    }
+    if (second) {
+        p.leap = with_length(p.dir, far / kDashSteps);
+        return;
     }
     p.leap = with_length(p.dir, far / kVaultSteps);
     event(EventType::Vault, p.pos());
@@ -446,6 +476,15 @@ void World::start_special(const Input &input, Vec move) {
 
 void World::step_special(Vec move) {
     Player &p = player_;
+    if (setup_.second) {
+        switch (setup_.held) {
+        case Weapon::Scythe: break; // the reaping arc is a cut: never here
+        case Weapon::Hammer: step_throw(move); break;
+        case Weapon::Sword: step_dash(); break;
+        case Weapon::Spear: step_skewer(); break;
+        }
+        return;
+    }
     switch (setup_.held) {
     case Weapon::Scythe: // the whirlwind: a turn all round every so often, and he can walk with it
         if (try_dodge(move)) return;
@@ -490,11 +529,7 @@ void World::step_quake() {
     }
     const int run = std::min(p.crack, px((p.timer - kQuakeWindup + 1) * kQuakeSpeed));
     const Vec end = p.pos() + with_length(p.dir, run);
-    std::erase_if(crates_, [&](const Crate &crate) {
-        if (length(crate.at - closest_on_line(p.pos(), end, crate.at)) > px(kQuakeWidth + 7)) return false;
-        break_crate(crate);
-        return true;
-    });
+    smash_crates(p.pos(), end, kQuakeWidth);
     for (Enemy &e : enemies_) {
         if (e.last_swing == swings_ || e.health <= 0 || e.state == EnemyState::Emerge) continue;
         const Vec at = body_point(e, p.pos());
@@ -506,6 +541,159 @@ void World::step_quake() {
         hit_enemy(e, strength(damage), swing.poise, knock);
         landed(kSpecial, damage);
         if (e.health > 0 && !spec(e.kind).heavy && !e.knock.zero()) e.flung = swing.fling;
+    }
+}
+
+void World::smash_crates(Vec from, Vec to, int width) {
+    std::erase_if(crates_, [&](const Crate &crate) {
+        if (length(crate.at - closest_on_line(from, to, crate.at)) > px(width + 7)) return false;
+        break_crate(crate);
+        return true;
+    });
+}
+
+void World::strike_line(Vec from, Vec to, int width, Vec knock) {
+    const Swing &swing = swing_spec(kSpecial);
+    smash_crates(from, to, width);
+    for (Enemy &e : enemies_) {
+        if (e.last_swing == swings_ || e.health <= 0 || e.state == EnemyState::Emerge) continue;
+        const Vec at = body_point(e, from);
+        if (length(at - closest_on_line(from, to, at)) > px(width + spec(e.kind).radius)) continue;
+        e.last_swing = swings_;
+        const bool closed = shelled(e);
+        const int damage = critical(swing.damage, e, swing.poise, knock);
+        hit_enemy(e, strength(damage), swing.poise, knock);
+        if (!closed) landed(kSpecial, damage);
+        if (swing.fling > 0 && !player_.back && e.health > 0 && !spec(e.kind).heavy && !e.knock.zero()) e.flung = swing.fling;
+        freeze(swing.stop);
+    }
+}
+
+void World::step_throw(Vec move) {
+    Player &p = player_;
+    if (try_dodge(move)) return; // and it is back in his hand
+    if (p.timer < kThrowWindup) return;
+    if (p.timer == kThrowWindup) {
+        ++swings_;
+        p.mark = p.pos();
+        p.leap = with_length(p.dir, kThrowSpeed);
+        p.crack = length(ahead(kThrowReach) - p.pos());
+        event(EventType::Hurl, p.pos());
+        return;
+    }
+    walk(move, kWhirlSpeed);
+    const Vec from = p.mark;
+    if (!p.back) {
+        p.mark = p.mark + p.leap;
+        p.crack -= kThrowSpeed;
+        strike_line(from, p.mark, kThrowWidth, with_length(p.leap, swing_spec(kSpecial).knock));
+        if (p.crack <= 0) { // a wall, or as far as he can throw it
+            p.back = true;
+            ++swings_; // it hits once more on the way back
+            event(EventType::Hurl, p.mark, 1);
+        }
+        return;
+    }
+    const Vec home = p.pos() - p.mark;
+    if (length(home) <= kThrowSpeed || p.timer >= kThrowMost) {
+        event(EventType::Hurl, p.pos(), 2);
+        set_player_state(PlayerState::Walk);
+        return;
+    }
+    p.mark = p.mark + with_length(home, kThrowSpeed);
+    strike_line(from, p.mark, kThrowWidth, with_length(home, swing_spec(kSpecial).knock / 3));
+}
+
+void World::step_dash() {
+    Player &p = player_;
+    if (p.timer <= kDashWindup) return;
+    if (p.timer <= kDashWindup + kDashSteps) {
+        move_player(p.leap);
+        if (p.timer < kDashWindup + kDashSteps) return;
+        ++swings_;
+        const Vec way = p.pos() - p.mark;
+        event(EventType::Dash, p.mark, length(way) / kSub);
+        strike_line(p.mark, p.pos(), kDashWidth, with_length(way.zero() ? p.dir : -way, swing_spec(kSpecial).knock));
+        p.dir = -p.dir; // he turns to them: the next blow meets their backs
+        p.facing = facing_of(p.dir, p.facing);
+        p.safe = std::max(p.safe, kDashRecover / 2);
+        return;
+    }
+    if (p.timer >= special_steps()) set_player_state(PlayerState::Walk);
+}
+
+void World::step_skewer() {
+    Player &p = player_;
+    const Swing &swing = swing_spec(kSpecial);
+    const int run_ends = kSkewerWindup + kSkewerSteps;
+    if (p.timer <= kSkewerWindup) {
+        if (p.timer == kSkewerWindup) ++swings_;
+        return;
+    }
+    if (p.timer > run_ends) {
+        if (p.timer >= special_steps()) set_player_state(PlayerState::Walk);
+        return;
+    }
+    const auto stop = [&] { p.timer = run_ends; }; // only the recovery is left
+    const bool free = move_player(with_length(p.dir, kSkewerSpeed));
+    const Vec tip = p.pos() + with_length(p.dir, px(kSkewerTip));
+    smash_crates(p.pos(), tip, 8);
+    Enemy *carried = p.skewered ? find_enemy(p.skewered) : nullptr;
+    if (p.skewered && (!carried || carried->health <= 0)) { // it did not live to see the wall: the next one, then
+        p.skewered = 0;
+        carried = nullptr;
+    }
+    if (!carried) {
+        for (Enemy &e : enemies_) {
+            if (e.last_swing == swings_ || e.health <= 0 || e.state == EnemyState::Emerge) continue;
+            const Vec at = body_point(e, p.pos());
+            if (length(at - closest_on_line(p.pos(), tip, at)) > px(6 + spec(e.kind).radius)) continue;
+            e.last_swing = swings_;
+            const bool fixed = spec(e.kind).heavy || spec(e.kind).anchored || shelled(e);
+            const bool closed = shelled(e);
+            const Vec knock = with_length(p.dir, fixed ? swing.knock : 0);
+            const int damage = critical(swing.damage, e, swing.poise, p.dir);
+            hit_enemy(e, strength(damage), swing.poise, knock);
+            if (!closed) landed(kSpecial, damage);
+            freeze(swing.stop);
+            if (fixed) {
+                stop();
+                return;
+            }
+            if (e.health <= 0) continue;
+            p.skewered = e.id;
+            carried = &e;
+            break;
+        }
+    }
+    if (!carried) {
+        if (!free) stop();
+        return;
+    }
+    // On the tip: held off balance, and moved along until something solid is in the way.
+    set_enemy_state(*carried, EnemyState::Stagger);
+    carried->knock = {};
+    const bool open = move_enemy(*carried, tip - carried->pos());
+    for (Enemy &e : enemies_) { // those it is run into
+        if (e.last_swing == swings_ || e.health <= 0 || e.state == EnemyState::Emerge || spec(e.kind).anchored) continue;
+        const Vec to = e.pos() - carried->pos();
+        if (length(to) > px(spec(e.kind).radius + spec(carried->kind).radius)) continue;
+        e.last_swing = swings_;
+        hit_enemy(e, strength(kSkewerBump), 30, with_length(to.zero() ? p.dir : to, speed(220)));
+    }
+    if (!open || !free) {
+        event(EventType::Pin, carried->pos());
+        hit_enemy(*carried, strength(kPinDamage), 0, {});
+        landed(kSpecial, kPinDamage);
+        if (carried->health > 0) {
+            set_enemy_state(*carried, EnemyState::Rooted);
+            carried->hold = kPinSteps;
+        }
+        freeze(8);
+        stop();
+    } else if (p.timer == run_ends) { // off the tip, into whoever is behind it
+        carried->knock = with_length(p.dir, swing.knock);
+        carried->flung = swing.fling;
     }
 }
 
@@ -729,7 +917,7 @@ void World::eat(int pressed) {
 void World::hurt_player(int damage, Vec push, EnemyKind by, Enemy *who) {
     Player &p = player_;
     const bool rolls = p.state == PlayerState::Dodge && p.timer <= kDodgeSafeSteps;
-    const bool vaults = p.state == PlayerState::Special && setup_.held == Weapon::Spear;
+    const bool vaults = special_is(Weapon::Spear, false) || (special_is(Weapon::Sword, true) && p.timer <= kDashWindup + kDashSteps);
     if (p.safe > 0 || rolls || vaults || p.state == PlayerState::Fly || p.state == PlayerState::Dead) return;
     if (p.guard > 0) { // Ward: braced
         p.guard = 0;

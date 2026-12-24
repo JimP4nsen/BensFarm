@@ -10,15 +10,6 @@ var _door := Vector2.ZERO
 var _shelves: Array[Vector2] = []
 var _braziers: Array[Vector2] = []
 var _falloff := _make_falloff()
-var _wall_shadow := GradientTexture2D.new()
-
-
-func _init() -> void:
-	_wall_shadow.gradient = Gradient.new()
-	_wall_shadow.gradient.colors = [Color(1, 1, 1, 1), Color(1, 1, 1, 0)]
-	_wall_shadow.width = 2
-	_wall_shadow.height = 16
-	_wall_shadow.fill_to = Vector2(0, 1)
 
 
 func place(tile: String, sprite: Sprite2D) -> void:
@@ -36,23 +27,7 @@ func place(tile: String, sprite: Sprite2D) -> void:
 			sprite.set_meta("contact_size", Vector2.ZERO)  # the wall mount has its own shadow
 
 
-func draw(canvas: CanvasItem, atlas: Texture2D, size: Vector2i) -> void:
-	var wall_foot := _door.y
-	var top := wall_foot - 2.5 * TILE
-	var inside_width := (size.x - 2) * TILE
-	canvas.draw_texture_rect(_wall_shadow, Rect2(TILE, wall_foot - 0.5, inside_width, 8),
-		false, Color("17131e", 0.59))
-	var inside_bottom := (size.y - 1) * TILE
-	var inside_height := inside_bottom - top
-	for wall: Vector2 in [Vector2(TILE, top), Vector2((size.x - 1) * TILE, top)]:
-		var left := wall.x == TILE
-		canvas.draw_set_transform(wall, -PI / 2 if left else PI / 2)
-		canvas.draw_texture_rect(_wall_shadow, Rect2(-inside_height if left else 0.0, 0, inside_height, 9),
-			false, Color("17131e", 0.45))
-	canvas.draw_set_transform(Vector2(TILE, inside_bottom), 0.0, Vector2(1, -1))
-	canvas.draw_texture_rect(_wall_shadow, Rect2(0, 0, inside_width, 7), false, Color("17131e", 0.45))
-	canvas.draw_set_transform(Vector2.ZERO)
-
+func draw(canvas: CanvasItem, atlas: Texture2D) -> void:
 	for feet in _shelves:
 		_draw_shelf(canvas, feet)
 	for feet in _braziers:

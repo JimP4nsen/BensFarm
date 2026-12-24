@@ -44,6 +44,7 @@ const FALL_STEPS := 12  # from the last hit until he lies on the ground
 const VAULT_HEIGHT := 18.0
 const QUAKE_RAISED := 16.0 / 50.0  # the hammer is up for this share of the quake (kQuakeWindup of kQuakeSteps)
 const WHIRL_TURN_STEPS := 3
+const RUN_STARTS := 6  # steps into the dash cut and the skewer: until then he gathers himself
 const SPIN := [WorldSim.FACING_DOWN, WorldSim.FACING_RIGHT, WorldSim.FACING_UP, WorldSim.FACING_LEFT]
 ## Where the weapon is held, in pixels of the frame: per facing, columns 1 to 10.
 const HANDS := [
@@ -68,13 +69,19 @@ var _in_cellar: bool
 var _body := Sprite2D.new()
 var _weapon := Sprite2D.new()
 var _water := Node2D.new()
+var _scarf := Line2D.new()
 var _pouring := 0  # steps left
 var _pour_facing := 0
 var _pour_at := Vector2.ZERO
+var _idle_steps := 0
 
 
 func _init(in_cellar := false) -> void:
 	_in_cellar = in_cellar
+	_scarf.width = 2.0
+	_scarf.default_color = Color("a33425")
+	_scarf.hide()
+	add_child(_scarf)
 	_body.centered = false
 	_body.scale = Vector2.ONE * DETAIL_SCALE
 	add_child(_body)
@@ -105,12 +112,20 @@ func show_state(sim: WorldSim) -> void:
 	var state := sim.get_player_state()
 	var facing := sim.get_player_facing()
 	if state == WorldSim.STATE_SPECIAL:
-		if sim.get_weapon() == WorldSim.WEAPON_SCYTHE:  # the whirlwind turns him round and round
+		if sim.is_second_special():
+			pass  # they stay on the ground, and look where they go
+		elif sim.get_weapon() == WorldSim.WEAPON_SCYTHE:  # the whirlwind turns him round and round
 			facing = SPIN[(_steps / WHIRL_TURN_STEPS) % SPIN.size()]
 		elif sim.get_weapon() == WorldSim.WEAPON_SPEAR:  # up over it and down behind it
 			position.y -= roundf(VAULT_HEIGHT * sin(PI * sim.get_player_progress()))
 	_walked = _walked + WALK_FPS / Engine.physics_ticks_per_second if sim.is_player_moving() else 0.0
 	var pose := _pose(sim, state)
+	_idle_steps = _idle_steps + 1 if pose < 0 and not sim.is_player_moving() else 0
+	_scarf.visible = pose < 0 and sim.is_player_moving() and facing in [WorldSim.FACING_LEFT, WorldSim.FACING_RIGHT]
+	if _scarf.visible:
+		var side := 1.0 if facing == WorldSim.FACING_LEFT else -1.0
+		_scarf.points = PackedVector2Array([Vector2(side * 4, -19), Vector2(side * 10, -20),
+			Vector2(side * 15, roundf(-20 + sin(_steps * 0.44) * 2.5))])
 	_pouring = maxi(0, _pouring - 1) if pose < 0 else 0
 	_water.queue_redraw()
 	if _pouring > 0:
@@ -120,6 +135,10 @@ func show_state(sim: WorldSim) -> void:
 	else:
 		_show_frame(FIGHT, FIGHT_FRAMES, Vector2i(pose, facing))
 		_body.offset.x -= _shift(state, facing)
+	var stretch := 0.0
+	if _idle_steps > 270 and _pouring == 0:
+		stretch = sin(PI * minf(fposmod(_idle_steps - 270, 330) / 42.0, 1.0))
+	_body.scale = Vector2(1.0 - 0.035 * stretch, 1.0 + 0.055 * stretch) * DETAIL_SCALE
 	# Safe after a hit: blinks.
 	var blinks := sim.is_player_safe() and state != WorldSim.STATE_DEAD and state != WorldSim.STATE_FLY
 	modulate.a = 0.45 if blinks and _steps % 8 < 4 else 1.0
@@ -176,6 +195,8 @@ static func _pose(sim: WorldSim, state: int) -> int:
 		WorldSim.STATE_BASH:  # a shoulder first
 			return POSES_ROLL[0]
 		WorldSim.STATE_SPECIAL:  # the whirlwind and the quake swing big; the vault holds on to the spear
+			if sim.is_second_special():
+				return _second_pose(sim)
 			match sim.get_weapon():
 				WorldSim.WEAPON_SCYTHE:
 					return POSE_BIG_SWING + 1
@@ -193,6 +214,13 @@ static func _pose(sim: WorldSim, state: int) -> int:
 		WorldSim.STATE_DEAD:
 			return POSE_HURT if sim.get_player_timer() < FALL_STEPS else POSE_DOWN
 	return -1
+
+
+## The second specials: the hammer is raised and let go, the sword and the spear are held ahead in a run.
+static func _second_pose(sim: WorldSim) -> int:
+	if sim.get_weapon() == WorldSim.WEAPON_HAMMER:
+		return POSE_BIG_SWING + 2 if sim.is_hammer_away() else POSE_CHARGE
+	return POSE_CHARGE if sim.get_player_timer() < RUN_STARTS else POSE_BIG_SWING + 1
 
 
 static func _shift(state: int, facing: int) -> float:
@@ -218,6 +246,14 @@ func _show_special(sim: WorldSim, facing: int, pose: int) -> void:
 	_weapon.position = _from_feet(HANDS[facing][pose])
 	var way := sim.get_player_direction().angle()
 	_weapon.flip_v = false
+	if sim.is_second_special():
+		_weapon.visible = not sim.is_hammer_away()  # FightFx draws it on its way
+		var ahead := sim.get_weapon() != WorldSim.WEAPON_HAMMER
+		_weapon.rotation = way if ahead else way - _big_swing_side(sim) * 2.2
+		if ahead and sim.get_player_timer() >= RUN_STARTS:
+			_weapon.position += sim.get_player_direction() * THRUST
+		move_child(_weapon, 0 if sin(_weapon.rotation) < 0.0 else 1)
+		return
 	match sim.get_weapon():
 		WorldSim.WEAPON_SCYTHE:
 			_weapon.rotation = _steps * TAU / (WHIRL_TURN_STEPS * SPIN.size())

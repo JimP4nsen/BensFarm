@@ -105,8 +105,12 @@ func _run() -> void:
 	check_brewing()
 	check_cat()
 	check_renovation()
+	check_seasons()
+	check_mill_floors()
+	check_raid()
 	await check_hedge()
 	check_supply_crate()
+	check_debug_menu()
 
 	main.save.remove()
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(SETTINGS))
@@ -242,7 +246,7 @@ func check_training(sim: WorldSim) -> void:
 	fast(1)
 	check(main.hud.prompt.ends_with("try a skill"), "the banner offers skills to try")
 	press("interact")
-	check(main.menu.visible and main.menu._list.get_child_count() == 10, "it lists his own and the nine skills")
+	check(main.menu.visible and main.menu._list.get_child_count() == 11, "it lists his own, the other special and the nine skills")
 	check(screen_fits(), "the list fits on the screen")
 	line("Rope Blade").pressed.emit()
 	check(line("Rank 2 A: Double cut").text != "", "a skill can be tried at rank 1 or as either variant")
@@ -274,10 +278,12 @@ func check_training(sim: WorldSim) -> void:
 	fast(40)
 	check(sim.get_sprouts()[2] >= 1.0, "the sprout has grown")
 	# Each weapon's special can be tried in the training room: its bar, the gold glow, and letting go.
-	for weapon in WorldSim.WEAPON_COUNT:
-		sim.load_training(main._map_text(main.TRAINING), 1, 0, weapon)
+	for special in 2 * WorldSim.WEAPON_COUNT:
+		var weapon := special / 2
+		var second := special % 2 == 1
+		sim.load_training(main._map_text(main.TRAINING), 1, 0, weapon, 0, 0, 0, PackedInt32Array(), PackedInt32Array(), true, second)
 		fast(2)
-		var name: String = Trade.SPECIALS[weapon][0]
+		var name: String = Trade.special_of(weapon, second)[0]
 		check(sim.has_special() and sim.get_power() == 0.0, "the %s's special has an empty bar" % name)
 		sim.fill_power()
 		fast(1)
@@ -761,10 +767,8 @@ func check_levels() -> void:
 
 	at_well.call(3)
 	line("Floor 4").pressed.emit()
-	check(main.area == "roots_2" and sim.get_room_waves() == 0, "floor 4 begins with roots in the floor")
-	check(main._boss != null and main._enemies.is_empty(), "the root view draws the snags and their roots")
-	fast(60 * 6)
-	check(sim.get_enemies().size() > 0 and not sim.is_room_clear(), "they wait until they burn")
+	check(main.area == "cellar_4" and sim.get_room_waves() == 2, "floor 4 begins with a fight")
+	check(main._boss == null, "without roots: those are the Rootmother's alone")
 
 	at_well.call(4)
 	check(line("Rootmother").text != "", "her floor is open")
@@ -1100,6 +1104,296 @@ func check_renovation() -> void:
 	check(farm.get_plots().size() == plots, "an unmended save has one field")
 
 
+## Every season sells its own seeds; they can be sown, and all menus fit with everything in the bag.
+func check_seasons() -> void:
+	var farm: FarmSim = main.farm
+	var before := farm.get_save()
+	var map: String = main._map_text("farm")
+	farm.cheat()
+	var rich := farm.get_save()
+	for season in FarmSim.SEASON_COUNT:
+		var day := RegEx.create_from_string("\\nday \\d+").sub(rich, "\nday %d" % (season * FarmSim.SEASON_DAYS + 1))
+		check(farm.load_save(day, map) == "" and farm.get_season() == season, "a save in this season")
+		main.enter("town")
+		main._open_cart()
+		check(screen_fits(), "the cart fits")
+		line("seeds and crops").pressed.emit()
+		var crops := farm.get_season_crops(season)
+		var had := farm.get_count(crops[0])
+		line("Buy 5 " + Items.NAMES[crops[0]].to_lower()).pressed.emit()
+		check(farm.get_count(crops[0]) == had + 5 and screen_fits(), "Grete sells the season's seeds")
+		check(not farm.buy(farm.get_season_crops((season + 1) % 3)[0], 1), "and no others")
+		line("Crops of the other seasons").pressed.emit()
+		check(screen_fits(), "the other seasons' page fits")
+		main.menu.close()
+	check(Items.tools(farm, FarmSim.CARROT_SEED).size() == 13, "all seeds and the compost can be in hand")
+	check(main.trade.bag_title().get_slice_count("\n") < 16, "a full bag stays short")
+	main.go_inside()
+	main._open_table()
+	check(screen_fits(), "the table fits")
+	main.menu.close()
+	main._open_brewing()
+	check(not line("beetroots").disabled and screen_fits(), "beetroots brew a potion too")
+	main.menu.close()
+	main.enter("farm")
+	main._in_hand = FarmSim.RADISH - 1  # pumpkin seeds
+	var sown := false
+	for tile in farm_plots():
+		if farm.work_at(tile.x, tile.y, main._in_hand) == FarmSim.WORK_PLANT:
+			farm.work(tile.x, tile.y, main._in_hand, FarmSim.WORK_PLANT)
+			sown = true
+			break
+	main._field.show_plots(farm.get_plots())
+	fast(2)
+	check(sown and main.hud.slots.size() == 13, "a pumpkin is sown and the slots show it")
+	farm.load_save(before, map)
+	main._in_hand = FarmSim.CARROT_SEED
+
+
+## The bell answers at dusk, once: a raid won brings coins, a raid lost costs nothing but them.
+## The Drowned Mill beside the cellar in the well's menu, a water snail and its jet, the way to the Miller, and the
+## pump that his wheel becomes at home.
+func check_mill_floors() -> void:
+	var farm: FarmSim = main.farm
+	var sim: WorldSim = main.sim
+	var before := farm.get_save()
+	var at_well := func(flags: Array) -> void:
+		var text := RegEx.create_from_string("(?m)^well \\d+$").sub(before, "well 1")
+		text = RegEx.create_from_string("(?m)^depth \\d+$").sub(text, "depth 1")
+		text = text.replace("\nend\n", "\nflag %s\nend\n" % "\nflag ".join(["first_descent", "mill_open"] + flags))
+		check(farm.load_save(text, main._map_text("farm")) == "", "a save with the Mill open")
+		main.go_outside()
+		sim.stand_below("W")
+		fast(1)
+		press("interact")
+		if main.talk.visible:
+			talk_through([])
+		check(main.menu.visible and screen_fits(), "the well asks which floor, the Mill's too")
+	at_well.call([])
+	check(main.menu._list.get_child_count() == 4, "one floor of the Mill, two of the cellar")
+	line("The Drowned Mill, floor 1").pressed.emit()
+	check(main.area == "mill_1" and sim.is_mill() and sim.get_depth() == 0, "and leads down to it")
+	check(main._mill != null and main.hud.fighting, "where the race runs and Ben fights")
+
+	# He stays on the bank, throws the rope at a snail near enough and does nothing else.
+	var heard := {}
+	var jets := 0
+	for i in 60 * 40:
+		var me := sim.get_player_position()
+		var enemies := sim.get_enemies()
+		var to := Vector2.INF
+		for e in range(0, enemies.size(), WorldSim.ENEMY_STRIDE):
+			var way := Vector2(enemies[e + 2], enemies[e + 3]) - me
+			if int(enemies[e + 1]) == WorldSim.ENEMY_SNAIL and way.length() < to.length():
+				to = way
+		for action in ["move_left", "move_right", "aim_left", "aim_right", "aim_up", "aim_down", "skill_1"]:
+			Input.action_release(action)
+		if to != Vector2.INF:
+			if absf(to.x) > 40.0:
+				Input.action_press("move_right" if to.x > 0 else "move_left")
+			var aim := to.normalized()
+			Input.action_press("aim_right" if aim.x > 0 else "aim_left", absf(aim.x))
+			Input.action_press("aim_down" if aim.y > 0 else "aim_up", absf(aim.y))
+			if i % 2 and jets > 0:
+				Input.action_press("skill_1")
+		fast(1)
+		var shots := sim.get_shots()
+		for k in range(0, shots.size(), WorldSim.SHOT_STRIDE):
+			jets += 1 if shots[k + 6] == 1.0 else 0
+		var events := sim.get_events()
+		for k in range(0, events.size(), WorldSim.EVENT_STRIDE):
+			heard[events[k]] = true
+		if heard.has(WorldSim.EVENT_FLIP) or sim.get_player_state() == WorldSim.STATE_DEAD:
+			break
+	for action in ["move_left", "move_right", "aim_left", "aim_right", "aim_up", "aim_down", "skill_1"]:
+		Input.action_release(action)
+	check(jets > 0, "a water snail spits a jet")
+	check(heard.has(WorldSim.EVENT_FLIP), "and the rope flips it out of the race")
+	check(sim.check_replay(sim.get_replay()) == "", "a replay of the Mill ends the same")
+
+	at_well.call(["mill_2", "mill_3"])
+	check(main.menu._list.get_child_count() == 6, "all three floors are open")
+	line("The Miller's floor").pressed.emit()
+	check(main.area == main.MILLER and sim.is_mill() and sim.get_miller().y > 0, "the Miller waits on the last one")
+
+	at_well.call(["told_wheel", "beat_miller", "pump_promised"])
+	main.menu.close()
+	check(sim.find_tile(MapView.PUMP).x < 0, "no pump on the day it is promised")
+	main.go_to_sleep()
+	while main.talk.visible:
+		talk_through([])
+	check(farm.has_flag("irrigation"), "Tobias builds it overnight")
+	main.go_outside()
+	check(sim.find_tile(MapView.PUMP).x >= 0 and main._map._pump != null and main._mill == null, "it stands on the bank")
+	sim.stand_below(MapView.PUMP)
+	fast(1)
+	check(main.hud.prompt.contains("waters both fields"), "and says what it does")
+	check(farm.load_save(before, main._map_text("farm")) == "", "back to the save from before")
+	main.go_outside()
+
+
+## The debug menu: every moment of the story starts what it says, the rest does what its line says, and the
+## player's own game comes back untouched.
+func check_debug_menu() -> void:
+	var farm: FarmSim = main.farm
+	var sim: WorldSim = main.sim
+	var debug: DebugMenu = main.debug_menu
+	main.go_outside()
+	var before := farm.get_save()
+	main.open_menu()
+	check(screen_fits(), "the pause menu fits")
+	line("Debug").pressed.emit()
+	check(main.menu.visible and main.menu._title.text == "Debug" and screen_fits(), "it leads to the debug menu")
+	for page: Callable in [debug.open_story.bind(0, DebugMenu.SECOND_PAGE), debug.open_story.bind(DebugMenu.SECOND_PAGE, DebugMenu.STORY.size()),
+			debug.open_floors, debug.open_fights, debug.open_farm, debug.open_ben]:
+		page.call()
+		check(screen_fits(), "its page fits: " + main.menu._title.text)
+	main.menu.close()
+
+	# Backwards, so that each has to take away what belongs to later ones.
+	for moment in range(DebugMenu.STORY.size() - 1, -1, -1):
+		var title: String = DebugMenu.STORY[moment][0]
+		debug.go_to(moment)
+		if not main.talk.visible:
+			fast(1)
+			press("interact")
+		check(main.talk.visible or main.winch.visible, "it can be played: " + title)
+		if main.winch.visible:
+			main.winch.close()
+		var talked := 0
+		while main.talk.visible and talked < 5:
+			talk_through([])
+			talked += 1
+		main.menu.close()
+		main.skill_tree.close()
+	debug.go_to(12)
+	var spoken: String = main.talk._text.text if main.talk.visible else ""
+	fast(1)
+	press("interact")
+	talk_through([])
+	check(spoken == "" and farm.is_mill_open(), "Tobias opens the Mill")
+	debug.go_to(DebugMenu.STORY.size() - 1)
+	talk_through([])
+	check(farm.has_flag("irrigation") and farm.has_flag("told_pump"), "the pump's morning is told")
+
+	for depth in DebugMenu.FLOORS:
+		debug.go_down(depth, false)
+		check(sim.get_depth() == depth and not sim.is_mill() and not main.is_peaceful(), "down to floor %d" % (depth + 1))
+	for depth in DebugMenu.MILL_FLOORS:
+		debug.go_down(depth, true)
+		check(sim.get_depth() == depth and sim.is_mill(), "down to the Mill's floor %d" % (depth + 1))
+	main.open_menu()
+	line("Debug").pressed.emit()
+	check(screen_fits() and not main.menu._list.get_children().any(func(b: Button) -> bool: return b.text.contains("Story")),
+			"in a dungeon it leaves the farm alone")
+	main.menu.close()
+	debug.raid(2)
+	check(sim.is_raid() and main.area == "raid", "a raid begins")
+	main.enter("farm")
+	debug.go_to(3)
+	debug.evening()
+	check(farm.get_minute() >= FarmSim.DUSK, "it can be evening")
+	debug.give()
+	check(farm.get_minute() >= FarmSim.DUSK and farm.get_count(FarmSim.ORE) >= 10, "and stays so when there are things")
+	var level := farm.get_level()
+	debug.level_up()
+	check(farm.get_level() == level + 1, "a level up")
+	debug.arm()
+	check(farm.knows_special(WorldSim.WEAPON_SPEAR), "all weapons and specials")
+	main.menu.open(main.trade.bag(main.open_skills), main.trade.bag_title)
+	check(main.menu._title.position.x >= 0.0, "also from side to side")
+	check(screen_fits(), "the bag fits with everything in it")
+	line("Special: ").pressed.emit()
+	check(farm.uses_second(farm.get_held_weapon()) and line("Special: ").text.contains(Trade.SECONDS[farm.get_held_weapon()][0]),
+			"the bag chooses the second special")
+	main.menu.close()
+	main.train()
+	check(sim.is_second_special(), "which he takes along")
+	main.open_tries()
+	check(screen_fits(), "the list of what to try fits")
+	line("Special: ").pressed.emit()
+	check(not sim.is_second_special(), "and the training room has both")
+	main.enter("farm")
+	debug.befriend()
+	debug.befriend()
+	check(farm.get_friend_level("wick") == 2, "friends")
+	debug.ripen()
+	debug.tire()
+	check(farm.get_stamina() == 4, "tired")
+	var season := farm.get_season()
+	debug.next_season()
+	while main.talk.visible:
+		talk_through([])
+	check(farm.get_season() != season and farm.get_minute() < FarmSim.EVENING, "the next season")
+	debug.rain()
+	while main.talk.visible:
+		talk_through([])
+	check(farm.is_raining(), "a rainy morning")
+	debug.renovate(FarmSim.PROJECT_BARN)
+	check(main.renovation.visible, "a renovation")
+	play_renovation()
+	check(farm.is_renovated(FarmSim.PROJECT_BARN), "which can be finished")
+	debug.cat()
+	fast(1)
+	press("interact")
+	talk_through([])
+	check(farm.has_flag("cat_home"), "the cat follows him")
+	debug.new_game()
+	while main.talk.visible:
+		talk_through([])
+	check(farm.has_flag(DebugMenu.FLAG) and farm.get_day() == 1, "even a new game")
+	debug.give()  # must not put the new game aside in place of the own one
+
+	check(debug.has_own_game(), "all the while the own game waits")
+	debug.open()
+	line("Back to my own game").pressed.emit()
+	while main.talk.visible:
+		talk_through([])
+	check(not farm.has_flag(DebugMenu.FLAG) and not debug.has_own_game(), "and comes back")
+	check(FileAccess.get_file_as_string(SAVE) == before, "as it was")  # Ben wakes up in it, which may tell something
+	main.go_outside()
+
+
+func check_raid() -> void:
+	var farm: FarmSim = main.farm
+	var before := farm.get_save()
+	var map: String = main._map_text("farm")
+	farm.load_save(before.replace("\nend\n", "\nflag skill_point\nend\n"), map)
+	main.enter("farm")
+	stand_at("N", "from 18:00")
+	while farm.get_minute() < FarmSim.DUSK:
+		farm.step()
+	stand_at("N", "ring the bell")
+	press("interact")
+	line("Ring it").pressed.emit()
+	check(main.area == "raid" and main.sim.is_raid() and not main.is_peaceful(), "the raid begins")
+	var plots := farm.get_plots()
+	for i in 60 * 120:  # do nothing, and fall
+		fast(1)
+		if main.sim.get_player_state() == WorldSim.STATE_DEAD:
+			break
+	var money := farm.get_money()
+	fast(100)
+	check(main.hud.note.size() >= 2 and main.hud.prompt.contains("bed"), "a defeat says that nothing is lost")
+	check(farm.get_plots() == plots and farm.get_money() == money and not farm.can_raid(), "crops and coins stay")
+	press("attack")
+	check(main.area == "house", "and he wakes at home")
+	if main.talk.visible:
+		talk_through([])
+	while farm.get_minute() < FarmSim.DUSK:
+		farm.step()
+	main.enter("farm")
+	money = farm.get_money()
+	main.start_raid(3)
+	fast(400)
+	check(main.sim.get_wave() == 1 and main.sim.get_room_waves() == 3, "three waves come")
+	main._end_raid(true)
+	check(main.area == "farm" and farm.get_money() > money, "a win pays and leads home")
+	stand_at("N", "for today")
+	farm.load_save(before, map)
+	main.enter("farm")
+
+
 func check_brewing() -> void:
 	main.enter("farm")
 	main.sim.stand_below("B")
@@ -1334,6 +1628,19 @@ func check_supply_crate() -> void:
 			"the attack clears the crate and leaves splinters")
 	check(sim.get_food(WorldSim.FOOD_HEALTH_POTION) == 1 and main.hud.slots.size() == 3,
 			"the found potion appears in the item bar even without a potion packed")
+	for tile in [";", "_"]:
+		cell = sim.find_tile(tile)
+		var stock: Sprite2D = main._map.props.get(cell)
+		check(stock != null and stock.texture == MapView.DungeonScenery.PROPS, "the stores stand on their tiles")
+		if not stock:
+			continue
+		sim.come_from(tile)
+		Input.action_press("aim_right")
+		press("attack")
+		fast(35)
+		Input.action_release("aim_right")
+		check(sim.get_tile(cell.x, cell.y) == ":" and stock.texture == MapView.HEAPS and stock.get_parent() == main._map,
+				"broken stores leave only debris underfoot")
 
 
 func check_labels() -> void:

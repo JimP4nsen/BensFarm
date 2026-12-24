@@ -65,6 +65,10 @@ void World::hit_enemy(Enemy &e, int damage, int poise, Vec knock) {
         hit_miller(e, damage);
         return;
     }
+    if (shelled(e)) { // neither hurt nor pushed nor unbalanced
+        if (damage > 0) event(EventType::Block, e.pos());
+        return;
+    }
     const EnemySpec &s = spec(e.kind);
     const bool blocked = damage > 0 && blocks(e, poise, knock);
     if (blocked) {
@@ -121,7 +125,7 @@ void World::step_enemy(Enemy &e) {
     if (e.timer % 8 == 0) e.poise_lost = std::max(0, e.poise_lost - 1);
     if (e.bleed > 0) {
         --e.bleed;
-        if (e.bleed % kBleedEvery == 0) {
+        if (e.bleed % kBleedEvery == 0 && !shelled(e)) {
             event(EventType::Bleed, e.pos(), 1);
             const Vec knock = e.knock; // a wound does not stop what is flying
             hit_enemy(e, strength(kBleedDamage), 0, {});
@@ -166,7 +170,7 @@ void World::step_enemy(Enemy &e) {
         if (e.timer <= s.windup - kAimLockSteps && !to_player.zero()) e.dir = with_length(to_player, kUnit);
         if (e.timer >= s.windup) {
             set_enemy_state(e, EnemyState::Act);
-            if (e.kind == EnemyKind::Onion) shoot(e);
+            if (e.kind == EnemyKind::Onion || e.kind == EnemyKind::Snail) shoot(e);
             if (e.kind == EnemyKind::Puffball) burst(e);
         }
         break;
@@ -203,7 +207,9 @@ void World::step_enemy(Enemy &e) {
 void World::chase(Enemy &e, Vec to_player, int distance) {
     const EnemySpec &s = spec(e.kind);
     if (!to_player.zero()) e.dir = with_length(to_player, kUnit);
-    if (distance <= px(s.attack_range) && e.pause == 0 && !in_cloud(e)) {
+    const bool snail = e.kind == EnemyKind::Snail;
+    // A snail on dry floor only wants back.
+    if (distance <= px(s.attack_range) && e.pause == 0 && !in_cloud(e) && (!snail || in_water(e.pos()))) {
         const auto attackers = std::count_if(enemies_.begin(), enemies_.end(), [](const Enemy &o) {
             return o.state == EnemyState::Windup || o.state == EnemyState::Act;
         });
@@ -211,6 +217,10 @@ void World::chase(Enemy &e, Vec to_player, int distance) {
             set_enemy_state(e, EnemyState::Windup);
             return;
         }
+    }
+    if (snail) {
+        crawl(e, to_player, distance);
+        return;
     }
     // Where to wait: most crowd in, casks keep charging distance, onions stay far away.
     int near_by = 30;
@@ -241,7 +251,7 @@ bool World::in_cloud(const Enemy &e) const {
 // --- Bleed (Blade) and Seedling (Wild) ----------------------------------------------
 
 void World::bleed(Enemy &e, int steps, bool spreads) {
-    if (spec(e.kind).anchored || e.health <= 0) return; // roots do not bleed
+    if (spec(e.kind).anchored || e.health <= 0 || shelled(e)) return; // roots do not bleed
     e.bleed = std::max(e.bleed, steps);
     e.spreads = e.spreads || spreads;
     event(EventType::Bleed, e.pos());
@@ -284,7 +294,7 @@ void World::step_clouds() {
 void World::act(Enemy &e, Vec to_player, int distance) {
     const EnemySpec &s = spec(e.kind);
     const bool free = move_enemy(e, with_length(e.dir, s.act_speed));
-    const bool touches = e.kind != EnemyKind::Onion && e.kind != EnemyKind::Puffball;
+    const bool touches = e.kind != EnemyKind::Onion && e.kind != EnemyKind::Puffball && e.kind != EnemyKind::Snail;
     if (touches && distance <= px(s.radius + kPlayerRadius)) {
         hurt_player(s.damage, to_player.zero() ? e.dir : to_player, e.kind, &e);
     }
@@ -366,6 +376,11 @@ void World::shoot(const Enemy &e) {
     constexpr int kCos = 247; // 15 degrees between the three
     constexpr int kSin = 66;
     const Vec d = with_length(e.dir, kShotSpeed);
+    if (e.kind == EnemyKind::Snail) { // one jet
+        shots_.push_back({next_id_++, e.x, e.y, d, 0, false, e.kind});
+        event(EventType::Shoot, e.pos(), 1);
+        return;
+    }
     for (const int side : {-1, 0, 1}) {
         const Vec v = side == 0 ? d
                                 : Vec{(d.x * kCos - side * d.y * kSin) / kUnit, (d.y * kCos + side * d.x * kSin) / kUnit};
@@ -382,8 +397,9 @@ void World::step_shots() {
         if (!s.reflected) {
             if (length(player_.pos() - s.pos()) > px(kShotRadius + kPlayerRadius)) return false;
             const int before = player_.health;
-            hurt_player(spec(EnemyKind::Onion).damage, s.velocity, EnemyKind::Onion);
+            hurt_player(spec(s.from).damage, s.velocity, s.from);
             if (player_.health == before) return false; // flies on past a rolling Ben
+            if (s.from == EnemyKind::Snail) player_.knock = with_length(s.velocity, kJetPush);
             event(EventType::ShotImpact, s.pos());
             return true;
         }
@@ -407,6 +423,12 @@ void World::step_waves() {
     if (!to_spawn_.empty()) {
         if (wave_timer_ < kSpawnPause || static_cast<int>(enemies_.size()) >= kMaxAlive) return;
         wave_timer_ = 0;
+        if (to_spawn_.back() == EnemyKind::Snail) {
+            const Vec at = race_gate();
+            spawn(EnemyKind::Snail, at.x, at.y);
+            to_spawn_.pop_back();
+            return;
+        }
         // A random gate, but not one right next to Ben.
         const auto last = static_cast<std::int64_t>(gates_.size()) - 1;
         std::size_t gate = static_cast<std::size_t>(rng_.uniform(0, last));
@@ -440,6 +462,7 @@ void World::step_waves() {
         to_spawn_.insert(to_spawn_.end(), static_cast<std::size_t>(wave.casks), EnemyKind::Cask);
         to_spawn_.insert(to_spawn_.end(), static_cast<std::size_t>(wave.onions), EnemyKind::Onion);
         to_spawn_.insert(to_spawn_.end(), static_cast<std::size_t>(wave.turnips), EnemyKind::Turnip);
+        to_spawn_.insert(to_spawn_.end(), static_cast<std::size_t>(wave.snails), EnemyKind::Snail);
         event(EventType::WaveStart, player_.pos(), wave_);
     }
 }

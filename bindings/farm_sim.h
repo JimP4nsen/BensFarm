@@ -68,7 +68,7 @@ public:
     bool can_preserve(int recipe) const;
     bool start_preserves(int recipe);
     int collect_preserves();
-    bool can_brew_health_potion() const { return farm_.can_brew_health_potion(); }
+    bool can_brew_health_potion(int brew) const { return farm_.can_brew_health_potion(brew); }
     // Renovation, by PROJECT_*: what it costs (wood, stone, Tobias's coins), doing it with the stars of the
     // mini-game, or paying Tobias.
     bool is_renovated(int project) const { return valid_project(project) && farm_.renovated(to_project(project)); }
@@ -84,7 +84,17 @@ public:
     bool cook(int meal) { return farm_.cook(meal); }
     int get_egg_basket() const { return farm_.egg_basket(); }
     int get_brew_yield() const { return farm_.brew_yield(); }
-    bool brew_health_potion() { return farm_.brew_health_potion(); }
+    bool brew_health_potion(int brew) { return farm_.brew_health_potion(brew); }
+    Vector4i get_brew(int brew) const; // (item, count, item, count)
+    // 0 spring, 1 summer, 2 autumn; the crops of a season as pairs of seed and fruit.
+    int get_season() const { return static_cast<int>(farm_.season()); }
+    PackedInt32Array get_season_crops(int season) const;
+    bool is_for_sale(int item) const { return item >= 0 && item < bf::kItemCount && farm_.for_sale(static_cast<bf::Item>(item)); }
+    // Night raids: ringing the bell loads the arena; end_raid returns the coins won.
+    bool knows_raids() const { return farm_.knows_raids(); }
+    bool can_raid() const { return farm_.can_raid(); }
+    String begin_raid(const Ref<WorldSim> &world, const String &map, int64_t seed);
+    int end_raid(const Ref<WorldSim> &world, bool won);
 
     bool buy(int item, int count);
     bool sell(int item, int count);
@@ -138,6 +148,13 @@ public:
     int get_mastery(int weapon) const { return valid_weapon(weapon) ? farm_.mastery(static_cast<bf::Weapon>(weapon)) : 0; }
     bool knows_special(int weapon) const { return valid_weapon(weapon) && farm_.knows_special(static_cast<bf::Weapon>(weapon)); }
     int get_special_mastery() const { return bf::kSpecialMastery; }
+    // The second special of a weapon, and which of the two a full bar makes.
+    bool knows_second(int weapon) const { return valid_weapon(weapon) && farm_.knows_second(static_cast<bf::Weapon>(weapon)); }
+    bool uses_second(int weapon) const { return valid_weapon(weapon) && farm_.uses_second(static_cast<bf::Weapon>(weapon)); }
+    bool choose_special(int weapon, bool second) {
+        return valid_weapon(weapon) && farm_.choose_special(static_cast<bf::Weapon>(weapon), second);
+    }
+    int get_second_mastery() const { return bf::kSecondMastery; }
     // Experience: in all, the level (from 0), and of this level so far and needed (zero at the last).
     int get_xp() const { return farm_.xp(); }
     int get_level() const { return farm_.level(); }
@@ -172,14 +189,16 @@ public:
     int give_present(const String &person, int item); // returns the points
 
     // The map the first room of a run down to this floor would have today (its rooms may be shuffled).
-    String get_first_map(int depth) const;
+    String get_first_map(int depth, bool mill) const;
     // Loads the first room (or the next one after it) into the world with what Ben has on him. The map is shaped
     // for the room first: its door becomes the chest in a floor's last room.
-    String begin_run(const Ref<WorldSim> &world, const String &map, int64_t seed, int depth);
+    String begin_run(const Ref<WorldSim> &world, const String &map, int64_t seed, int depth, bool mill);
     String next_room(const Ref<WorldSim> &world, const String &map, int64_t seed) const;
     void end_run(const Ref<WorldSim> &world, bool died);
 
     int get_depth() const { return farm_.depth(); }
+    bool is_mill_open() const { return farm_.mill_open(); } // the Drowned Mill, down the same well
+    int get_mill_depth() const { return farm_.mill_depth(); } // its deepest open floor, from 0
     int get_kept_after_defeat(int number) const { return farm_.kept_after_defeat(number); }
     int get_water() const { return farm_.water(); }
     int get_can_size() const { return farm_.can_size(); }
@@ -197,6 +216,7 @@ public:
     // Per plot: x, y, crop (-1: none), stage (0 seeds to 3 ripe), 1 if wet.
     PackedInt32Array get_plots() const;
 
+    void ripen() { farm_.ripen(); } // debug: everything sown is ripe
     void cheat(); // debug: money, ore and one of everything
 
 protected:

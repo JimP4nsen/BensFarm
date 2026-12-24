@@ -1,5 +1,5 @@
 // The farm. The save is text, one item per line, the first word says what it is:
-//   bensfarm 14                version
+//   bensfarm 15                version
 //   day 3
 //   money 45
 //   weapon 1
@@ -36,6 +36,7 @@
 //   12: health potions
 //   13: stamina (before: full)
 //   14: renovations (flags), an egg basket of 12, the second field; a ripe crop counts a day past
+//   15: the crops of the seasons, with their seeds and jars
 // When the format changes, raise Farm::kSaveVersion, keep reading the older versions, and keep
 // a save of each version in tests/saves.
 
@@ -131,17 +132,24 @@ void Farm::sleep() {
     if (friend_level(Person::Quill) >= 2) money_ += kGrant;
     if (friend_level(Person::Wick) >= 2) add(Item::Compost, 1); // Wick finds it, better not to ask where
     if (flag("wood_planted")) set_flag("fence_grown", true);
+    if (flag("pump_promised")) set_flag("irrigation", true); // Tobias builds it overnight
     if (has_coop()) coop_eggs_ = std::min(egg_basket(), coop_eggs_ + kEggsPerMorning);
     for (auto &[tile, land] : meadow_) {
         if (land.building == Build::AppleTree && land.apple_days < kAppleRipe) ++land.apple_days;
     }
     ++day_;
-    water_from_rain();
+    water_by_itself();
     minute_ = kMorning;
     steps_ = 0;
     stamina_ = kStamina;
     descended_ = false;
     std::erase_if(flags_, [](const std::string &flag) { return flag.starts_with(kToday); });
+}
+
+void Farm::ripen() {
+    for (Plot &plot : plots_) {
+        if (plot.planted && !plot.ripe()) plot.grown = spec(plot.crop).days;
+    }
 }
 
 int Farm::collapse() {
@@ -219,7 +227,7 @@ void Farm::open_second_field() {
     for (const auto &[x, y] : second_field_) {
         if (!find_plot(x, y)) add_plot(x, y);
     }
-    water_from_rain();
+    water_by_itself();
 }
 
 bool Farm::can_cook(int meal) const {
@@ -237,10 +245,9 @@ bool Farm::cook(int meal) {
     return true;
 }
 
-void Farm::water_from_rain() {
-    if (!raining()) return;
+void Farm::water_by_itself() {
     for (Plot &plot : plots_) {
-        if (plot.planted && !plot.ripe()) plot.wet = true;
+        if (plot.planted && !plot.ripe() && (raining() || irrigated(plot.x, plot.y))) plot.wet = true;
     }
 }
 
@@ -405,7 +412,7 @@ Work Farm::work(int x, int y, Item in_hand, Work only) {
     case Work::Plant:
         plot.planted = true;
         plot.grown = 0;
-        if (raining()) plot.wet = true;
+        if (raining() || irrigated(x, y)) plot.wet = true;
         for (std::size_t i = 0; i < kCrops.size(); ++i) {
             if (kCrops[i].seed == in_hand) plot.crop = static_cast<Crop>(i);
         }
@@ -432,6 +439,16 @@ Work Farm::work(int x, int y, Item in_hand, Work only) {
 
 // --- Trade and repairs ---------------------------------------------------------
 
+bool Farm::for_sale(Item item) const {
+    if (spec(item).buy == 0) return false;
+    for (int i = kAllYear; i < kCropCount; ++i) {
+        if (kCrops[static_cast<std::size_t>(i)].seed == item) {
+            return (i - kAllYear) / kSeasonCrops == static_cast<int>(season());
+        }
+    }
+    return true;
+}
+
 int Farm::buy_price(Item item, int number) const {
     const int price = spec(item).buy * number;
     return friend_level(Person::Grete) >= 2 ? (price * 4 + 4) / 5 : price;
@@ -444,7 +461,7 @@ int Farm::sell_price(Item item, int number) const {
 
 bool Farm::buy(Item item, int number) {
     const int price = buy_price(item, number);
-    if (price <= 0 || money_ < price) return false;
+    if (!for_sale(item) || price <= 0 || money_ < price) return false;
     money_ -= price;
     add(item, number);
     return true;
@@ -676,6 +693,16 @@ bool Farm::use(Skill skill) {
 
 bool Farm::use(Active active) { return put(active, 0); }
 
+bool Farm::uses_second(Weapon weapon) const {
+    return knows_second(weapon) && flag("second_" + std::string(kWeaponKeys[static_cast<std::size_t>(weapon)]));
+}
+
+bool Farm::choose_special(Weapon weapon, bool second) {
+    if (!(second ? knows_second(weapon) : knows_special(weapon))) return false;
+    set_flag("second_" + std::string(kWeaponKeys[static_cast<std::size_t>(weapon)]), second);
+    return true;
+}
+
 int Farm::level() const {
     return static_cast<int>(std::count_if(kLevels.begin(), kLevels.end(), [this](int needed) { return xp_ >= needed; }));
 }
@@ -739,25 +766,26 @@ int Farm::give_present(Person person, Item item) {
     return points;
 }
 
-bool Farm::can_brew_health_potion() const {
-    return count(Item::Carrot) >= 1 && count(Item::Apple) >= 1;
+bool Farm::can_brew_health_potion(int brew) const {
+    if (brew < 0 || brew >= static_cast<int>(kBrews.size())) return false;
+    const BrewSpec &b = kBrews[static_cast<std::size_t>(brew)];
+    return count(b.first) >= b.first_count && count(b.second) >= b.second_count;
 }
 
-bool Farm::brew_health_potion() {
-    if (!can_brew_health_potion()) return false;
-    add(Item::Carrot, -1);
-    add(Item::Apple, -1);
+bool Farm::brew_health_potion(int brew) {
+    if (!can_brew_health_potion(brew)) return false;
+    const BrewSpec &b = kBrews[static_cast<std::size_t>(brew)];
+    add(b.first, -b.first_count);
+    add(b.second, -b.second_count);
     add(Item::HealthPotion, brew_yield());
     return true;
 }
 
 // --- The cellar ----------------------------------------------------------------
 
-Setup Farm::begin_run(int depth) {
+Setup Farm::pack() {
     Setup setup;
-    setup.depth = std::clamp(depth, 0, depth_);
     setup.room = 1;
-    setup.layout = setup.depth < depth_ ? static_cast<std::uint32_t>(day_) : 0u;
     setup.weapon = weapon_;
     setup.held = held_;
     setup.skill = skill();
@@ -765,14 +793,56 @@ Setup Farm::begin_run(int depth) {
     setup.skill_variant = variant(skill());
     for (std::size_t i = 1; i < kActiveCount; ++i) setup.variants[i] = variant(static_cast<Active>(i));
     setup.special = knows_special(held_);
+    setup.second = uses_second(held_);
     setup.food = {std::min(carry(), count(Item::Carrot)), std::min(carry(), count(Item::Pepper)),
                   std::min(kOilCharges, count(Item::Oil)), std::min(1, count(Item::HealthPotion))};
     add(Item::Carrot, -setup.food[0]);
     add(Item::Pepper, -setup.food[1]);
     add(Item::Oil, -setup.food[2]);
     add(Item::HealthPotion, -setup.food[3]);
-    descended_ = true;
     return setup;
+}
+
+void Farm::unpack(const Setup &left) {
+    add(Item::Carrot, left.food[0]);
+    add(Item::Pepper, left.food[1]);
+    add(Item::Oil, left.food[2]);
+    add(Item::HealthPotion, left.food[3]);
+    xp_ += std::max(0, left.xp); // learned is learned, also in a defeat
+    mastery_[static_cast<std::size_t>(left.held)] += std::max(0, left.mastery);
+}
+
+Setup Farm::begin_run(int depth, Dungeon dungeon) {
+    Setup setup = pack();
+    descended_ = true;
+    if (dungeon == Dungeon::Mill) {
+        setup.dungeon = dungeon;
+        setup.depth = std::clamp(depth, 0, mill_depth());
+        return setup;
+    }
+    setup.depth = std::clamp(depth, 0, depth_);
+    setup.layout = setup.depth < depth_ ? static_cast<std::uint32_t>(day_) : 0u;
+    return setup;
+}
+
+Setup Farm::begin_raid() {
+    Setup setup = pack();
+    setup.depth = raid_level(); // the strength of what comes
+    setup.raid = true;
+    set_flag(std::string(kToday) + "raid", true);
+    return setup;
+}
+
+int Farm::end_raid(const Setup &left, bool won) {
+    unpack(left);
+    minute_ = std::max(minute_, kRaidEnd);
+    steps_ = 0;
+    if (!won) return 0;
+    add(Item::Ore, left.loot[static_cast<std::size_t>(Loot::Ore)]);
+    add(Item::Compost, left.loot[static_cast<std::size_t>(Loot::Compost)]);
+    const int coins = kRaidCoins[static_cast<std::size_t>(std::clamp(left.depth, 0, kRaidCount - 1))];
+    money_ += coins;
+    return coins;
 }
 
 int Farm::kept_after_defeat(int number) const {
@@ -780,34 +850,40 @@ int Farm::kept_after_defeat(int number) const {
 }
 
 void Farm::end_run(const Setup &left, bool died) {
-    add(Item::Carrot, left.food[0]);
-    add(Item::Pepper, left.food[1]);
-    add(Item::Oil, left.food[2]);
-    add(Item::HealthPotion, left.food[3]);
-    xp_ += std::max(0, left.xp); // learned is learned, also in a defeat
-    mastery_[static_cast<std::size_t>(left.held)] += std::max(0, left.mastery);
+    unpack(left);
     const auto kept = [=, this](int number) { return died ? kept_after_defeat(number) : number; };
     add(Item::Ore, kept(left.loot[static_cast<std::size_t>(Loot::Ore)]));
     add(Item::Compost, kept(left.loot[static_cast<std::size_t>(Loot::Compost)]));
     // Floors 1 to 3 open the next one when he comes home from their last room. Clearing floor 4 opens her floor at
     // once, also when he falls afterwards; going on down to her, he has been there.
-    const bool home_from_last = !died && left.room == floor_spec(left.depth).rooms;
-    if (home_from_last && left.depth == depth_ && left.depth <= kLastTeachingFloor) ++depth_;
-    if (left.depth > kLastTeachingFloor && (left.cleared >= floor_spec(left.depth).rooms || left.depth == kBossFloor)) {
-        depth_ = std::max(depth_, kBossFloor);
+    // The Mill does the same with its first floor and its second.
+    const bool mill = left.dungeon == Dungeon::Mill;
+    const int boss = boss_floor(left.dungeon);
+    const int teaching = last_teaching_floor(left.dungeon);
+    const int rooms = floor_spec(left.depth, left.dungeon).rooms;
+    int open = mill ? mill_depth() : depth_;
+    if (!died && left.room == rooms && left.depth == open && left.depth <= teaching) ++open;
+    if (left.depth > teaching && (left.cleared >= rooms || left.depth == boss)) open = std::max(open, boss);
+    if (mill) {
+        if (open >= 1) set_flag("mill_2", true);
+        if (open >= 2) set_flag("mill_3", true);
+    } else {
+        depth_ = open;
     }
-    if (left.cleared > 0 || left.depth == kBossFloor) set_flag("skill_point", true);
-    if (left.depth == kBossFloor && left.cleared > 0) set_flag("beat_rootmother", true);
+    if (left.cleared > 0 || left.depth == boss) set_flag("skill_point", true);
+    if (left.depth == boss && left.cleared > 0) set_flag(mill ? "beat_miller" : "beat_rootmother", true);
     minute_ = std::max(minute_, kEvening);
     steps_ = 0;
 }
 
 Setup next_room(const Setup &now) {
     Setup next = now;
-    if (now.room < floor_spec(now.depth).rooms) {
+    if (now.raid) {
+        next.room = 0; // the arena has no door
+    } else if (now.room < floor_spec(now.depth, now.dungeon).rooms) {
         ++next.room;
-    } else if (now.depth + 1 == kBossFloor) { // the door of floor 4 leads down to her
-        next.depth = kBossFloor;
+    } else if (now.depth + 1 == boss_floor(now.dungeon)) { // the door of floor 4 leads down to her, the Mill's second to him
+        next.depth = boss_floor(now.dungeon);
         next.room = 1;
         next.cleared = 0; // counts the rooms of her floor now: one, once she is beaten
     } else {
@@ -817,9 +893,9 @@ Setup next_room(const Setup &now) {
 }
 
 std::string room_map(const Setup &setup) {
-    const Room *here = room_spec(setup.depth, setup.room);
+    const Room *here = room_spec(setup.depth, setup.room, setup.dungeon);
     if (!here) return {};
-    if (setup.layout == 0 || !shuffles(*here)) return here->map;
+    if (setup.layout == 0 || setup.dungeon != Dungeon::Cellar || !shuffles(*here)) return here->map;
     // Fisher-Yates over the layouts, the same on every platform; the shuffled rooms take them from the front.
     std::array<const char *, kLayouts.size()> layouts = kLayouts;
     Rng rng(static_cast<std::uint64_t>(setup.layout) * kFloorCount + static_cast<std::uint64_t>(setup.depth));
@@ -834,6 +910,12 @@ std::string room_map(const Setup &setup) {
 std::string shape_room(std::string_view map, const Setup &setup) {
     std::string shaped(map);
     if (setup.room > 0 && next_room(setup).room == 0) std::replace(shaped.begin(), shaped.end(), 'd', 'k');
+    return shaped;
+}
+
+std::string shape_raid(const Farm &farm, std::string_view map) {
+    std::string shaped(map);
+    if (!farm.renovated(Project::Fence)) std::replace(shaped.begin(), shaped.end(), 'f', '.');
     return shaped;
 }
 
@@ -868,6 +950,11 @@ std::string shape_farm(const Farm &farm, std::string_view map) {
             else if (tile == '.' && beside) tile = 'f';
             ++col;
         }
+    }
+    if (farm.flag("irrigation")) {
+        const std::size_t row = shaped.find('\n') + 1; // all rows are as long as the first
+        const std::size_t at = kPumpY * row + kPumpX;
+        if (row > 0 && at < shaped.size() && shaped[at] == '.') shaped[at] = '|';
     }
     if (!farm.flag("fence_grown")) return shaped;
     std::vector<std::size_t> stretch;
@@ -1064,7 +1151,7 @@ std::string Farm::load(std::string_view text, const TileMap &map) {
     if (!farm.renovated(Project::Fence)) {
         std::erase_if(farm.plots_, [](const Plot &p) { return kSecondField.holds(p.x, p.y); });
     }
-    farm.water_from_rain();
+    farm.water_by_itself();
     *this = std::move(farm);
     return {};
 }

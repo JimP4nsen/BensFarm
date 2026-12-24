@@ -19,6 +19,13 @@ const SPECIALS := [
 	["Flurry", "three quick cuts that break any attack, and any lid"],
 	["Vault", "a leap over what is in front, then a thrust at its back"],
 ]
+## The second one, learned later. The bag chooses which of the two a full bar makes.
+const SECONDS := [
+	["Reaping arc", "one wide cut that pulls them in, and reaches round a lid"],
+	["Hammer throw", "it flies out and back, and flings what it meets"],
+	["Dash cut", "straight through them, and the cut opens behind him"],
+	["Skewer", "a run that carries one along, and pins it to a wall"],
+]
 ## By WorldSim.SKILL_*: name, and what happens when the rope lands.
 const SKILLS := [
 	["No skill", "the rope only pulls"],
@@ -77,18 +84,45 @@ func cart_title() -> String:
 	return "Grete and Lo's cart     %s" % money()
 
 
-func cart(open_orchard: Callable) -> Array:
+func cart(open_orchard: Callable, open_season: Callable) -> Array:
 	var lines := [["Leave", func() -> void: pass, true]]
 	for seed_item: int in [FarmSim.CARROT_SEED, FarmSim.CABBAGE_SEED, FarmSim.PEPPER_SEED]:
-		var price := farm.get_buy_price(seed_item, PACK)
-		lines.append([
-			func() -> String: return "Buy %d %s   -%d   (have %d)%s" % [PACK, Items.NAMES[seed_item].to_lower(), price,
-				farm.get_count(seed_item), warning(MONEY, farm.get_money() - price)],
-			func() -> void: _sound(farm.buy(seed_item, PACK), "coin"),
-			false, func() -> bool: return farm.get_money() >= price, seed_item])
-	for item: int in [FarmSim.CARROT, FarmSim.CABBAGE, FarmSim.PEPPER, FarmSim.COMPOST, FarmSim.ORE, FarmSim.EGG]:
+		lines.append(_seed_line(seed_item))
+	for item: int in [FarmSim.CARROT, FarmSim.CABBAGE, FarmSim.PEPPER, FarmSim.COMPOST, FarmSim.ORE]:
 		lines.append(_sell_line(item))
+	lines.append(["%s seeds and crops" % Items.SEASONS[farm.get_season()], open_season, false])
 	lines.append(["Orchard goods and preserves", open_orchard, false])
+	return lines
+
+
+func _seed_line(seed_item: int) -> Array:
+	var price := farm.get_buy_price(seed_item, PACK)
+	return [
+		func() -> String: return "Buy %d %s   -%d   (have %d)%s" % [PACK, Items.NAMES[seed_item].to_lower(), price,
+			farm.get_count(seed_item), warning(MONEY, farm.get_money() - price)],
+		func() -> void: _sound(farm.buy(seed_item, PACK), "coin"),
+		false, func() -> bool: return farm.get_money() >= price, seed_item]
+
+
+## What is sown in this season, and its harvest. What was harvested in the others is on a page of its own.
+func season(back: Callable, open_others: Callable) -> Array:
+	var lines := [["Back to the cart", back, false]]
+	var crops := farm.get_season_crops(farm.get_season())
+	for i in range(0, crops.size(), 2):
+		lines.append(_seed_line(crops[i]))
+	for i in range(0, crops.size(), 2):
+		lines.append(_sell_line(crops[i + 1]))
+	lines.append(["Crops of the other seasons", open_others, false])
+	return lines
+
+
+func other_seasons(back: Callable) -> Array:
+	var lines := [["Back", back, false]]
+	for season_id in FarmSim.SEASON_COUNT:
+		if season_id != farm.get_season():
+			var crops := farm.get_season_crops(season_id)
+			for i in range(0, crops.size(), 2):
+				lines.append(_sell_line(crops[i + 1]))
 	return lines
 
 
@@ -101,6 +135,9 @@ func orchard(back: Callable) -> Array:
 		_sell_line(FarmSim.APPLE),
 		_sell_line(FarmSim.APPLE_JAM),
 		_sell_line(FarmSim.PICKLED_CABBAGE),
+		_sell_line(FarmSim.STRAWBERRY_JAM),
+		_sell_line(FarmSim.PICKLED_CUCUMBER),
+		_sell_line(FarmSim.EGG),
 	]
 
 
@@ -187,26 +224,46 @@ func weapon_name(weapon: int) -> String:
 
 
 func bag_title() -> String:
-	var lines := [money(), weapon_name(farm.get_held_weapon()), special(farm.get_held_weapon()), level()]
+	var lines := ["%s     %s     %s" % [money(), weapon_name(farm.get_held_weapon()), level()], special(farm.get_held_weapon())]
 	var row := PackedStringArray()
+	var kinds := range(FarmSim.ITEM_COUNT).filter(func(item: int) -> bool: return farm.get_count(item) > 0).size()
+	var full := kinds > 12  # then the lines are longer and the seeds one entry, so the bag fits on the screen
+	var columns := 5 if kinds > 24 else 4 if full else 2
+	var seeds := 0
 	for item in FarmSim.ITEM_COUNT:
-		if farm.get_count(item):
+		if full and _is_seed(item):
+			seeds += farm.get_count(item)
+		elif farm.get_count(item):
 			row.append("%s: %d" % [Items.NAMES[item], farm.get_count(item)])
-			if row.size() == 2:
+			if row.size() == columns:
 				lines.append("     ".join(row))
 				row.clear()
+	if seeds > 0:
+		row.append("Seeds: %d" % seeds)
 	if not row.is_empty():
 		lines.append("     ".join(row))
 	return "\n".join(lines)
 
 
+func _is_seed(item: int) -> bool:
+	return item <= FarmSim.PEPPER_SEED or (item >= FarmSim.RADISH_SEED and item < FarmSim.RADISH)
+
+
 ## The special of a weapon: how to make it once learned, else how far he has come with that weapon.
 func special(weapon: int) -> String:
-	var named: Array = SPECIALS[weapon]
-	if farm.knows_special(weapon):
-		return "%s: once the bar is full, hold the heavy attack a moment longer" % named[0]
-	var share := mini(99, farm.get_mastery(weapon) * 100 / farm.get_special_mastery())
-	return "%s: %d%% learned. Fight with the %s to learn it" % [named[0], share, WEAPONS[weapon].to_lower()]
+	if not farm.knows_special(weapon):
+		return _learning(SPECIALS[weapon], weapon, farm.get_special_mastery())
+	var text := "%s: once the bar is full, hold the heavy attack a moment longer" % special_of(weapon, farm.uses_second(weapon))[0]
+	return text if farm.knows_second(weapon) else text + "\n" + _learning(SECONDS[weapon], weapon, farm.get_second_mastery())
+
+
+static func special_of(weapon: int, second: bool) -> Array:
+	return (SECONDS if second else SPECIALS)[weapon]
+
+
+func _learning(named: Array, weapon: int, needed: int) -> String:
+	return "%s: %d%% learned. Fight with the %s to learn it" % [named[0], mini(99, farm.get_mastery(weapon) * 100 / needed),
+			WEAPONS[weapon].to_lower()]
 
 
 ## Ben's level of experience, and how far he is towards the next.
@@ -232,6 +289,14 @@ func bag(open_skills: Callable) -> Array:
 			if slots[slot] != WorldSim.ACTIVE_NONE:
 				on.append("%s: %s" % [SLOT_NAMES[slot], ACTIVES[slots[slot]][0]])
 		lines.append(["   ".join(on), open_skills, true])
+	if farm.knows_second(farm.get_held_weapon()):
+		lines.append([func() -> String:
+			var named := special_of(farm.get_held_weapon(), farm.uses_second(farm.get_held_weapon()))
+			return "Special: %s, %s" % named,
+			func() -> void:
+				var weapon := farm.get_held_weapon()
+				_sound(farm.choose_special(weapon, not farm.uses_second(weapon)), "pickup"), false,
+			func() -> bool: return farm.knows_second(farm.get_held_weapon())])
 	var owned := _owned()
 	if owned.size() < 2:
 		return lines  # only the scythe: nothing to choose
@@ -336,8 +401,9 @@ func _slot_of(active: int) -> int:
 
 ## The banner in the training room: his own skills, or any one skill at rank 1 or a variant, for free.
 ## choose(skill, active, variant) starts the training with it; with -1 everywhere, with his own.
-func tries(choose: Callable) -> Array:
-	var lines := [["His own skills", choose.bind(-1, -1, -1), true]]
+## other: the line for the weapon's other special.
+func tries(choose: Callable, other: Array) -> Array:
+	var lines := [["His own skills", choose.bind(-1, -1, -1), true], other]
 	for skill in range(1, WorldSim.SKILL_COUNT):
 		lines.append(["Rope " + SKILLS[skill][0], func() -> void: open_menu.call(_try_page(choose, skill, 0), "Try " + SKILLS[skill][0]), false])
 	for active in range(1, WorldSim.ACTIVE_COUNT):

@@ -169,9 +169,7 @@ func _unhandled_input(event: InputEvent) -> void:
 
 
 func _draw() -> void:
-	draw_rect(BOX.grow(2), EDGE)
-	draw_rect(BOX.grow(1), DARK)
-	draw_rect(BOX, Color("2a1f26"))
+	preload("res://scripts/interface_art.gd").wood(self, BOX.grow(2))
 	if _speaker != "":
 		var width := FONT.get_string_size(_speaker, HORIZONTAL_ALIGNMENT_LEFT, -1, FONT_SIZE).x
 		var plate := Rect2(BOX.position + Vector2(8, -13), Vector2(width + 12, 16))

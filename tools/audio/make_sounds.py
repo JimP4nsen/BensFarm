@@ -51,13 +51,25 @@ def spoon_taps(pitch, times, volumes, echoes=()):
                        ("sine", pitch * 2.76, pitch * 2.75, 0.18, 0.1 * v, {"delay": delay, "curve": 4})]
     return voices
 
+
+def chain(times, volume):
+    """Links of a heavy chain running over an edge: each a click and a dull clink, none with a key of its own."""
+    voices = []
+    for i, start in enumerate(times):
+        pitch = 1650 + 370 * (i * 5 % 4)
+        voices += [("noise", 6500, 3000, 0.03, 0.5 * volume, {"delay": start, "curve": 3}),
+                   ("triangle", pitch, pitch * 0.96, 0.07, 0.25 * volume, {"delay": start, "curve": 3}),
+                   ("sine", 190, 130, 0.05, 0.3 * volume, {"delay": start})]
+    return voices
+
+
 # The tiers, in dB of the file (see above): what must be heard over a fight, most sounds, the frequent small ones
 # of work and fight, and those that come with every press of a button.
 TIERS = {"loud": -13, "normal": -16, "soft": -19, "quiet": -22}
 LOUDNESS = {
-    **dict.fromkeys(["hurt", "dead", "rage", "slam", "lash", "smash", "hit_heavy", "burst", "slip", "lock"], "loud"),
+    **dict.fromkeys(["hurt", "dead", "rage", "slam", "lash", "smash", "hit_heavy", "burst", "slip", "lock", "jam"], "loud"),
     **dict.fromkeys(["swing_heavy", "plant", "water", "harvest", "feed", "eat", "throw", "shoot", "crank", "regrow",
-                     "refuse", "pickup", "hook", "door", "coin", "charged", "thud", "root", "spoon", "snip"], "soft"),
+                     "refuse", "pickup", "hook", "door", "coin", "charged", "thud", "root", "spoon", "snip", "jet", "haul"], "soft"),
     **dict.fromkeys(["swing", "dodge", "step_menu", "heave", "spoon_far"], "quiet"),
 }  # the rest: normal
 PEAK = 0.85
@@ -145,6 +157,21 @@ SOUNDS = {
     # pulled taut, short, so that it is over before the lash; the cue matters more than the creak before it.
     "lock": [("noise", 7000, 3500, 0.025, 0.8, {}), ("square", 420, 380, 0.05, 0.3, {}),
              ("triangle", hz("C5"), hz("C5", -30), 0.22, 0.35, {"delay": 0.01, "curve": 3})],
+    # The Drowned Mill. The grindstone rolls: a rumble as long as its way across the room, with the unevenness of the
+    # flags in it, and the chain paying out. It jams on a frame: stone into wood, then the chain snaps taut and hums.
+    # He hauls it back link by link. The water snail's jet spits; flipped, it leaves the water and its shell knocks twice.
+    "roll": [("noise", 260, 150, 0.95, 0.9, {"attack": 0.06, "curve": 1}), ("sine", 62, 48, 0.95, 0.7, {"attack": 0.05, "curve": 1}),
+             *[("sine", 105, 60, 0.09, 0.45 - 0.04 * i, {"delay": 0.1 * i + 0.05}) for i in range(8)],
+             *chain([0.0, 0.07, 0.15, 0.24, 0.34], 0.25)],
+    "jam": [("sine", 125, 36, 0.4, 1.0, {}), ("noise", 2600, 260, 0.22, 0.8, {"curve": 3}), ("square", 230, 120, 0.07, 0.35, {}),
+            *chain([0.1, 0.13], 0.8), ("triangle", hz("F3"), hz("F3", -40), 0.7, 0.35, {"delay": 0.13, "curve": 2}),
+            ("triangle", hz("C5"), hz("C5", -40), 0.5, 0.15, {"delay": 0.13, "curve": 2})],
+    "haul": [*chain([0.0, 0.13, 0.25, 0.39, 0.51, 0.65, 0.77, 0.91], 0.7),
+             ("noise", 200, 260, 1.1, 0.4, {"attack": 0.2, "curve": 1})],
+    "jet": [("noise", 1600, 5600, 0.26, 0.5, {"attack": 0.02, "curve": 1}), ("sine", 260, 620, 0.09, 0.4, {})],
+    "flip": [("noise", 1200, 4200, 0.28, 0.45, {"attack": 0.03}), ("sine", 300, 760, 0.12, 0.45, {}),
+             ("sine", 420, 330, 0.12, 0.7, {"delay": 0.2}), ("noise", 2600, 900, 0.03, 0.5, {"delay": 0.2}),
+             ("sine", 470, 370, 0.09, 0.4, {"delay": 0.31})],
     # M5c, the sound pass. Lunch's spoon on its own copper lid: two taps that ring.
     "spoon": spoon_taps(hz("C7"), [0.0, 0.16], [1.0, 0.75]),
     # The spoon below the well: somebody eats from a bowl far down, and the shaft answers each tap twice.

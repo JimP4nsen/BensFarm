@@ -201,6 +201,7 @@ bool World::vulnerable(const Enemy &e) const {
     if (e.kind == EnemyKind::Rootmother) return e.state == EnemyState::Uprooted;
     if (e.kind == EnemyKind::Snag || e.kind == EnemyKind::Stone) return false;
     if (e.kind == EnemyKind::Miller) return e.state == EnemyState::Pinned;
+    if (e.kind == EnemyKind::Snail) return !shelled(e);
     if (e.state == EnemyState::Tangled) return !e.knot.zero() && e.fire > 0;
     if (e.kind == EnemyKind::Root) {
         const Enemy *owner = owner_of(e);

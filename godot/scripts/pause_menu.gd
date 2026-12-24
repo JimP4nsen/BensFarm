@@ -47,7 +47,7 @@ func _ready() -> void:
 
 ## items: Arrays of [text or a Callable that returns it, Callable to run, closes the menu] and, if
 ## wanted, [..., Callable that returns whether it can be chosen, item column or a Texture2D].
-func open(items: Array, title: Variant = "", width := 190, workshop := false) -> void:
+func open(items: Array, title: Variant = "", width := 190, workshop := false, parchment := false) -> void:
 	_items = items
 	_title_text = title
 	for old in _list.get_children():
@@ -60,8 +60,7 @@ func open(items: Array, title: Variant = "", width := 190, workshop := false) ->
 			button.icon = item[4] if item[4] is Texture2D else Items.icon(item[4])
 			button.expand_icon = true
 			button.alignment = HORIZONTAL_ALIGNMENT_LEFT
-		if workshop:
-			_style_workshop_button(button)
+		_style_workshop_button(button)
 		button.pressed.connect(_press.bind(item))
 		_list.add_child(button)
 	_label()
@@ -71,10 +70,18 @@ func open(items: Array, title: Variant = "", width := 190, workshop := false) ->
 	var above := _title.get_combined_minimum_size() * SCALE if _title.text else Vector2.ZERO
 	_list.position = ((size - room + Vector2(0, above.y)) / 2.0).round()
 	_title.position = Vector2(roundf((size.x - above.x) / 2.0), _list.position.y - above.y - 8)
-	_frame.visible = workshop
-	if workshop:
-		_frame.position = Vector2(_list.position.x, _title.position.y) - Vector2(16, 10)
-		_frame.size = Vector2(room.x + 32, room.y + above.y + 28)
+	var content := Rect2(_list.position, room)
+	if _title.text:
+		content = content.merge(Rect2(_title.position, above))
+	var border := content.grow(10)
+	_frame.hide()
+	_title.add_theme_color_override("font_color", Color("422a20" if parchment else "ffe9a0"))
+	_title.add_theme_color_override("font_shadow_color", Color.TRANSPARENT if parchment else Color.BLACK)
+	var panel := _lined_box("e1c798" if parchment else "211719", "9c703f", 2)
+	_frame.add_theme_stylebox_override("panel", panel)
+	_frame.position = border.position
+	_frame.size = border.size
+	_frame.show()
 	show()
 	get_tree().paused = true
 	for button: Button in _list.get_children():

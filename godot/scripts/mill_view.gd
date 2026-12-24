@@ -3,15 +3,15 @@ extends Node2D
 ## The Drowned Mill. Under everybody: the race and the furrows the grindstone leaves, with their water running, the
 ## band where the stone will roll, and its chain. Among everybody (in the map's things, sorted by their feet): the
 ## Miller, his grindstone and the frames of the mill. Over everybody: the beams across the race.
-const MILLER := preload("res://art/miller.png")
+const MILLER := preload("res://art/miller_detailed.png")
 const STONE := preload("res://art/millstone.png")
-const FRAME := preload("res://art/mill_frame.png")
-const BEAM := preload("res://art/mill_beam.png")
+const Scenery := preload("res://scripts/dungeon_scenery.gd")
+const ROPE_EYE := preload("res://art/mill_beam.png")
 const RACE := preload("res://art/race.png")
+const CURRENT := preload("res://shaders/mill_race.gdshader")
 const FURROW := preload("res://art/mill_furrow.png")
 const FLASH := preload("res://shaders/flash.gdshader")
 const ART_SCALE := 0.5
-const RACE_FRAMES := 8
 const TILE_ART := 32.0
 enum Pose { IDLE, HEAVE, BRACE, SWAT, HURT, BREATHE, REAR }
 
@@ -34,6 +34,7 @@ var _miller_cues: Piece
 var _miller_material := ShaderMaterial.new()
 var _stone: Piece
 var _beams: Piece
+var _current := ShaderMaterial.new()
 var _water: Array[Vector4i] = []  # x, y, flow sign, bank variant
 var _beam_spans: Array[Vector3i] = []  # column, first row, last row
 var _miller_data := []   # this step's numbers of the Miller and his stone, from WorldSim.get_enemies
@@ -67,9 +68,17 @@ func build(things: Node2D) -> void:
 						bottom += 1
 					_beam_spans.append(Vector3i(x, y, bottom))
 			elif tile == "|":
-				var frame := _sprite(FRAME)
+				var frame := _sprite(Scenery.ART)
+				frame.region_enabled = true
+				frame.region_rect = Scenery.FRAME
+				frame.offset = Scenery.FRAME.size * Vector2(-0.5, -1.0)
 				frame.position = Vector2(x * MapView.TILE + MapView.TILE / 2.0, (y + 1) * MapView.TILE)
 				things.add_child(frame)
+	# The race goes below GroundFx so neither a shadow nor a warning disappears in the water.
+	var race := _piece(get_parent(), _draw_race)
+	_current.shader = CURRENT
+	race.material = _current
+	get_parent().move_child(race, 0)
 	_miller = _piece(things, _draw_miller_shadow)
 	_miller_sprite = _sprite(MILLER, Pose.size())
 	_miller_material.shader = FLASH
@@ -102,6 +111,7 @@ func _piece(parent: Node, paint: Callable) -> Piece:
 ## Called once per physics step.
 func advance() -> void:
 	_steps += 1
+	_current.set_shader_parameter("travel", floorf(_steps * 1.6))  # 48 simulation pixels/s at twice the resolution
 	_flash = maxi(0, _flash - 1)
 	_miller_data = []
 	_stone_data = []
@@ -127,14 +137,17 @@ func advance() -> void:
 	queue_redraw()
 
 
+func _draw_race(race: Piece) -> void:
+	for cell in _water:
+		var area := Rect2(Vector2(cell.x, cell.y) * MapView.TILE, Vector2.ONE * MapView.TILE)
+		var source := Rect2(0, cell.w * TILE_ART, TILE_ART, TILE_ART)
+		# The shader uses the red channel for the current's direction, including under a beam.
+		race.draw_texture_rect_region(RACE, area, source, Color.WHITE if cell.z > 0 else Color.BLACK)
+
+
 func _draw() -> void:
 	if sim == null:
 		return
-	var phase := floori(_steps * 0.8)  # kRaceSpeed: 48 pixels a second
-	for cell in _water:
-		var area := Rect2(Vector2(cell.x, cell.y) * MapView.TILE, Vector2.ONE * MapView.TILE)
-		var frame := posmod(phase * cell.z + cell.y * 3, RACE_FRAMES)
-		draw_texture_rect_region(RACE, area, Rect2(frame * TILE_ART, cell.w * TILE_ART, TILE_ART, TILE_ART))
 	_draw_furrows()
 	_draw_beam_shadows()
 	_draw_stone_lane()
@@ -291,12 +304,9 @@ func _draw_beams(beams: Piece) -> void:
 	for span in _beam_spans:
 		var top := Vector2(span.x, span.y) * MapView.TILE
 		var bottom := Vector2(span.x, span.z + 1) * MapView.TILE
-		var timber := Rect2(0, 0, TILE_ART, TILE_ART)
-		var cap := Rect2(TILE_ART, 0, TILE_ART, TILE_ART)
+		var span_area := Rect2(top + Vector2(2, -5), Vector2(12, bottom.y - top.y + 10))
+		beams.draw_texture_rect_region(Scenery.ART, span_area, Scenery.BEAM)
 		var ring := Rect2(TILE_ART * 2, 0, TILE_ART, TILE_ART)
 		for y in range(span.y, span.z + 1):
 			var cell := Vector2(span.x, y) * MapView.TILE
-			beams.draw_texture_rect_region(BEAM, Rect2(cell, tile), timber)
-			beams.draw_texture_rect_region(BEAM, Rect2(cell, tile), ring)
-		beams.draw_texture_rect_region(BEAM, Rect2(top - Vector2(0, 8), tile), cap)
-		beams.draw_texture_rect_region(BEAM, Rect2(bottom - Vector2(0, 8), tile), cap)
+			beams.draw_texture_rect_region(ROPE_EYE, Rect2(cell, tile), ring)

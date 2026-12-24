@@ -3,11 +3,13 @@ extends Control
 ## Fighting: health, the rope, the wave, loot, food. Farm: the day, money, what is in hand. Messages. Drawn in pixels of the font, shown at twice the size.
 
 const FONT := preload("res://fonts/text.fnt")
+const InterfaceArt := preload("res://scripts/interface_art.gd")
 const FONT_SIZE := 11
 const SCALE := 2.0
 const DARK := Color("1a1418")
 const CAN := preload("res://art/can.png")
 const MESSAGE_STEPS := 100
+const SEASON_COLOURS := [Color("a9d66c"), Color("f2c95c"), Color("e59a5a")]  # by FarmSim.get_season()
 
 var sim: WorldSim
 var prompt := ""      ## a line at the bottom, e.g. what the interact button does here
@@ -80,7 +82,7 @@ func _draw() -> void:
 		_draw_note(screen)
 	if prompt != "":
 		var width := _width(prompt)
-		draw_rect(Rect2(roundf((screen.x - width) / 2.0) - 6, screen.y - 48, width + 12, 17), Color(DARK, 0.75))
+		InterfaceArt.wood(self, Rect2(roundf((screen.x - width) / 2.0) - 6, screen.y - 48, width + 12, 17))
 		_text(Vector2(roundf((screen.x - width) / 2.0), screen.y - 35), prompt)
 
 
@@ -99,15 +101,18 @@ func _draw_farm(screen: Vector2) -> void:
 	var time := "Day %d   %d:%02d" % [farm.get_day(), minute / 60, minute % 60]
 	if farm.is_raining():
 		time += "   Rain"
-	draw_rect(Rect2(8, 8, maxf(_width(time), 60) + 12, 32), Color(DARK, 0.75))
-	_text(Vector2(14, 20), time)
+	var season: String = Items.SEASONS[farm.get_season()]
+	var width := maxf(maxf(_width(time) + 15, 75), 24 + _width(str(farm.get_money())) + _width(season)) + 12
+	InterfaceArt.wood(self, Rect2(8, 8, width, 32))
+	InterfaceArt.clock(self, Vector2(18, 17), minute)
+	_text(Vector2(28, 20), time)
 	_icon(Items.COIN, Vector2(13, 25), 12)
 	_text(Vector2(29, 35), str(farm.get_money()), Color("ffe9a0"))
-	var width := maxf(_width(time), 60) + 12
+	_text(Vector2(2 + width - _width(season), 35), season, SEASON_COLOURS[farm.get_season()])
 	_draw_stamina(Vector2(8, 43), width)
 	if shows_can:
 		var full := farm.get_water() / float(farm.get_can_size())
-		draw_rect(Rect2(8, 63, width, 18), Color(DARK, 0.75))
+		InterfaceArt.wood(self, Rect2(8, 63, width, 18))
 		draw_texture_rect(CAN, Rect2(11, 64, 20, 15), false)
 		draw_rect(Rect2(35, 69, 42, 6), DARK)
 		draw_rect(Rect2(36, 70, 40 * full, 4), Color("5aaed8"))
@@ -115,7 +120,7 @@ func _draw_farm(screen: Vector2) -> void:
 		if full == 0.0:
 			draw_rect(Rect2(35, 69, 42, 6), Color("ff6a5a"), false, 1.0)
 	if goal != "":
-		draw_rect(Rect2(screen.x - 20 - _width(goal), 8, _width(goal) + 12, 17), Color(DARK, 0.75))
+		InterfaceArt.wood(self, Rect2(screen.x - 20 - _width(goal), 8, _width(goal) + 12, 17))
 		_text(Vector2(screen.x - 14 - _width(goal), 20), goal)
 
 
@@ -124,7 +129,7 @@ func _draw_farm(screen: Vector2) -> void:
 func _draw_stamina(at: Vector2, width: float) -> void:
 	var share := farm.get_stamina() / float(FarmSim.STAMINA)
 	var tired := farm.get_stamina() < FarmSim.TIRED
-	draw_rect(Rect2(at, Vector2(width, 18)), Color(DARK, 0.75))
+	InterfaceArt.wood(self, Rect2(at, Vector2(width, 18)))
 	var bolt := PackedVector2Array([Vector2(13, 2), Vector2(7, 10), Vector2(11, 10), Vector2(9, 16), Vector2(16, 7),
 			Vector2(12, 7), Vector2(14, 2)])
 	for i in bolt.size():
@@ -145,8 +150,7 @@ func _draw_stamina(at: Vector2, width: float) -> void:
 func _draw_slots(screen: Vector2) -> void:
 	for i in slots.size():
 		var at := Vector2(8 + i * 23, screen.y - 29)
-		draw_rect(Rect2(at, Vector2(21, 21)), Color(DARK, 0.8))
-		draw_rect(Rect2(at, Vector2(21, 21)), Color("ffe9a0") if i == slot else Color(1, 1, 1, 0.2), false, 1.0)
+		InterfaceArt.wood(self, Rect2(at, Vector2(21, 21)), i == slot)
 		_icon(slots[i][0], at + Vector2(2, 1), 16, 1.0 if slots[i][1] else 0.35)
 		var count := str(slots[i][1])
 		_text(at + Vector2(20 - _width(count), 20), count)
@@ -158,10 +162,10 @@ func _draw_slots(screen: Vector2) -> void:
 func _icon(column: int, at: Vector2, side: float, alpha := 1.0) -> void:
 	var rect := Rect2(at, Vector2(side, side))
 	var tint := Color(1, 1, 1, alpha)
-	if column == FarmSim.HEALTH_POTION:
-		draw_texture_rect(Items.POTION_ICON, rect, false, tint)
-	else:
+	if column == Items.COIN:  # not an item: a column of the sheet
 		draw_texture_rect_region(Items.ICONS, rect, Items.region(column), tint)
+	else:
+		draw_texture_rect(Items.icon(column), rect, false, tint)
 
 
 func _draw_fight(screen: Vector2) -> void:
@@ -196,7 +200,7 @@ func _draw_fight(screen: Vector2) -> void:
 		draw_rect(Rect2(8, y, 44, 5), DARK)
 		var glow := 0.75 + 0.25 * sin(_message_age * 0.25) if full else 1.0
 		draw_rect(Rect2(9, y + 1, 42 * power, 3), Color("ffd75a") * glow if full else Color("8a6a30"))
-		var name: String = Trade.SPECIALS[sim.get_weapon()][0]
+		var name: String = Trade.special_of(sim.get_weapon(), sim.is_second_special())[0]
 		_text(Vector2(56, y + 7), "%s  hold %s" % [name, attack_button] if full else name,
 				Color("ffe9a0") if full else Color(1, 1, 1, 0.5))
 		y += 12
@@ -219,6 +223,10 @@ func _draw_fight(screen: Vector2) -> void:
 		_icon(FarmSim.OIL, Vector2(131, 5), 14)
 	var in_cellar := sim.get_room() > 0
 	var text := "Floor %d   Room %d of %d" % [sim.get_depth() + 1, sim.get_room(), sim.get_room_count()] if in_cellar else ""
+	if sim.is_mill() and in_cellar:
+		text = "The Mill   " + text
+	if sim.is_raid():
+		text = "Night raid"
 	if sim.get_wave() > 0 and not sim.is_room_clear() and (sim.get_room_waves() > 0 or not in_cellar):
 		var wave := "Wave %d of %d" % [sim.get_wave(), sim.get_room_waves()] if in_cellar else "Wave %d" % sim.get_wave()
 		text += "%s%s   %d left" % ["   " if in_cellar else "", wave, sim.get_enemies_left()]

@@ -189,15 +189,15 @@ int FarmSim::give_present(const String &person, int item) {
     return who && valid(item) ? farm_.give_present(*who, to_item(item)) : 0;
 }
 
-String FarmSim::get_first_map(int depth) const {
+String FarmSim::get_first_map(int depth, bool mill) const {
     bf::Farm after = farm_;
-    return to_godot(bf::room_map(after.begin_run(depth)));
+    return to_godot(bf::room_map(after.begin_run(depth, mill ? bf::Dungeon::Mill : bf::Dungeon::Cellar)));
 }
 
-String FarmSim::begin_run(const Ref<WorldSim> &world, const String &map, int64_t seed, int depth) {
-    if (world.is_null() || !farm_.can_descend()) return "the way down is closed";
+String FarmSim::begin_run(const Ref<WorldSim> &world, const String &map, int64_t seed, int depth, bool mill) {
+    if (world.is_null() || !farm_.can_descend() || (mill && !farm_.mill_open())) return "the way down is closed";
     bf::Farm after = farm_;
-    const bf::Setup setup = after.begin_run(depth);
+    const bf::Setup setup = after.begin_run(depth, mill ? bf::Dungeon::Mill : bf::Dungeon::Cellar);
     const String problem = world->load(to_godot(bf::shape_room(to_std(map), setup)), seed, setup);
     if (problem.is_empty()) farm_ = after;
     return problem;
@@ -213,6 +213,36 @@ String FarmSim::next_room(const Ref<WorldSim> &world, const String &map, int64_t
 PackedInt32Array FarmSim::get_slots() const {
     PackedInt32Array out;
     for (const bf::Active a : farm_.slots()) out.push_back(static_cast<int>(a));
+    return out;
+}
+
+String FarmSim::begin_raid(const Ref<WorldSim> &world, const String &map, int64_t seed) {
+    if (world.is_null() || !farm_.can_raid()) return "the bell stays silent";
+    bf::Farm after = farm_;
+    const bf::Setup setup = after.begin_raid();
+    const String problem = world->load(to_godot(bf::shape_raid(farm_, to_std(map))), seed, setup);
+    if (problem.is_empty()) farm_ = after;
+    return problem;
+}
+
+int FarmSim::end_raid(const Ref<WorldSim> &world, bool won) {
+    return world.is_valid() ? farm_.end_raid(world->world().setup(), won) : 0;
+}
+
+Vector4i FarmSim::get_brew(int brew) const {
+    if (brew < 0 || brew >= static_cast<int>(bf::kBrews.size())) return {};
+    const bf::BrewSpec &b = bf::kBrews[static_cast<std::size_t>(brew)];
+    return {static_cast<int>(b.first), b.first_count, static_cast<int>(b.second), b.second_count};
+}
+
+PackedInt32Array FarmSim::get_season_crops(int season) const {
+    PackedInt32Array out;
+    if (season < 0 || season >= bf::kSeasonCount) return out;
+    for (int i = 0; i < bf::kSeasonCrops; ++i) {
+        const auto &crop = bf::kCrops[static_cast<std::size_t>(bf::kAllYear + season * bf::kSeasonCrops + i)];
+        out.push_back(static_cast<int>(crop.seed));
+        out.push_back(static_cast<int>(crop.fruit));
+    }
     return out;
 }
 
@@ -274,8 +304,16 @@ void FarmSim::_bind_methods() {
     BIND(can_preserve, "recipe");
     BIND(start_preserves, "recipe");
     BIND(collect_preserves);
-    BIND(can_brew_health_potion);
-    BIND(brew_health_potion);
+    BIND(can_brew_health_potion, "brew");
+    BIND(brew_health_potion, "brew");
+    BIND(get_brew, "brew");
+    BIND(get_season);
+    BIND(get_season_crops, "season");
+    BIND(is_for_sale, "item");
+    BIND(knows_raids);
+    BIND(can_raid);
+    BIND(begin_raid, "world", "map", "seed");
+    BIND(end_raid, "world", "won");
     BIND(is_renovated, "project");
     BIND(get_project_cost, "project");
     BIND(can_renovate, "project");
@@ -321,6 +359,10 @@ void FarmSim::_bind_methods() {
     BIND(get_mastery, "weapon");
     BIND(knows_special, "weapon");
     BIND(get_special_mastery);
+    BIND(knows_second, "weapon");
+    BIND(uses_second, "weapon");
+    BIND(choose_special, "weapon", "second");
+    BIND(get_second_mastery);
     BIND(get_level);
     BIND(get_level_progress);
     BIND(learn_skill, "skill");
@@ -347,8 +389,10 @@ void FarmSim::_bind_methods() {
     BIND(get_loved_present, "person");
     BIND(can_give, "person", "item");
     BIND(give_present, "person", "item");
-    BIND(get_first_map, "depth");
-    BIND(begin_run, "world", "map", "seed", "depth");
+    ClassDB::bind_method(D_METHOD("get_first_map", "depth", "mill"), &FarmSim::get_first_map, DEFVAL(false));
+    ClassDB::bind_method(D_METHOD("begin_run", "world", "map", "seed", "depth", "mill"), &FarmSim::begin_run, DEFVAL(false));
+    BIND(is_mill_open);
+    BIND(get_mill_depth);
     BIND(get_depth);
     BIND(get_water);
     BIND(get_can_size);
@@ -365,6 +409,7 @@ void FarmSim::_bind_methods() {
     BIND(can_descend);
     BIND(get_plots);
     BIND(cheat);
+    BIND(ripen);
 
     BIND_NUMBER(PLOT_STRIDE, kPlotStride);
     BIND_NUMBER(PROJECT_ROOF, bf::Project::Roof);
@@ -373,6 +418,11 @@ void FarmSim::_bind_methods() {
     BIND_NUMBER(PROJECT_FORGE, bf::Project::Forge);
     BIND_NUMBER(PROJECT_COUNT, bf::kProjectCount);
     BIND_NUMBER(MEAL_COUNT, bf::kMeals.size());
+    BIND_NUMBER(BREW_COUNT, bf::kBrews.size());
+    BIND_NUMBER(PRESERVE_COUNT, bf::kPreserves.size());
+    BIND_NUMBER(SEASON_COUNT, bf::kSeasonCount);
+    BIND_NUMBER(SEASON_DAYS, bf::kSeasonDays);
+    BIND_NUMBER(DUSK, bf::kDusk);
     BIND_NUMBER(EVENING, bf::kEvening);
     BIND_NUMBER(MIDNIGHT, bf::kMidnight);
     BIND_NUMBER(STAMINA, bf::kStamina);
@@ -414,6 +464,12 @@ void FarmSim::_bind_methods() {
     BIND_NUMBER(APPLE_JAM, bf::Item::AppleJam);
     BIND_NUMBER(PICKLED_CABBAGE, bf::Item::PickledCabbage);
     BIND_NUMBER(HEALTH_POTION, bf::Item::HealthPotion);
+    BIND_NUMBER(RADISH_SEED, bf::Item::RadishSeed); // the seasons' seeds, then their crops, then the jars
+    BIND_NUMBER(RADISH, bf::Item::Radish);
+    BIND_NUMBER(STRAWBERRY, bf::Item::Strawberry);
+    BIND_NUMBER(BEETROOT, bf::Item::Beetroot);
+    BIND_NUMBER(STRAWBERRY_JAM, bf::Item::StrawberryJam);
+    BIND_NUMBER(PICKLED_CUCUMBER, bf::Item::PickledCucumber);
     BIND_NUMBER(ITEM_COUNT, bf::kItemCount);
 #undef BIND_NUMBER
 #undef BIND

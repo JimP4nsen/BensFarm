@@ -30,6 +30,7 @@ const GLOW_FADE_TO := 0.35
 ## By the letter of a prop on the map: its lights. `at` is counted from the prop's feet; `day` and `night` say how
 ## much of the light is on by day and at night. The shadows fall away from the point on the ground below `at`.
 static var SOURCES := {
+	"!": [_source(Vector2(0, -31), 54.0, 0.62, LAMP, LAMP, 1.0, 1.0, true)],
 	"b": [_source(Vector2(0, -21), 52.0, 0.75, FIRE, FIRE, 1.0, 1.0, true)],
 	"*": [_source(Vector2(0, -21), 52.0, 0.75, FIRE, FIRE, 1.0, 1.0, true)],
 	"K": [_source(Vector2(0, -15), 44.0, 0.6, FIRE, FIRE, 0.25, 1.0, true)],
@@ -112,6 +113,8 @@ func build(sim: WorldSim, props: Dictionary) -> void:
 			var tile := sim.get_tile(x, y)
 			if not SOURCES.has(tile):
 				continue
+			if tile == "!" and sim.find_tile("H").x < 0:
+				continue  # a plant in the house
 			var feet := Vector2(x * MapView.TILE + MapView.TILE / 2.0, (y + 1) * MapView.TILE)
 			for spec: Dictionary in SOURCES[tile]:
 				var source := _add(spec.radius, spec.day_colour)

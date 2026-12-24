@@ -57,7 +57,7 @@ bool TileMap::solid(int x, int y) const {
 }
 
 void TileMap::break_crate(int x, int y) {
-    if (at(x, y) == '%') rows_[y][x] = ':';
+    if (dungeon_supply(at(x, y))) rows_[y][x] = ':';
 }
 
 bool TileMap::change_meadow(int x, int y, char tile) {

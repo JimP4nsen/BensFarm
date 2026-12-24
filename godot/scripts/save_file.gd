@@ -37,6 +37,6 @@ func read(farm: FarmSim, map: String) -> bool:
 
 
 func remove() -> void:
-	for ending in ["", ".bak", ".new", ".broken", ".bak.broken"]:
+	for ending in ["", ".bak", ".new", ".broken", ".bak.broken", DebugMenu.ENDING]:
 		if FileAccess.file_exists(path + ending):
 			DirAccess.remove_absolute(path + ending)

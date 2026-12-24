@@ -6,6 +6,7 @@
 // further away, whenever the rope is ready: that is when a skill does something.
 
 #include <algorithm>
+#include <cstdlib>
 #include <iterator>
 #include <vector>
 
@@ -28,7 +29,7 @@ inline bf::Input bot_input(const bf::World &world, int step, int reaction, bool 
     int closest_distance = 1 << 30;
     Vec danger;
     for (const Enemy &e : world.enemies()) {
-        if (e.state == EnemyState::Emerge) continue;
+        if (e.state == EnemyState::Emerge || world.shelled(e)) continue; // a closed snail: see mill_floor_input
         const Vec to = e.pos() - p.pos();
         const int distance = length(to);
         // A cask that rolls is nothing to walk up to.
@@ -38,7 +39,7 @@ inline bf::Input bot_input(const bf::World &world, int step, int reaction, bool 
         }
         const bool soon = e.state == EnemyState::Windup && e.timer >= reaction && e.timer >= spec(e.kind).windup - 4;
         const bool now = e.state == EnemyState::Act && e.timer >= reaction - spec(e.kind).windup;
-        if (e.kind != EnemyKind::Onion && (soon || now) && distance < px(60)) danger = e.dir;
+        if (e.kind != EnemyKind::Onion && e.kind != EnemyKind::Snail && (soon || now) && distance < px(60)) danger = e.dir;
     }
     // With a move on R2 it uses that, as long as R2 is ready: Counter, Bash and Spores when an attack is coming,
     // towards the attacker; Bleed, Thorns and Seedling as soon as an enemy is close.
@@ -395,6 +396,63 @@ inline bf::Input mill_input(const bf::World &w, int step, bool bait = true) {
     }
     // Far from him while the stone is out, so his swat does not reach.
     return go(w, best);
+}
+
+// --- On the floors of the Drowned Mill -------------------------------------------------------
+// Fights as bot_input does what stands on dry floor. A water snail in the race it pulls out with the rope, from dry
+// floor, and strikes it on its back. `rope` false: it never throws the rope and strikes at the shells.
+inline bf::Input mill_floor_input(const bf::World &w, int step, int reaction, bool rope = true) {
+    using namespace bf;
+    const Player &p = w.player();
+    const Enemy *snail = nullptr;
+    int snail_distance = 1 << 30;
+    int other_distance = 1 << 30;
+    for (const Enemy &e : w.enemies()) {
+        if (e.state == EnemyState::Emerge) continue;
+        const int distance = length(e.pos() - p.pos());
+        if (!w.shelled(e)) {
+            other_distance = std::min(other_distance, distance);
+        } else if (distance < snail_distance) {
+            snail = &e;
+            snail_distance = distance;
+        }
+    }
+    const auto row = [](int y) { return (y - 1) / px(kTileSize); };
+    const int column = p.x / px(kTileSize);
+    const auto to_bank = [&] {
+        int up = 0;
+        int down = 0;
+        while (w.map().water(column, row(p.y) - up)) ++up;
+        while (w.map().water(column, row(p.y) + down)) ++down;
+        return Input{0, up < down ? -kAxisMax : kAxisMax, 0, 0, 0};
+    };
+    if (!snail || other_distance < px(110) || p.state == PlayerState::Dead) {
+        const Input in = bot_input(w, step, reaction);
+        // Nobody wades up the race: out of it first.
+        const Vec current = w.current_at(p.pos());
+        return p.wet && in.buttons == 0 && dot(current, {in.x, in.y}) < 0 ? to_bank() : in;
+    }
+    const Vec to = snail->pos() - p.pos();
+    if (!rope) {
+        Input in = detail::towards(p.pos(), snail->pos());
+        if (snail_distance < px(26) && step % 2 == 0) in.buttons = kAttack;
+        return in;
+    }
+    if (p.wet) { // on to its race, or out of it to the nearer bank
+        const int way = to.y < 0 ? -1 : 1;
+        bool same = true;
+        for (int y = row(p.y); y != row(snail->y); y += way) same = same && w.map().water(column, y);
+        if (!same) return {0, way * kAxisMax, 0, 0, 0};
+        return to_bank();
+    }
+    // Along the bank first, so that it does not wade; across only towards a race that is still too far.
+    if (snail_distance > px(kHitchRange - 25)) {
+        const bool along = std::abs(to.x) > px(60);
+        return {along ? (to.x < 0 ? -kAxisMax : kAxisMax) : 0, along ? 0 : (to.y < 0 ? -kAxisMax : kAxisMax), 0, 0, 0};
+    }
+    if (p.state != PlayerState::Walk || p.hitch_pause > 0) return {};
+    const Vec d = with_length(to, kAxisMax);
+    return {0, 0, d.x, d.y, step % 2 == 0 ? kHitch : 0};
 }
 
 } // namespace bf_test

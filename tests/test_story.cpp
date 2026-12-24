@@ -161,9 +161,9 @@ TEST(the_story_fits_on_the_screen_and_uses_what_the_game_knows) {
         }
         CHECK(choices <= 7);
     }
-    const std::set<std::string> sounds{"clonk", "sizzle", "spoon_far", "rustle", "grow", "snip"}; // those of godot/scripts/sfx.gd that the story plays
+    const std::set<std::string> sounds{"clonk", "sizzle", "spoon_far", "rustle", "grow", "snip", "water"}; // those of godot/scripts/sfx.gd that the story plays
     for (const std::string &sound : act1().sounds()) CHECK(sounds.contains(sound));
-    for (const char *node : {"morning", "town", "lunch", "well", "well_repaired", "first_descent", "skill_point", "basket", "fence", "board", "cat",
+    for (const char *node : {"morning", "town", "lunch", "well", "well_repaired", "first_descent", "skill_point", "basket", "wheel", "fence", "board", "cat",
                              "house_stove", "house_table", "house_books"}) {
         CHECK(act1().node(node) != nullptr);
     }
@@ -897,7 +897,7 @@ namespace {
 void open_floor(Farm &farm, int floor) {
     while (farm.depth() < floor) {
         Setup left = farm.begin_run(farm.depth());
-        left.room = floor_spec(left.depth).rooms;
+        left.room = left.cleared = floor_spec(left.depth).rooms;
         farm.end_run(left, false);
     }
 }
@@ -909,13 +909,13 @@ bool among_goals(const Farm &farm, const std::string &words) {
 
 } // namespace
 
-TEST(iwan_shows_ben_the_pepper_oil_once_floor_three_is_open_and_the_stove_fills_the_flask) {
+TEST(iwan_shows_ben_the_pepper_oil_once_her_floor_is_open_and_the_stove_fills_the_flask) {
     Farm farm = after_act_one();
     for (const char *done : {"today_iwan", "iwan_one", "iwan_two", "stew_asked", "hammer"}) farm.set_flag(done, true);
-    open_floor(farm, 1);
+    open_floor(farm, kBossFloor - 1);
     CHECK(!said(lines_of(farm, "iwan"), "pepper oil"));
     CHECK(!among_goals(farm, "Iwan has something"));
-    open_floor(farm, 2); // the floor with the roots that grow back
+    open_floor(farm, kBossFloor); // the floor with the roots that grow back
     CHECK(act1().news("iwan", farm) == News::Errand);
     CHECK(among_goals(farm, "Iwan has something for the roots"));
     CHECK(said(lines_of(farm, "iwan"), "pepper oil"));
@@ -968,4 +968,33 @@ TEST(on_the_third_day_of_stroking_the_cat_follows_ben_home) {
     }
     CHECK(farm.flag("cat_home"));
     CHECK(starts(farm, "cat"));
+}
+
+TEST(tobias_hears_the_mill_and_builds_its_wheel_into_a_pump) {
+    Farm farm = after_act_one();
+    for (const char *done : {"met_tobias", "bolts_asked", "bolts_done"}) farm.set_flag(done, true);
+    CHECK(!among_goals(farm, "under the pond") && !farm.mill_open());
+    farm.set_flag("gate", true);
+    CHECK(among_goals(farm, "Ask Tobias"));
+    CHECK(act1().news("tobias", farm) == News::Errand);
+    CHECK(said(lines_of(farm, "tobias"), "mill wheel"));
+    CHECK(farm.mill_open() && among_goals(farm, "Drowned Mill"));
+    CHECK(!said(lines_of(farm, "tobias"), "mill wheel")); // told once
+    CHECK(!starts(farm, "wheel")); // the Miller still has it
+
+    // Down to him and home again: the wheel is told once, also when he falls a second time.
+    farm.set_flag("beat_miller", true);
+    CHECK(said(lines_of(farm, "wheel"), "brass wheel"));
+    CHECK(!starts(farm, "wheel"));
+    CHECK(among_goals(farm, "Show Tobias the brass wheel") && !among_goals(farm, "Go down the well to the Drowned Mill"));
+    CHECK(act1().news("tobias", farm) == News::Errand);
+    CHECK(said(lines_of(farm, "tobias"), "three letters"));
+    CHECK(!farm.flag("brass_wheel") && among_goals(farm, "Sleep on it"));
+    CHECK(!starts(farm, "wheel"));
+
+    farm.sleep();
+    CHECK(farm.flag("irrigation"));
+    CHECK(said(lines_of(farm, "morning"), "T. Renn"));
+    CHECK(!said(lines_of(farm, "morning"), "T. Renn"));
+    CHECK(!among_goals(farm, "pump") && !among_goals(farm, "Tobias"));
 }

@@ -1,4 +1,4 @@
-"""Draw the Drowned Mill's pixel art. Pass --output-dir godot/art to install it."""
+"""Draw the original Drowned Mill sprites for comparison in build/art-preview."""
 
 import argparse
 from math import cos, sin, tau
@@ -225,6 +225,95 @@ def water_tiles():
     return image, image.crop((0, 0, 32, 32))
 
 
+SHELL = ("#26303c", "#35505c", "#4b7476", "#6f9d90", "#a5c8ab")
+SLUG = ("#4a3a3c", "#7c6350", "#a98d68", "#cdb88a")
+
+
+def snail():
+    # Looking right: resting, crawling, rearing to spit, spitting, on its back. Feet at the bottom.
+    sheet, _ = canvas(34 * 5, 30)
+
+    def shell(d, x, y, sign=1):
+        d.ellipse((x - 10, y - 9, x + 9, y + 9), fill=SHELL[1], outline=INK)
+        d.ellipse((x - 8, y - 7 - sign, x + 6, y + 6 - sign), fill=SHELL[2])  # lit from above
+        d.arc((x - 8, y - 7, x + 7, y + 7), 150, 420, fill=SHELL[3], width=2)
+        d.arc((x - 5, y - 4, x + 4, y + 5), 170, 460, fill=SHELL[0], width=2)
+        d.arc((x - 3, y - 2, x + 2, y + 3), 150, 400, fill=SHELL[3])
+        d.line([(x - 6, y - 6 * sign), (x - 2, y - 7 * sign)], SHELL[4], 2)
+        # An iron band and a rivet: it grew around a piece of the mill.
+        d.line([(x + 5, y - 7), (x + 7, y + 6)], IRON[1], 2)
+        d.point((x + 6, y - 1), IRON[3])
+
+    def head(d, x, y, mouth):
+        for dx, top in ((-1, 7), (3, 6)):  # the eyes on their stalks
+            d.line([(x + dx, y - 2), (x + dx + 1, y - top)], SLUG[1], 2)
+            d.ellipse((x + dx - 1, y - top - 2, x + dx + 2, y - top + 1), fill=LINEN[4], outline=INK)
+            d.point((x + dx + 1, y - top), INK)
+        d.ellipse((x - 5, y - 4, x + 5, y + 4), fill=SLUG[2], outline=INK)
+        d.line([(x - 3, y - 2), (x + 1, y - 3)], SLUG[3], 2)
+        if mouth:
+            d.ellipse((x + 2, y - 2, x + 6, y + 2), fill=WATER[1], outline=INK)
+            d.point((x + 4, y - 1), WATER[6])
+
+    for pose in range(5):
+        frame, d = canvas(34, 30)
+        if pose < 4:
+            stretch = (0, 2, -2, 3)[pose]
+            d.polygon([(3, 28), (7, 23), (24 + stretch, 22), (30 + stretch, 26), (28 + stretch, 28)],
+                      fill=SLUG[1], outline=INK)
+            d.line([(7, 26), (25 + stretch, 25)], SLUG[2], 2)
+            head(d, 26 + stretch, (20, 21, 15, 19)[pose], pose >= 2)
+            shell(d, (14, 13, 13, 14)[pose], (17, 18, 16, 17)[pose])
+        else:  # the shell below, the soft foot up and waving
+            shell(d, 16, 20, -1)
+            d.polygon([(6, 13), (9, 8), (22, 7), (27, 11), (24, 15), (9, 16)], fill=SLUG[2], outline=INK)
+            d.line([(10, 10), (22, 9)], SLUG[3], 2)
+            d.line([(10, 13), (23, 12)], SLUG[1])
+            for x in (12, 16, 20):
+                d.point((x, 11), SLUG[0])
+            d.line([(26, 12), (30, 15)], SLUG[1], 2)
+            d.line([(25, 13), (28, 18)], SLUG[1], 2)
+            d.point((30, 16), LINEN[4])
+            d.point((28, 19), LINEN[4])
+        sheet.paste(frame, (pose * 34, 0))
+    return doubled(sheet)
+
+
+def pump():
+    # The Miller's brass wheel in Tobias's frame, a quarter of a paddle's turn per frame; the gutter runs left.
+    sheet, _ = canvas(40 * 4, 40)
+    for turn in range(4):
+        frame, d = canvas(40, 40)
+        cx, cy, r = 24, 23, 12
+        for foot in (12, 36):
+            d.line([(foot, 38), (cx, 9)], INK, 5)
+            d.line([(foot, 38), (cx, 9)], OAK[2], 3)
+            d.line([(foot - 1, 37), (cx - 1, 10)], OAK[3])
+        for k in range(8):
+            a = (k + turn / 4) * tau / 8
+            x, y = cx + r * cos(a), cy + r * sin(a)
+            d.line([(cx, cy), (x, y)], OAK[1], 2)
+            side = (-sin(a) * 3, cos(a) * 3)
+            d.line([(x - side[0], y - side[1]), (x + side[0], y + side[1])], OAK[3], 2)
+        d.ellipse((cx - 10, cy - 10, cx + 10, cy + 10), outline=INK, width=3)
+        d.ellipse((cx - 9, cy - 9, cx + 9, cy + 9), outline=BRASS[2])
+        d.arc((cx - 9, cy - 9, cx + 9, cy + 9), 190, 300, fill=BRASS[3])
+        d.ellipse((cx - 3, cy - 3, cx + 3, cy + 3), fill=BRASS[2], outline=INK)
+        d.point((cx - 1, cy - 1), BRASS[3])
+        # Gutter: water spills from it at the left end.
+        d.polygon([(0, 13), (20, 8), (20, 13), (0, 18)], fill=OAK[2], outline=INK)
+        d.line([(1, 14), (19, 9)], WATER[5], 2)
+        for k in range(3):
+            x = 3 + (k * 6 + turn * 3 // 2) % 15
+            d.point((x, 14 - x // 4), WATER[6])
+        for y in range(17, 37, 4):
+            d.line([(1, y + turn), (1, y + turn + 2)], WATER[5 if (y // 4) % 2 else 6])
+        d.line([(10, 38), (37, 38)], OAK[0], 2)
+        d.line([(19, 36), (30, 36)], WATER[4], 2)
+        sheet.paste(frame, (turn * 40, 0))
+    return doubled(sheet)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output-dir", type=Path, default=Path("build/art-preview"))
@@ -232,7 +321,8 @@ def main():
     output.mkdir(parents=True, exist_ok=True)
     race, furrow = water_tiles()
     for name, image in (("miller", miller()), ("millstone", millstone()), ("mill_frame", frame_post()),
-                        ("mill_beam", beam()), ("race", race), ("mill_furrow", furrow)):
+                        ("mill_beam", beam()), ("race", race), ("mill_furrow", furrow), ("snail", snail()),
+                        ("pump", pump())):
         image.save(output / f"{name}.png")
 
 

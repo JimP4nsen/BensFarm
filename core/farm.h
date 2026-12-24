@@ -1,5 +1,6 @@
 #pragma once
 
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <map>
@@ -19,15 +20,28 @@ namespace bf {
 // repaired. The fight and the walking are in World; a run through the cellar takes a Setup along
 // and gives it back at the end.
 
-enum class Crop : std::uint8_t { Carrot = 0, Cabbage, Pepper };
-inline constexpr int kCropCount = 3;
+// Carrots, cabbages and peppers are sold all year; the others come three to a season.
+enum class Crop : std::uint8_t {
+    Carrot = 0, Cabbage, Pepper, Radish, Peas, Strawberry, Tomato, Cucumber, Corn, Beetroot, Leek, Pumpkin
+};
+inline constexpr int kCropCount = 12;
+
+// The year has no winter. A season only says which seeds are for sale: what is planted grows on and never dies.
+enum class Season : std::uint8_t { Spring = 0, Summer, Autumn };
+inline constexpr int kSeasonCount = 3;
+inline constexpr int kSeasonDays = 14;
+inline constexpr int kAllYear = 3;    // so many crops, the first ones
+inline constexpr int kSeasonCrops = 3; // for each season, in order after them
+constexpr Season season_of(int day) { return static_cast<Season>((day - 1) / kSeasonDays % kSeasonCount); }
 
 // Oil: charges of pepper oil in Ben's flask (Iwan shows him how to cook it at the stove, see the story).
 enum class Item : std::uint8_t {
     CarrotSeed = 0, CabbageSeed, PepperSeed, Compost, Carrot, Cabbage, Pepper, Ore, Oil, Wood, Stone, Egg, Sapling, Apple,
-    AppleJam, PickledCabbage, HealthPotion
+    AppleJam, PickledCabbage, HealthPotion,
+    RadishSeed, PeaSeed, StrawberrySeed, TomatoSeed, CucumberSeed, CornSeed, BeetrootSeed, LeekSeed, PumpkinSeed,
+    Radish, Peas, Strawberry, Tomato, Cucumber, Corn, Beetroot, Leek, Pumpkin, StrawberryJam, PickledCucumber
 };
-inline constexpr int kItemCount = 17;
+inline constexpr int kItemCount = 37;
 
 struct CropSpec {
     int days; // watered days until it is ripe
@@ -37,6 +51,15 @@ inline constexpr std::array<CropSpec, kCropCount> kCrops{{
     {2, Item::CarrotSeed, Item::Carrot},   // heals in the cellar
     {3, Item::CabbageSeed, Item::Cabbage}, // only good for money
     {4, Item::PepperSeed, Item::Pepper},   // makes strong in the cellar
+    {2, Item::RadishSeed, Item::Radish},         // spring: quick money
+    {3, Item::PeaSeed, Item::Peas},              // a soup at the stove
+    {4, Item::StrawberrySeed, Item::Strawberry}, // jam in the shed
+    {3, Item::TomatoSeed, Item::Tomato},         // summer: with an egg at the stove
+    {3, Item::CucumberSeed, Item::Cucumber},     // pickles in the shed
+    {5, Item::CornSeed, Item::Corn},             // slow, good money
+    {3, Item::BeetrootSeed, Item::Beetroot},     // autumn: a health potion without apples
+    {4, Item::LeekSeed, Item::Leek},             // a soup at the stove
+    {5, Item::PumpkinSeed, Item::Pumpkin},       // the best price, or a roast
 }};
 constexpr const CropSpec &spec(Crop crop) { return kCrops[static_cast<std::size_t>(crop)]; }
 
@@ -63,6 +86,26 @@ inline constexpr std::array<ItemSpec, kItemCount> kItems{{
     {"apple_jam", 0, 29},
     {"pickled_cabbage", 0, 54},
     {"health_potion", 0, 0},
+    {"radish_seed", 5, 0},
+    {"pea_seed", 6, 0},
+    {"strawberry_seed", 14, 0},
+    {"tomato_seed", 9, 0},
+    {"cucumber_seed", 8, 0},
+    {"corn_seed", 18, 0},
+    {"beetroot_seed", 7, 0},
+    {"leek_seed", 12, 0},
+    {"pumpkin_seed", 20, 0},
+    {"radish", 0, 13},
+    {"peas", 0, 19},
+    {"strawberry", 0, 32},
+    {"tomato", 0, 23},
+    {"cucumber", 0, 21},
+    {"corn", 0, 43},
+    {"beetroot", 0, 20},
+    {"leek", 0, 30},
+    {"pumpkin", 0, 48},
+    {"strawberry_jam", 0, 88},
+    {"pickled_cucumber", 0, 57},
 }};
 constexpr const ItemSpec &spec(Item item) { return kItems[static_cast<std::size_t>(item)]; }
 std::optional<Item> find_item(std::string_view key);
@@ -171,6 +214,9 @@ inline constexpr std::array<int, kItemCount> kFoodStamina{
     0, 0, 0, 0,  // ore, oil, wood, stone
     10, 0, 15,   // egg, sapling, apple
     25, 25, 0,   // apple jam, pickled cabbage, health potion
+    0, 0, 0, 0, 0, 0, 0, 0, 0, // the seasons' seeds
+    0, 0, 15, 0, 0, 0, 0, 0, 0, // of the seasons' crops only strawberries are eaten raw
+    30, 25,      // strawberry jam, pickled cucumbers
 };
 inline constexpr int kBranches = 3; // Blade, Ward, Wild: Active n belongs to branch (n - 1) % 3
 
@@ -198,17 +244,19 @@ inline constexpr int kAppleYoung = 2;
 inline constexpr int kAppleRipe = 4;
 inline constexpr int kAppleYield = 2;
 
-enum class Preserve : std::uint8_t { None, Jam, Pickles };
+enum class Preserve : std::uint8_t { None, Jam, Pickles, StrawberryJam, Cucumbers };
 struct PreserveRecipe {
     const char *key;
     Item ingredient;
     int amount;
     Item result;
 };
-inline constexpr std::array<PreserveRecipe, 3> kPreserves{{
+inline constexpr std::array<PreserveRecipe, 5> kPreserves{{
     {"none", Item::Apple, 0, Item::Apple},
     {"jam", Item::Apple, 2, Item::AppleJam},
     {"pickles", Item::Cabbage, 2, Item::PickledCabbage},
+    {"strawberry_jam", Item::Strawberry, 2, Item::StrawberryJam},
+    {"cucumbers", Item::Cucumber, 2, Item::PickledCucumber},
 }};
 
 // What Tobias and Ben can renovate, by Project. Ben does it himself for wood and stone, with a mini-game
@@ -245,15 +293,38 @@ struct MealSpec {
     int second_count; // 0: there is only the first
     int stamina;
 };
-inline constexpr std::array<MealSpec, 3> kMeals{{
+inline constexpr std::array<MealSpec, 7> kMeals{{
     {Item::Egg, 2, Item::Egg, 0, 45},        // omelette
     {Item::Carrot, 1, Item::Cabbage, 1, 60}, // stew
     {Item::Apple, 2, Item::Apple, 0, 45},    // baked apples
+    {Item::Peas, 2, Item::Peas, 0, 55},      // pea soup
+    {Item::Tomato, 2, Item::Egg, 1, 70},     // tomatoes and egg
+    {Item::Leek, 1, Item::Carrot, 1, 65},    // leek soup
+    {Item::Pumpkin, 1, Item::Pumpkin, 0, 75}, // roast pumpkin
 }};
+
+// What a health potion is brewed from at the barn.
+struct BrewSpec {
+    Item first;
+    int first_count;
+    Item second;
+    int second_count; // 0: there is only the first
+};
+inline constexpr std::array<BrewSpec, 2> kBrews{{
+    {Item::Carrot, 1, Item::Apple, 1},
+    {Item::Beetroot, 2, Item::Beetroot, 0},
+}};
+
+// Night raids: from dusk on Ben can ring the bell by the field, once a day. What comes up is fought in an arena
+// of its own (raid.txt, kRaids in combat.h). A win brings coins and what the enemies drop; a defeat brings neither.
+// The crops are never at stake.
+inline constexpr int kDusk = 18 * 60;
+inline constexpr int kRaidEnd = 23 * 60;
+inline constexpr std::array<int, kRaidCount> kRaidCoins{40, 60, 90};
 
 class Farm {
 public:
-    static constexpr int kSaveVersion = 14;
+    static constexpr int kSaveVersion = 15;
 
     // A new game. The field is the soil on the map with what grows there.
     void start(const TileMap &map);
@@ -266,6 +337,7 @@ public:
     bool exhausted() const { return stamina_ == 0; } // no more work today: he collapses
     // He collapses and wakes at home the next morning, as after sleep(); returns the coins he lost. Sets the flag
     // today_collapsed, for the story, which tells who carried him home.
+    void ripen(); // debug: everything sown is ripe
     int collapse();
     bool can_eat(Item item) const; // food he has, and he is not fully rested
     bool eat(Item item);           // at home: kFoodStamina, up to full
@@ -276,6 +348,9 @@ public:
     int water() const { return water_; } // left in the can
     int can_size() const { return friend_level(Person::Tobias) >= 2 ? kBigCan : kCan; }
     void fill_can() { water_ = can_size(); }
+    // The pump from the Miller's wheel (flag irrigation, a night after the story's pump_promised) waters both fields
+    // every morning, and what is sown there. The meadow's plots are too far up: they still want the can.
+    bool irrigated(int x, int y) const { return flag("irrigation") && find_plot(x, y) && !meadow_.contains({x, y}); }
     bool thirsty(int x, int y) const; // something grows here that still wants water today
 
     // What the tool would do here with this item in hand. Without water there is no watering, and an exhausted
@@ -308,9 +383,11 @@ public:
     int egg_basket() const { return renovated(Project::Roof) ? kBigBasket : kEggBasket; }
     int brew_yield() const { return renovated(Project::Barn) ? 2 : 1; }
 
-    bool can_brew_health_potion() const;
-    bool brew_health_potion();
+    bool can_brew_health_potion(int brew = 0) const; // by kBrews
+    bool brew_health_potion(int brew = 0);
 
+    Season season() const { return season_of(day_); }
+    bool for_sale(Item item) const; // it has a price, and a season's seeds are in season
     int buy_price(Item item, int count) const;  // 0: not for sale. Grete's friends pay less
     int sell_price(Item item, int count) const; // Lo's friends get more
     bool buy(Item item, int count);
@@ -365,6 +442,10 @@ public:
     // Special attacks: damage of each weapon's blows that landed, in all; at kSpecialMastery he knows its special.
     int mastery(Weapon weapon) const { return mastery_[static_cast<std::size_t>(weapon)]; }
     bool knows_special(Weapon weapon) const { return mastery(weapon) >= kSpecialMastery; }
+    // The second one, at kSecondMastery. The bag chooses which of the two a full bar makes (flag second_<weapon>).
+    bool knows_second(Weapon weapon) const { return mastery(weapon) >= kSecondMastery; }
+    bool uses_second(Weapon weapon) const;
+    bool choose_special(Weapon weapon, bool second); // false if he does not know it
 
     int xp() const { return xp_; }
     int level() const; // from 0
@@ -391,12 +472,22 @@ public:
     int carry() const { return kCarry + (friend_level(Person::Iwan) >= 2); } // of each food; Iwan packs it well
     // Takes food along; depth: the floor, at most depth(). A floor already passed (below depth()) shuffles its
     // rooms by the day (Setup::layout), so a reload in the morning finds the same rooms; the newest is in order.
-    Setup begin_run(int depth = 0);
+    Setup begin_run(int depth = 0, Dungeon dungeon = Dungeon::Cellar);
+    // The Drowned Mill: the story opens it (flag mill_open), at the well beside the cellar. Its deepest open floor,
+    // from 0, is in the flags mill_2 and mill_3; beating the Miller sets beat_miller.
+    bool mill_open() const { return flag("mill_open"); }
+    int mill_depth() const { return flag("mill_3") ? 2 : flag("mill_2") ? 1 : 0; }
     // Puts everything back. With a death half of the loot is lost, for friends of Dr. Aas a quarter. Coming
     // back from the last room of floors 1 to 3 opens the next one; clearing floor 4 opens the Rootmother's, also
     // with a death afterwards. A cleared room gives the first skill point, also after a death. Beating her sets
     // the flag beat_rootmother. Experience and the held weapon's mastery count also after a death.
     void end_run(const Setup &left, bool died);
+    // The bell answers from dusk on, once a day, when he has cleared a room of the cellar and so knows how to fight.
+    bool knows_raids() const { return flag("skill_point"); }
+    bool can_raid() const { return knows_raids() && minute_ >= kDusk && !flag("today_raid"); }
+    int raid_level() const { return std::min(depth_, kRaidCount - 1); }
+    Setup begin_raid(); // takes food along as begin_run does
+    int end_raid(const Setup &left, bool won); // the coins he got
     int depth() const { return depth_; } // the deepest floor of the cellar that is open
     int kept_after_defeat(int number) const; // of the loot he had on him
 
@@ -427,9 +518,11 @@ private:
         int apple_days = 0;
         bool operator==(const Meadow &) const = default;
     };
+    Setup pack(); // what he takes along into a fight
+    void unpack(const Setup &left); // the food that is left, experience and mastery
     void start_meadow(const TileMap &map);
     bool has_building(Build piece) const;
-    void water_from_rain();
+    void water_by_itself(); // rain and the pump
     void add_plot(int x, int y);
     void find_second_field(const TileMap &map);
     void open_second_field();
@@ -466,6 +559,10 @@ private:
 // (fence_grown, see Farm::sleep): ')'. Once the story has cut the little gate (flag gate), the middle tile of the
 // stretch is the gate: '/'.
 std::string shape_farm(const Farm &farm, std::string_view map);
+// Where the pump stands then, on the bank between the pond and the field: '|', as a frame of the mill (all letters
+// are taken).
+inline constexpr int kPumpX = 20;
+inline constexpr int kPumpY = 17;
 
 // Behind the door of a cleared room: the next room of the floor; after the last room of floor 4, her floor.
 // room 0 if there is no door.
@@ -475,6 +572,8 @@ Setup next_room(const Setup &now);
 // setup.layout 0 it is the room's own map in kFloors. Otherwise the rooms of the floor that hold only waves
 // (shuffles) take layouts from kLayouts, shuffled by layout and floor, no layout twice on one floor.
 std::string room_map(const Setup &setup);
+// The raid's arena: the mended fence gives Ben rails there, to hitch to and for casks to run into.
+std::string shape_raid(const Farm &farm, std::string_view map);
 // A room's map as it is loaded: the door in the top wall ('d') becomes the chest ('k') where no door leads on.
 std::string shape_room(std::string_view map, const Setup &setup);
 

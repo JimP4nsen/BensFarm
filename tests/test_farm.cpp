@@ -782,6 +782,24 @@ TEST(a_special_takes_a_few_runs_on_the_first_floor_with_any_weapon) {
     }
 }
 
+TEST(the_bag_chooses_between_two_specials_once_both_are_learned) {
+    Farm farm = small_farm();
+    Setup left = farm.begin_run();
+    left.mastery = kSecondMastery - 1;
+    farm.end_run(left, false);
+    CHECK(farm.knows_special(Weapon::Scythe) && !farm.knows_second(Weapon::Scythe));
+    CHECK(!farm.choose_special(Weapon::Scythe, true) && !farm.begin_run().second);
+    left.mastery = 1;
+    farm.end_run(left, false);
+    CHECK(farm.knows_second(Weapon::Scythe) && !farm.uses_second(Weapon::Scythe)); // the first stays until he chooses
+    CHECK(farm.choose_special(Weapon::Scythe, true));
+    CHECK(farm.begin_run().second);
+    Farm loaded;
+    CHECK(loaded.load(farm.save(), small_map()).empty());
+    CHECK(loaded.uses_second(Weapon::Scythe) && !loaded.uses_second(Weapon::Hammer));
+    CHECK(farm.choose_special(Weapon::Scythe, false) && !farm.begin_run().second);
+}
+
 TEST(blows_of_a_weapon_teach_its_special_also_after_a_defeat) {
     Farm farm = small_farm();
     Setup left = farm.begin_run();
@@ -1046,6 +1064,36 @@ TEST(cellar_crates_break_once_and_drop_at_most_one_potion_per_run) {
     CHECK(empty && materials && found_potion);
 }
 
+TEST(dungeon_stores_block_the_way_until_broken_and_only_drop_compost) {
+    Setup setup;
+    setup.room = 1;
+    for (char tile : {';', '_'}) {
+        std::string map = "HHHHHHHHH\nH:@::::eH\nHHHHHHHHH\n";
+        map[map.find('@') + 1] = tile;
+        bool compost = false, empty = false;
+        for (std::uint64_t seed = 1; seed <= 100 && !(compost && empty); ++seed) {
+            World world;
+            CHECK(world.load_map(map, seed, setup).empty());
+            CHECK(world.map().solid(3, 1));
+            for (int step = 0; step < 15; ++step) world.step({kAxisMax, 0});
+            CHECK(world.player().x < px(3 * kTileSize));
+            int breaks = 0;
+            for (int step = 0; step < 60; ++step) {
+                world.step({kAxisMax, 0, kAxisMax, 0, step == 0 || step == 30 ? kAttack : 0});
+                for (const Event &e : world.events()) breaks += e.type == EventType::CrateBreak;
+            }
+            CHECK_EQ(breaks, 1);
+            CHECK_EQ(world.map().at(3, 1), ':');
+            CHECK(world.player().x > px(4 * kTileSize));
+            const Setup left = world.setup();
+            CHECK(!left.crate_potion && left.food == setup.food && left.loot[0] == 0);
+            compost |= left.loot[1] == 1;
+            empty |= left.loot[1] == 0;
+        }
+        CHECK(compost && empty);
+    }
+}
+
 TEST(a_better_scythe_hits_harder) {
     int before = 0;
     for (int level = 0; level <= kMaxWeapon; ++level) {
@@ -1110,9 +1158,9 @@ TEST(cellar_rooms_have_all_they_need) {
                 CHECK_EQ(ropes, 1);
                 CHECK_EQ(doors, next_room(here).room > 0 ? 1 : 0);
                 CHECK_EQ(chests, last && !spec.boss ? 1 : 0);
-                CHECK_EQ(snags + braided, spec.roots);
-                CHECK(braided != 1);       // braided snags come at least in pairs
-                CHECK(spec.waves > 0 || spec.roots > 0 || spec.boss); // something waits in every room
+                CHECK_EQ(spec.roots, 0);   // roots that lash are the Rootmother's alone
+                CHECK_EQ(snags + braided, 0);
+                CHECK(spec.waves > 0 || spec.boss); // something waits in every room
                 CHECK_EQ(basket > 0, spec.boss);
                 CHECK(spec.food[0] + spec.food[1] == 0 || chests == 1);
             }
@@ -1121,10 +1169,17 @@ TEST(cellar_rooms_have_all_they_need) {
 }
 
 TEST(every_layout_has_room_to_come_up_to_reach_and_to_hitch) {
-    for (const char *name : kLayouts) {
+    std::vector<std::string> layouts(kLayouts.begin(), kLayouts.end());
+    layouts.emplace_back("larder");
+    for (const auto &floor : kMillFloors) {
+        for (int i = 0; i < floor.rooms; ++i) {
+            if (!floor.room[i].boss) layouts.emplace_back(floor.room[i].map);
+        }
+    }
+    for (const auto &name : layouts) {
         TileMap map;
         const std::string problem = map.load(map_named(name));
-        if (!problem.empty()) std::printf("%s: %s\n", name, problem.c_str());
+        if (!problem.empty()) std::printf("%s: %s\n", name.c_str(), problem.c_str());
         CHECK(problem.empty());
         CHECK(map.width() * kTileSize >= 480 && map.height() * kTileSize >= 270);
         // Where Ben can walk from the rope.
@@ -1149,10 +1204,23 @@ TEST(every_layout_has_room_to_come_up_to_reach_and_to_hitch) {
             }
             return open;
         };
-        int gates = 0, doors = 0, ropes = 0, posts = 0, others = 0;
+        int gates = 0, doors = 0, ropes = 0, posts = 0, others = 0, stores = 0;
         for (int y = 0; y < map.height(); ++y) {
             for (int x = 0; x < map.width(); ++x) {
                 const char tile = map.at(x, y);
+                if (!map.solid(x, y)) CHECK(at(x, y)); // even before smashing any stores
+                if (std::string_view(";!+J_XRuD").find(tile) != std::string_view::npos) {
+                    stores += TileMap::dungeon_supply(tile);
+                    CHECK(map.solid(x, y));
+                    CHECK_EQ(open_around(x, y), 8); // no inner corners
+                    for (int dy = -2; dy <= 2; ++dy) {
+                        for (int dx = -2; dx <= 2; ++dx) {
+                            const char neighbor = map.at(x + dx, y + dy);
+                            CHECK(std::string_view("@UedkP|").find(neighbor) == std::string_view::npos);
+                            if (neighbor == '"') CHECK(dx * dx + dy * dy >= 8); // leave beam landings free
+                        }
+                    }
+                }
                 if (tile == 'e') {
                     ++gates;
                     CHECK(at(x, y));
@@ -1172,13 +1240,14 @@ TEST(every_layout_has_room_to_come_up_to_reach_and_to_hitch) {
                     ++posts;
                     CHECK(open_around(x, y) == 8); // free all round: the rope pulls Ben to it from any side
                 }
-                others += tile == 'k' || tile == '^' || tile == '=' || tile == '&' || tile == '*';
+                others += (tile == 'k' && name != "larder") || tile == '^' || tile == '=' || tile == '&' || tile == '*';
             }
         }
         CHECK(gates >= 3);
         CHECK_EQ(ropes, 1);
         CHECK_EQ(doors, 1);
         CHECK(posts >= 2);
+        CHECK(stores > 0);
         CHECK_EQ(others, 0); // no chest, roots, braziers or her: those belong to rooms of their own
     }
 }
@@ -1571,4 +1640,114 @@ TEST(the_mended_fence_opens_a_second_field_that_the_save_keeps) {
     Farm old;
     CHECK(old.load("bensfarm 13\nplot 10 20 carrot 1 0\nend\n", map).empty());
     CHECK(old.plots().size() == before);
+}
+
+// --- Seasons and night raids ---------------------------------------------------
+
+TEST(every_season_sells_its_own_seeds_and_what_is_planted_grows_on) {
+    CHECK(season_of(1) == Season::Spring && season_of(14) == Season::Spring && season_of(15) == Season::Summer);
+    CHECK(season_of(42) == Season::Autumn && season_of(43) == Season::Spring); // no winter
+    Farm farm = small_farm();
+    farm.add_money(1000);
+    CHECK(farm.buy(Item::RadishSeed, 1) && farm.buy(Item::CarrotSeed, 1));
+    CHECK(!farm.buy(Item::TomatoSeed, 1) && !farm.buy(Item::PumpkinSeed, 1));
+    CHECK(farm.buy(Item::StrawberrySeed, 1));
+    while (farm.day() < 14) farm.sleep();
+    CHECK(farm.work(1, 1, Item::StrawberrySeed) == Work::Plant);
+    for (int i = 0; i < spec(Crop::Strawberry).days; ++i) {
+        farm.work(1, 1, Item::StrawberrySeed);
+        farm.sleep();
+    }
+    CHECK(farm.season() == Season::Summer && !farm.buy(Item::RadishSeed, 1) && farm.buy(Item::TomatoSeed, 1));
+    CHECK(farm.work(1, 1, Item::CarrotSeed) == Work::Harvest && farm.count(Item::Strawberry) == 1);
+}
+
+TEST(every_crop_pays_and_is_good_for_something) {
+    for (int i = 0; i < kCropCount; ++i) {
+        const CropSpec &crop = spec(static_cast<Crop>(i));
+        const double a_day = 1.0 * (spec(crop.fruit).sell - spec(crop.seed).buy) / crop.days;
+        CHECK(a_day >= 2.5 && a_day <= 6.0);
+    }
+    for (std::size_t i = 1; i < kPreserves.size(); ++i) { // a jar is worth more than what went in
+        CHECK(spec(kPreserves[i].result).sell > spec(kPreserves[i].ingredient).sell * kPreserves[i].amount);
+    }
+    Farm farm = small_farm();
+    farm.add(Item::Beetroot, 2);
+    CHECK(!farm.can_brew_health_potion(0) && farm.brew_health_potion(1));
+    CHECK(farm.count(Item::Beetroot) == 0 && farm.count(Item::HealthPotion) == 1);
+}
+
+TEST(the_bell_calls_a_raid_once_an_evening_and_only_the_reward_is_at_stake) {
+    Farm farm = small_farm();
+    const auto until_dusk = [&farm] { while (farm.minute() < kDusk) farm.step(); };
+    until_dusk();
+    CHECK(!farm.can_raid()); // he has never fought
+    farm.set_flag("skill_point", true);
+    CHECK(farm.can_raid());
+    farm.add(Item::Carrot, 5);
+    const auto plots = farm.plots();
+    const int money = farm.money();
+    Setup left = farm.begin_raid();
+    CHECK(left.raid && left.room == 1 && farm.count(Item::Carrot) == 5 - kCarry);
+    left.loot = {3, 2};
+    left.xp = 10;
+    Farm lost = farm;
+    CHECK(farm.end_raid(left, true) == kRaidCoins[0]);
+    CHECK(farm.money() == money + kRaidCoins[0] && farm.count(Item::Ore) == 3 && farm.count(Item::Carrot) == 5);
+    CHECK(!farm.can_raid() && !farm.descended());
+    CHECK(lost.end_raid(left, false) == 0);
+    CHECK(lost.money() == money && lost.count(Item::Ore) == 0 && lost.plots() == plots && lost.xp() == 10);
+    lost.sleep();
+    CHECK(!lost.can_raid());
+    while (lost.minute() < kDusk) lost.step();
+    CHECK(lost.can_raid());
+}
+
+TEST(night_raids_can_be_won_and_replayed) {
+    constexpr int kRuns = 12;
+    for (int level = 0; level < kRaidCount; ++level) {
+        for (const bool fence : {false, true}) for (const int reaction : {14, 1000}) {
+            int won = 0;
+            int health = 0;
+            int steps = 0;
+            for (std::uint64_t seed = 1; seed <= kRuns; ++seed) {
+                Farm farm;
+                farm.set_flag("fixed_fence", fence);
+                Setup setup;
+                setup.room = 1;
+                setup.raid = true;
+                setup.depth = level;
+                setup.weapon = level;
+                setup.food = {3, 0};
+                const std::string map = shape_raid(farm, map_named("raid"));
+                World w;
+                CHECK(w.load_map(map, seed, setup).empty());
+                Replay replay;
+                replay.seed = seed;
+                replay.setup = setup;
+                replay.map = map;
+                int step = 0;
+                for (; !w.room_clear() && w.player().state != PlayerState::Dead && step < 60 * 240; ++step) {
+                    Input in = bf_test::bot_input(w, step, reaction);
+                    if (step % 480 < 24) in = {step % 960 < 24 ? 180 : -180, 180}; // gets past a rail
+                    if (step % 2 == 0 && w.player().health <= kPlayerHealth - kCarrotHeal) in.buttons |= kEatCarrot;
+                    w.step(in);
+                    replay.inputs.push_back(in);
+                }
+                CHECK(w.room_clear() || w.player().state == PlayerState::Dead); // nobody gets stuck
+                CHECK(next_room(w.setup()).room == 0);
+                won += w.room_clear();
+                health += w.player().health;
+                steps += step;
+                if (seed == 1) {
+                    replay.expect = w.checksum();
+                    Replay again;
+                    CHECK(parse_replay(format_replay(replay), again).empty());
+                    CHECK(again.setup == replay.setup && run_replay(again).checksum() == again.expect);
+                }
+            }
+            std::printf("raid %d, fence %d, %s: won %d of %d, health %d, %d s\n", level, fence, reaction < 1000 ? "rolling" : "never rolling", won, kRuns, health / kRuns, steps / kRuns / 60);
+            CHECK(reaction == 1000 || won >= kRuns / 3);
+        }
+    }
 }
