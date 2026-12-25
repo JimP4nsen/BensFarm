@@ -247,8 +247,10 @@ void World::apply_swing(const Swing &swing) {
         if (push < 0) push = -std::clamp((length(away) - px(kReapRoom)) * 3 / 16, 1, -push);
         const Vec knock = with_length(away.zero() ? player_.dir : away, push);
         damage = critical(damage, e, poise, knock);
+        const bool catches = setup_.ember && player_.swing == weapon().combo - 1 && !blocks(e, poise, knock);
         hit_enemy(e, strength(damage), poise, knock);
         if (!closed) landed(player_.swing, damage); // a shell teaches him nothing
+        if (catches) ignite(e, kBurnSteps);
         if (player_.swing == kNotch && e.health > 0) {
             const Variant v = setup_.variant(Active::Bleed);
             bleed(e, v == Variant::A ? kDeepBleedSteps : kBleedSteps, v == Variant::B);
@@ -879,7 +881,7 @@ int World::critical(int damage, const Enemy &e, int poise, Vec knock) {
 }
 
 int World::strength(int damage) const { // with the level of the weapon and the pepper
-    return damage * (100 + kLevelDamage * setup_.weapon + (setup_.spiced ? kPepperDamage : 0)) / 100;
+    return damage * (100 + level_damage(setup_.weapon) + (setup_.spiced ? kPepperDamage : 0)) / 100;
 }
 
 // Possible in the middle of everything, but never wasted: not with full health, no second pepper, no oil on oil.

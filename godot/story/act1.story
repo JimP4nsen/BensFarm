@@ -43,7 +43,7 @@ goal [gate, !mill_open] Something turns under the pond. Ask Tobias in town
 goal [brass_wheel, !pump_promised] Show Tobias the brass wheel
 goal [pump_promised, !irrigation] Tobias builds the pump tonight. Sleep on it
 goal [mill_open, !beat_miller] Go down the well to the Drowned Mill
-goal [skill_points>=1] A skill point: choose in the bag what the rope does
+goal [skill_points>=1] A skill point: choose in the bag (<inventory>) what the rope does
 goal [first_descent, met_marta, !hammer] Marta has something for the cellar
 # M5a: the pepper oil. Floor 5 is where the Rootmother is, whose roots only die when they burn.
 goal [met_iwan, depth>=4, !oil_known] Iwan has something for the roots below
@@ -210,7 +210,7 @@ node skill_point
   set told_skill_point
   : Somewhere between the first turnip and the open door, Ben's hands learned something about the rope. His head has not caught up yet.
   : One skill point. It decides what happens when the rope lands: a cut, a guard, or roots.
-  : He can try all three in the training room before he chooses. The bag has the choice.
+  : He can try all three in the training room before he chooses. The bag (<inventory>) has the choice.
   > Choose now. -> skill_choose
   > Later. -> end
 
@@ -614,7 +614,7 @@ node marta_hammer
   Marta: Things down there don't wait. Hit one properly with this and it goes flying into its friends.
   Ben: It's heavier than it looks.
   Marta: So's the work. Swing it late, and let it fall. I want it back, by the way. Not today.
-  : Marta lends Ben her hammer. In the bag he chooses which of the two he takes along. Her work at the anvil counts for both.
+  : Marta lends Ben her hammer. In the bag (<inventory>) he chooses which of the two he takes along. Her work at the anvil counts for both.
   set hammer
   > [ore>=5, !ore_done] I've got your ore already. -> marta_ore
   > Thanks, Marta. -> end

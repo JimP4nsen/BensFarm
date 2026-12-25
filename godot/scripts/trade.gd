@@ -59,6 +59,7 @@ const ACTIVE_VARIANTS := [
 	[["Bark", "the blows cost him half"], ["Bramble", "it also pricks whoever stands close"]],
 	[["Quick", "it bites twice as often"], ["Old growth", "it lives twice as long"]],
 ]
+const EMBER := "a combo's last swing sets them alight"
 const SLOT_NAMES := ["R2", "L1", "L2"]
 const RANK := ["", " II A", " II B"]  # by WorldSim.VARIANT_*
 const MONEY := -1  # for FarmSim.get_need()
@@ -180,7 +181,8 @@ func anvil(at_home := false) -> Array:
 			if price == Vector2i.ZERO:
 				return "%s cannot get any better" % weapons() if _owned().size() > 1 \
 					else "The scythe cannot get any better"
-			return "%s +%d   %d ore, %d coins" % [weapons(), farm.get_weapon() + 1, price.x, price.y],
+			return "%s +%d  (+%d%% damage)   %d ore, %d coins" % [weapons(), farm.get_weapon() + 1, farm.get_upgrade_gain(),
+				price.x, price.y],
 		func() -> void: _sound(farm.upgrade_weapon(), "upgrade"), false, can_upgrade, FarmSim.ORE],
 	]
 	# Once she has lent the hammer she forges the others; each one only once.
@@ -194,11 +196,25 @@ func anvil(at_home := false) -> Array:
 			return "Forge a %s   %d ore, %d coins   (%s)" % [WEAPONS[weapon].to_lower(), price.x, price.y,
 				WEAPON_HINTS[weapon]],
 		func() -> void: _sound(farm.forge_weapon(weapon), "upgrade"), false, can_forge.bind(weapon), FarmSim.ORE])
+	if not at_home:
+		lines.append([func() -> String:
+			var price := farm.get_rune_price()
+			if farm.has_ember():
+				return "Ember rune: %s" % EMBER
+			if price == Vector2i.ZERO:
+				return "Ember rune: Marta cuts it into weapons from +3 on"
+			return "Cut the ember rune   %d ore, %d coins   (%s)" % [price.x, price.y, EMBER],
+		func() -> void: _sound(farm.carve_rune(), "upgrade"), false, can_carve, FarmSim.ORE])
 	return lines
 
 
 func can_upgrade() -> bool:
 	var price := farm.get_upgrade_price()
+	return price != Vector2i.ZERO and farm.get_count(FarmSim.ORE) >= price.x and farm.get_money() >= price.y
+
+
+func can_carve() -> bool:
+	var price := farm.get_rune_price()
 	return price != Vector2i.ZERO and farm.get_count(FarmSim.ORE) >= price.x and farm.get_money() >= price.y
 
 
@@ -224,7 +240,7 @@ func weapon_name(weapon: int) -> String:
 
 
 func bag_title() -> String:
-	var lines := ["%s     %s     %s" % [money(), weapon_name(farm.get_held_weapon()), level()], special(farm.get_held_weapon())]
+	var lines := ["%s     %s     %s" % [money(), weapon_name(farm.get_held_weapon()) + (" with the ember rune" if farm.has_ember() else ""), level()], special(farm.get_held_weapon())]
 	var row := PackedStringArray()
 	var kinds := range(FarmSim.ITEM_COUNT).filter(func(item: int) -> bool: return farm.get_count(item) > 0).size()
 	var full := kinds > 12  # then the lines are longer and the seeds one entry, so the bag fits on the screen
@@ -423,8 +439,19 @@ func _try_page(choose: Callable, skill: int, active: int) -> Array:
 ## What to work towards when the story has nothing to do, for the corner of the screen.
 func goal() -> String:
 	var price := farm.get_upgrade_price()
-	return "" if price == Vector2i.ZERO else "Next: %s +%d, %d/%d ore, %d coins" % [weapons().to_lower(),
-			farm.get_weapon() + 1, farm.get_count(FarmSim.ORE), price.x, price.y]
+	if price == Vector2i.ZERO:
+		price = farm.get_rune_price()
+		return "" if price == Vector2i.ZERO else "Next: the ember rune, %d/%d ore, %d coins" % [farm.get_count(FarmSim.ORE),
+				price.x, price.y]
+	return "Next: %s +%d, %d/%d ore, %d coins" % [weapons().to_lower(), farm.get_weapon() + 1, farm.get_count(FarmSim.ORE),
+			price.x, price.y]
+
+
+## Shown below the story's goal, so that it does not hide what he can already afford.
+func affordable() -> String:
+	if can_upgrade():
+		return "Enough for +%d at the anvil: +%d%% damage" % [farm.get_weapon() + 1, farm.get_upgrade_gain()]
+	return "Enough for the ember rune at Marta's anvil" if can_carve() else ""
 
 
 func _sound(worked: bool, sound: String) -> void:

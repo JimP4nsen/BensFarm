@@ -41,7 +41,8 @@ namespace bf {
 // "today_" are forgotten over night.
 //
 // "goal" lines are shown as what to do next; the first one that holds is the most important one. In
-// their text {value} is replaced by the number, e.g. "Bring Iwan 3 carrots ({carrot}/3)".
+// their text {value} is replaced by the number, e.g. "Bring Iwan 3 carrots ({carrot}/3)". In a goal and in what
+// is said, <action> becomes the button's name (godot/scripts/controls.gd), e.g. "the bag (<inventory>)".
 // "news" puts a mark over a person's head: they have something for the errands. "chat" puts a fainter
 // one: they have something to tell, but nothing hangs on it.
 // "need <thing> <number> [conditions] text" says what an errand will take, so that the shop can warn

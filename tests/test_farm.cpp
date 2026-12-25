@@ -1126,6 +1126,69 @@ TEST(every_level_of_the_scythe_saves_hits) {
     CHECK(swings(EnemyKind::Cask, 3) < swings(EnemyKind::Cask, 2));
 }
 
+TEST(every_late_level_saves_some_weapon_a_hit_on_the_strongest_floors) {
+    const auto hits = [](EnemyKind kind, Weapon weapon, int level) {
+        const WeaponSpec &w = spec(weapon);
+        int health = spec(kind).health * (100 + 2 * kDepthHealth) / 100;
+        int count = 0;
+        for (; health > 0; ++count) {
+            health -= w.swings[static_cast<std::size_t>(count % w.combo)].damage * (100 + level_damage(level)) / 100;
+        }
+        return count;
+    };
+    for (int level = kFirstLevels + 1; level <= kMaxWeapon; ++level) {
+        int saved = 0;
+        for (const EnemyKind kind : {EnemyKind::Turnip, EnemyKind::Cask, EnemyKind::Onion, EnemyKind::Puffball, EnemyKind::Spud, EnemyKind::Snail}) {
+            for (int weapon = 0; weapon < kWeaponCount; ++weapon) {
+                saved += hits(kind, static_cast<Weapon>(weapon), level) < hits(kind, static_cast<Weapon>(weapon), level - 1);
+            }
+        }
+        CHECK(saved > 0);
+        CHECK(level_damage(level) > level_damage(level - 1));
+    }
+}
+
+TEST(marta_cuts_the_ember_rune_once_the_weapons_are_good_enough) {
+    Farm farm = small_farm();
+    farm.add_money(10000);
+    farm.add(Item::Ore, 1000);
+    CHECK(!farm.rune_price() && !farm.carve_rune());
+    for (int level = 0; level < kRuneLevel; ++level) CHECK(farm.upgrade_weapon());
+    const int money = farm.money();
+    CHECK(farm.carve_rune());
+    CHECK_EQ(farm.money(), money - kRunePrice.money);
+    CHECK(farm.has_ember() && !farm.rune_price() && !farm.carve_rune()); // once is enough
+    Farm loaded;
+    CHECK(loaded.load(farm.save(), small_map()).empty());
+    CHECK(loaded.has_ember() && loaded.begin_run().ember);
+}
+
+TEST(the_ember_rune_never_costs_the_bot_anything) {
+    for (const int depth : {2, 3}) {
+        int score[2]{};
+        for (const bool ember : {false, true}) {
+            int rooms = 0;
+            int health = 0;
+            constexpr int kRuns = 30;
+            for (std::uint64_t seed = 1; seed <= kRuns; ++seed) {
+                Setup setup;
+                setup.depth = depth;
+                setup.weapon = kRuneLevel;
+                setup.food = {3, 1};
+                setup.ember = ember;
+                const Run run = bot_run(seed, setup, 18);
+                CHECK(run.rooms == floor_spec(depth).rooms || run.left.health == 0);
+                rooms += run.rooms;
+                health += run.left.health;
+            }
+            score[ember] = rooms * 100 + health;
+            std::printf("  bot, floor %d with +3%s: rooms %.1f of %d, health %d\n", depth + 1, ember ? " and the ember rune" : "",
+                        1.0 * rooms / kRuns, floor_spec(depth).rooms, health / kRuns);
+        }
+        CHECK(score[1] * 10 >= score[0] * 9);
+    }
+}
+
 TEST(cellar_rooms_have_all_they_need) {
     // In the fixed order (layout 0) and shuffled.
     for (std::uint32_t layout = 0; layout <= 40; ++layout) {
@@ -1379,9 +1442,9 @@ TEST(upgrades_and_food_carry_the_bot_further) {
     Setup fed;
     fed.food = {3, 1};
     Setup strong;
-    strong.weapon = kMaxWeapon;
+    strong.weapon = kFirstLevels;
     Setup both = fed;
-    both.weapon = kMaxWeapon;
+    both.weapon = kFirstLevels;
     const int first = judge(bare, "bare");
     CHECK(judge(fed, "with food") > first);
     CHECK(judge(strong, "with scythe +3") > first);
@@ -1426,6 +1489,24 @@ TEST(a_save_brings_everything_back) {
     CHECK(copy == farm);
 }
 
+TEST(a_save_in_the_middle_of_a_day_goes_on_from_there) {
+    Farm farm = small_farm();
+    farm.add_money(200);
+    farm.set_flag("winch_parts", true);
+    CHECK(farm.repair_well(3));
+    while (farm.minute() < 14 * 60) farm.step();
+    Farm copy;
+    CHECK(copy.load(farm.save(), small_map()).empty());
+    CHECK_EQ(copy.minute(), 14 * 60);
+    CHECK(copy.can_descend());
+    farm.end_run(farm.begin_run(), false);
+    CHECK(copy.load(farm.save(), small_map()).empty());
+    CHECK_EQ(copy.minute(), kEvening);
+    CHECK(!copy.can_descend()); // one run a day, also after closing the game
+    copy.sleep();
+    CHECK(copy.minute() == kMorning && copy.can_descend());
+}
+
 TEST(bad_saves_are_rejected_and_change_nothing) {
     Farm farm = small_farm();
     const Farm before = farm;
@@ -1436,6 +1517,7 @@ TEST(bad_saves_are_rejected_and_change_nothing) {
     CHECK(!farm.load("bensfarm 999\nend\n", map).empty());
     CHECK(!farm.load("bensfarm 1\nmoney -5\nend\n", map).empty());
     CHECK(!farm.load("bensfarm 1\nmoney many\nend\n", map).empty());
+    CHECK(!farm.load("bensfarm 16\nminute 90\nend\n", map).empty());
     CHECK(!farm.load("bensfarm 1\nitem spaceship 1\nend\n", map).empty());
     CHECK(!farm.load("bensfarm 1\nplot 1 1 melon 1 0\nend\n", map).empty());
     CHECK(!farm.load("bensfarm 2\nflag\nend\n", map).empty());
@@ -1476,6 +1558,8 @@ TEST(old_saves_can_still_be_read) {
         CHECK_EQ(farm.friendship(Person::Marta), version < 2 ? 0 : 7);
         CHECK_EQ(farm.water(), version < 3 ? kCan : 5);
         CHECK_EQ(farm.stamina(), version < 13 ? kStamina : 60);
+        CHECK_EQ(farm.minute(), version < 16 ? kMorning : 870); // before, only the morning was saved
+        CHECK(farm.can_descend() == (version < 16));
         CHECK_EQ(farm.depth(), version < 3 ? 0 : 1);
         CHECK(farm.held() == (version < 4 ? Weapon::Scythe : Weapon::Hammer)); // the scythe, before there was a choice
         CHECK_EQ(farm.weapon(), 1);

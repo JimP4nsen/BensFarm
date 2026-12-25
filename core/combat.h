@@ -640,5 +640,19 @@ inline constexpr int kPepperDamage = 50; // percent more, for the rest of the ru
 // Percent more for each level of the scythe. Every level saves hits that can be counted: +1 an onion
 // in two, +2 a turnip in one, +3 a cask in one combo. Smaller steps were not felt at all.
 inline constexpr int kLevelDamage = 50;
+// From +4 on, for the long run: less each, but on the strongest floors every one still saves some weapon a hit.
+inline constexpr int kFirstLevels = 3;
+inline constexpr int kLateLevelDamage = 30;
+constexpr int level_damage(int level) { // percent more in all
+    return level <= kFirstLevels ? level * kLevelDamage : kFirstLevels * kLevelDamage + (level - kFirstLevels) * kLateLevelDamage;
+}
+
+// The ember rune, for every weapon: the last light swing of a combo sets what it hits alight. Fire burns a little
+// every half second and jumps to whoever comes close, with the time it has left, so it pays to finish the combo and to
+// keep them together. Water puts it out. Roots and all that is anchored do not catch: that takes a brazier or oil.
+inline constexpr int kBurnSteps = 180;
+inline constexpr int kBurnEvery = 30;
+inline constexpr int kBurnDamage = 3;
+inline constexpr int kBurnReach = 8; // pixels between two bodies
 
 } // namespace bf

@@ -33,7 +33,7 @@ public:
     // special: the weapon's special attack can be tried (in the training room it always can).
     String load_training(const String &text, int64_t seed, int level, int held, int skill = 0, int practice = 0, int oil = 0,
                          const PackedInt32Array &slots = {}, const PackedInt32Array &variants = {}, bool special = true,
-                         bool second = false);
+                         bool second = false, bool ember = false);
     int get_weapon() const { return static_cast<int>(world_.setup().held); } // WEAPON_*
     int get_skill() const { return static_cast<int>(world_.setup().skill); }  // SKILL_*
     int get_active() const { return get_slot(0); } // ACTIVE_* on R2

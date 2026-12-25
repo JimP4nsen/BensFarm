@@ -19,6 +19,7 @@ var slot_buttons := ["R2", "L1", "L2"]  ## the buttons' names as the player know
 var fighting := false ## shows health and the wave instead of the day and the money
 var farm: FarmSim
 var goal := ""
+var goal_more := ""  ## a second line below it
 var shows_can := false ## how much water is left
 var slots: Array = [] ## of [item, count], bottom left
 var slot := 0         ## the chosen one
@@ -119,9 +120,12 @@ func _draw_farm(screen: Vector2) -> void:
 		draw_rect(Rect2(36, 70, 40 * full, 1), Color("a9e2f2"))
 		if full == 0.0:
 			draw_rect(Rect2(35, 69, 42, 6), Color("ff6a5a"), false, 1.0)
-	if goal != "":
-		InterfaceArt.wood(self, Rect2(screen.x - 20 - _width(goal), 8, _width(goal) + 12, 17))
-		_text(Vector2(screen.x - 14 - _width(goal), 20), goal)
+	var top := 8
+	for line: String in [goal, goal_more]:
+		if line != "":
+			InterfaceArt.wood(self, Rect2(screen.x - 20 - _width(line), top, _width(line) + 12, 17))
+			_text(Vector2(screen.x - 14 - _width(line), top + 12), line)
+			top += 20
 
 
 ## How much work Ben has left in him today, beside a bolt: green, yellow below half, red and pulsing when he is

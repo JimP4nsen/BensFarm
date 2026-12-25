@@ -143,8 +143,13 @@ bool valid_flag(std::string_view name);
 struct Upgrade {
     int ore, money;
 };
-inline constexpr std::array<Upgrade, 3> kUpgrades{{{12, 60}, {28, 150}, {44, 300}}};
+// The first three come within the first two weeks. The others are what ore and coins are for after that: about 15 runs
+// and a season or two of a good field.
+inline constexpr std::array<Upgrade, 10> kUpgrades{{{12, 60}, {28, 150}, {44, 300}, {50, 400}, {56, 500}, {62, 600},
+                                                    {68, 750}, {74, 900}, {80, 1100}, {90, 1400}}};
 inline constexpr int kMaxWeapon = static_cast<int>(kUpgrades.size());
+inline constexpr Upgrade kRunePrice{40, 500};
+inline constexpr int kRuneLevel = 3; // the weapons' level before Marta cuts a rune
 // What Ben owns, by Weapon: the scythe is his own (no flag), the hammer is Marta's, lent to him, and the sword
 // and the spear she forges at the anvil once she has lent the hammer, for ore and coins.
 inline constexpr std::array<const char *, kWeaponCount> kWeaponFlags{"", "hammer", "sword", "spear"};
@@ -324,7 +329,7 @@ inline constexpr std::array<int, kRaidCount> kRaidCoins{40, 60, 90};
 
 class Farm {
 public:
-    static constexpr int kSaveVersion = 15;
+    static constexpr int kSaveVersion = 16;
 
     // A new game. The field is the soil on the map with what grows there.
     void start(const TileMap &map);
@@ -403,6 +408,10 @@ public:
     // Cheaper for her friends, as the upgrades are.
     std::optional<Upgrade> forge_price(Weapon weapon) const;
     bool forge(Weapon weapon);
+    // The ember rune (flag rune_ember): Marta cuts it once the weapons are at +3, and it is on every weapon at once.
+    bool has_ember() const { return flag("rune_ember"); }
+    std::optional<Upgrade> rune_price() const; // nothing before that, or once he has it
+    bool carve_rune();
     bool hold(Weapon weapon); // takes it along from now on; false if he does not have it
     Weapon held() const { return held_; }
 

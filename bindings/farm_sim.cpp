@@ -144,6 +144,11 @@ Vector2i FarmSim::get_upgrade_price() const {
     return price ? Vector2i(price->ore, price->money) : Vector2i();
 }
 
+Vector2i FarmSim::get_rune_price() const {
+    const auto price = farm_.rune_price();
+    return price ? Vector2i(price->ore, price->money) : Vector2i();
+}
+
 Vector2i FarmSim::get_forge_price(int weapon) const {
     const auto price = valid_weapon(weapon) ? farm_.forge_price(static_cast<bf::Weapon>(weapon)) : std::nullopt;
     return price ? Vector2i(price->ore, price->money) : Vector2i();
@@ -335,6 +340,11 @@ void FarmSim::_bind_methods() {
     BIND(can_repair_well);
     BIND(repair_well, "stars");
     BIND(upgrade_weapon);
+    BIND(carve_rune);
+    BIND(get_rune_price);
+    BIND(get_upgrade_gain);
+    BIND(has_ember);
+    BIND(learn_button, "what");
     BIND(has_weapon, "weapon");
     BIND(hold_weapon, "weapon");
     BIND(get_forge_price, "weapon");

@@ -22,6 +22,11 @@ var uses_pad := OS.get_name() == "Android"
 var mouse_aims := false
 var last_pad_frame := -100  ## when a pad button was last pressed or released
 
+const NAMES := {  # on the pad, on the keyboard
+	"attack": ["A", "J or left click"], "dodge": ["B", "Space"], "interact": ["X", "E"], "inventory": ["Y", "Tab"],
+	"skill_1": ["R1", "1 or right click"], "skill_2": ["R2", "2"], "skill_3": ["L1", "3"], "skill_4": ["L2", "4"], "pause": ["Start", "Esc"],
+	"potion": ["D-pad up", "Q"], "tools": ["D-pad", "K, L"], "journal": ["Select", "M"],
+}
 const MOVE_DEADZONE := 0.2
 const TRIGGER_DEADZONE := 0.3
 ## In menus one push of the stick is one step: it counts beyond STICK_PRESS, in the direction of the
@@ -48,12 +53,15 @@ func set_nintendo_labels(on: bool) -> void:
 
 ## What to press for an action, for texts.
 func label(action: String) -> String:
-	const NAMES := {
-		"attack": ["A", "J or left click"], "dodge": ["B", "Space"], "interact": ["X", "E"],
-		"skill_1": ["R1", "1 or right click"], "skill_2": ["R2", "2"], "skill_3": ["L1", "3"], "skill_4": ["L2", "4"], "pause": ["Start", "Esc"],
-		"potion": ["D-pad up", "Q"], "tools": ["D-pad", "K, L"], "journal": ["Select", "M"],
-	}
 	return NAMES[action][0 if uses_pad else 1]
+
+
+## Puts the buttons' names into a text: "open the bag (<inventory>)".
+func fill(text: String) -> String:
+	if "<" in text:
+		for action: String in NAMES:
+			text = text.replace("<%s>" % action, label(action))
+	return text
 
 
 ## The Godot button index of the button printed with `label` ("A", "B", "X" or "Y").

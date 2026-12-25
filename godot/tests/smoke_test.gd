@@ -7,6 +7,7 @@ extends SceneTree
 
 const SETTINGS := "user://smoke_settings.cfg"
 const SAVE := "user://smoke.save"
+const PLAY_LOG := "user://smoke_playtest.log"
 
 var failures := 0
 var main: Node
@@ -50,6 +51,8 @@ func _run() -> void:
 	main = load("res://scenes/main.tscn").instantiate()
 	main.settings.path = SETTINGS
 	main.save.path = SAVE
+	main.play_log.path = PLAY_LOG
+	main.play_log.enabled = true
 	main.save.remove()
 	seed(1)
 	root.add_child(main)
@@ -110,10 +113,14 @@ func _run() -> void:
 	check_raid()
 	await check_hedge()
 	check_supply_crate()
+	check_finding_things()
+	check_closing()
 	check_debug_menu()
 
 	main.save.remove()
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(SETTINGS))
+	check(FileAccess.get_file_as_string(PLAY_LOG).contains("first: the bag"), "the playtest log says when the bag was found")
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(PLAY_LOG))
 	print("smoke test passed" if failures == 0 else "%d check(s) failed" % failures)
 	quit(1 if failures else 0)
 
@@ -1605,6 +1612,97 @@ func check_hedge() -> void:
 	await hold("move_right", 40)
 	check(sim.get_player_position().x > (gate.x + 1) * MapView.TILE, "and Ben walks out through it")
 	check(farm.load_save(saved, map) == "", "back to the save from before")
+	main.go_outside()
+
+
+## The bag's button, the roll, the heavy attack and what the anvil does are said where they are needed.
+func check_finding_things() -> void:
+	var farm: FarmSim = main.farm
+	var map: String = main._map_text("farm")
+	var bag: String = main._controls().label("inventory")
+	check(farm.load_save("bensfarm 16\nwell 1\nxp 100\nflag arrived\nflag met_lunch\nflag well_done\nflag first_descent\nflag skill_point\n"
+			+ "flag told_skill_point\nflag footprints\nflag met_grete\nflag met_marta\nflag met_iwan\nflag asked_down\n"
+			+ "flag winch_parts\nflag soup_done\nflag bet_won\nitem ore 200\nmoney 2000\nend\n", map) == "", "a save with points to spend")
+	main.enter("farm")
+	fast(1)
+	check(main.hud.goal.contains("(%s)" % bag) and not main.hud.goal.contains("<"), "the goal names the bag's button: " + main.hud.goal)
+	check(main.hud.goal_more.contains("+1") and main.hud.goal_more.contains("50%"), "and below it, what he can afford")
+	main.open_menu()
+	check(screen_fits(), "the pause menu fits")
+	line("Bag").pressed.emit()
+	check(main.menu.visible and main.trade.bag_title() == main.menu._title.text, "the pause menu opens the bag")
+	main.menu.close()
+	main.open_controls()
+	check(screen_fits() and main.menu._title.text.contains("Roll:") and not main.menu._title.text.contains("<"), "the controls fit on a page")
+	main.menu.close()
+
+	main._open_anvil()
+	check(line("Scythe +1").text.contains("+50% damage"), "the anvil says what a level does")
+	check(line("Ember rune").disabled, "the rune needs better weapons")
+	for i in 3:
+		line("Scythe +").pressed.emit()
+	check(line("Scythe +4").text.contains("+30% damage"), "there are levels after the third")
+	line("ember rune").pressed.emit()
+	check(farm.has_ember() and screen_fits(), "Marta cuts the rune")
+	main.menu.close()
+	main.open_bag()
+	check(main.menu._title.text.contains("ember rune"), "the bag shows it")
+	main.menu.close()
+
+	main.descend(0, 6)
+	fast(200)
+	var roll: String = main._controls().label("dodge")
+	check(main.hud.prompt.begins_with(roll + ": roll"), "the first fight shows how to roll: " + main.hud.prompt)
+	Input.action_press("move_down")
+	press("dodge")
+	Input.action_release("move_down")
+	fast(30)
+	check(farm.has_flag("knows_roll") and main.hud.prompt.begins_with("Hold"), "then the heavy attack: " + main.hud.prompt)
+	for i in 5:  # a blow may interrupt it
+		Input.action_press("attack")
+		fast(70)
+		Input.action_release("attack")
+		fast(20)
+	check(farm.has_flag("knows_heavy") and not main.hud.prompt.begins_with("Hold"), "and then no more")
+
+
+## Closing the game in the middle of a day keeps the day.
+func check_closing() -> void:
+	var farm: FarmSim = main.farm
+	var map: String = main._map_text("farm")
+	var kept := FarmSim.new()
+	check(farm.load_save("bensfarm 16\nwell 1\nminute 700\nflag arrived\nflag met_lunch\nflag well_done\nmoney 77\nitem carrot 5\nend\n",
+			map) == "", "a save from the middle of a day")
+	main.enter("farm")
+	farm.sell(FarmSim.CARROT, 1)
+	var money := farm.get_money()
+	main.notification(Node.NOTIFICATION_WM_CLOSE_REQUEST)
+	check(main.save.read(kept, map) and kept.get_money() == money and kept.get_minute() == 700, "closing it saves the day")
+
+	main.sim.stand_below("W")  # what a conversation changes is kept only once it is over
+	main.tell("first_descent")
+	check(main.talk.visible and main.save_now(), "closing it while somebody talks")
+	check(main.save.read(kept, map) and not kept.has_flag("first_descent"), "saves what was before")
+	talk_through([])
+	check(main.save_now() and main.save.read(kept, map) and kept.has_flag("first_descent"), "and afterwards what is now")
+
+	var carrots := farm.get_count(FarmSim.CARROT)
+	main.descend(0, 6)
+	fast(30)
+	check(farm.get_count(FarmSim.CARROT) < carrots, "he takes food down")
+	main.notification(Node.NOTIFICATION_APPLICATION_PAUSED)
+	check(main.menu.visible and main.menu._title.text.contains("will not have happened"), "the menu says what happens to the run")
+	check(main.save.read(kept, map) and kept.get_count(FarmSim.CARROT) == carrots and kept.get_minute() == 700,
+			"in a run, the day from before it is kept")
+	main.menu.close()
+	for i in 60 * 120:
+		fast(1)
+		if not main._defeat.is_empty():
+			break
+	check(main.save_now() and main.save.read(kept, map) and kept.get_minute() >= FarmSim.EVENING, "a defeat cannot be undone by closing it")
+	main.go_to_sleep()
+	while main.talk.visible:
+		talk_through([])
 	main.go_outside()
 
 

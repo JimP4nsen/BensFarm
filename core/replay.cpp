@@ -15,7 +15,7 @@ std::string format_replay(const Replay &replay) {
         << static_cast<int>(s.slots[2]) << ' ' << static_cast<int>(s.skill_variant);
     for (std::size_t i = 1; i < kActiveCount; ++i) out << ' ' << static_cast<int>(s.variants[i]);
     out << ' ' << s.special << ' ' << s.mastery << ' ' << s.food[3] << ' ' << s.crate_potion << ' ' << s.raid << ' '
-        << static_cast<int>(s.dungeon) << ' ' << s.second << '\n';
+        << static_cast<int>(s.dungeon) << ' ' << s.second << ' ' << s.ember << '\n';
     std::istringstream map(replay.map);
     for (std::string row; std::getline(map, row);) {
         if (!row.empty() && row.back() == '\r') row.pop_back();
@@ -86,6 +86,7 @@ std::string parse_replay(std::string_view text, Replay &out) {
             if (words >> dungeon && (dungeon < 0 || dungeon >= kDungeonCount)) return problem + "unknown dungeon";
             s.dungeon = static_cast<Dungeon>(dungeon);
             words >> s.second; // recorded before the second specials: the first
+            words >> s.ember;  // recorded before the ember rune: without
             s.held = static_cast<Weapon>(held);
             s.skill = static_cast<Skill>(skill);
             words.clear();

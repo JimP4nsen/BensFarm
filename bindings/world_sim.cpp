@@ -31,7 +31,8 @@ float share(int part, int whole) {
 String WorldSim::load_map(const String &text, int64_t seed) { return load(text, seed, {}); }
 
 String WorldSim::load_training(const String &text, int64_t seed, int level, int held, int skill, int practice, int oil,
-                               const PackedInt32Array &slots, const PackedInt32Array &variants, bool special, bool second) {
+                               const PackedInt32Array &slots, const PackedInt32Array &variants, bool special, bool second,
+                               bool ember) {
     bf::Setup setup;
     setup.weapon = level;
     setup.held = static_cast<bf::Weapon>(std::clamp(held, 0, bf::kWeaponCount - 1));
@@ -48,6 +49,7 @@ String WorldSim::load_training(const String &text, int64_t seed, int level, int 
     for (int i = 1; i < bf::kActiveCount; ++i) setup.variants[static_cast<std::size_t>(i)] = variant(i);
     setup.special = special;
     setup.second = second;
+    setup.ember = ember;
     return load(text, seed, setup);
 }
 
@@ -417,9 +419,9 @@ void WorldSim::fill_power() {
 void WorldSim::_bind_methods() {
     BIND(load_map, "text", "seed");
     ClassDB::bind_method(D_METHOD("load_training", "text", "seed", "level", "held", "skill", "practice", "oil", "slots", "variants",
-                                  "special", "second"),
+                                  "special", "second", "ember"),
                          &WorldSim::load_training, DEFVAL(0), DEFVAL(0), DEFVAL(0), DEFVAL(PackedInt32Array()),
-                         DEFVAL(PackedInt32Array()), DEFVAL(true), DEFVAL(false));
+                         DEFVAL(PackedInt32Array()), DEFVAL(true), DEFVAL(false), DEFVAL(false));
     BIND(get_weapon);
     BIND(get_skill);
     BIND(get_active);
@@ -634,6 +636,8 @@ void WorldSim::_bind_methods() {
     BIND_NUMBER(EVENT_HURL, bf::EventType::Hurl);
     BIND_NUMBER(EVENT_DASH, bf::EventType::Dash);
     BIND_NUMBER(EVENT_PIN, bf::EventType::Pin);
+    BIND_NUMBER(EVENT_BURN, bf::EventType::Burn);
+    BIND_NUMBER(HEAVY, bf::kHeavy);
     BIND_NUMBER(EVENT_UPROOT, bf::EventType::Uproot);
     BIND_NUMBER(EVENT_SHOT_IMPACT, bf::EventType::ShotImpact);
     BIND_NUMBER(EVENT_INTERRUPT, bf::EventType::Interrupt);

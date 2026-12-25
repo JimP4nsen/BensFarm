@@ -1103,6 +1103,51 @@ TEST(a_spreading_wound_passes_to_those_close_when_one_falls) {
     CHECK(spud && (spud->bleed == 0 || spud->bleed > kBleedSteps));
 }
 
+TEST(the_last_swing_of_a_combo_sets_them_alight_and_the_fire_jumps_over) {
+    for (int weapon = 0; weapon < kWeaponCount; ++weapon) {
+        Setup setup;
+        setup.held = static_cast<Weapon>(weapon);
+        setup.ember = true;
+        World w;
+        CHECK(w.load_map(hall(':'), 1, setup).empty());
+        w.no_crits();
+        w.stop_waves();
+        const int id = place(w, EnemyKind::Cask, 26);
+        const int behind = place(w, EnemyKind::Turnip, 200);
+        steps(w, kEmergeSteps + 1);
+        const int last = spec(setup.held).combo - 1;
+        for (int i = 0; i < 200 && find(w, id)->burn == 0; ++i) {
+            w.step(press(i % 2 == 0 ? kAttack : 0));
+            if (w.player().swing < last) CHECK_EQ(find(w, id)->burn, 0); // only the last one
+        }
+        CHECK(find(w, id)->burn > 0);
+        CHECK(saw(w, EventType::Burn));
+        CHECK_EQ(find(w, behind)->burn, 0);
+    }
+}
+
+TEST(fire_jumps_to_who_stands_close_burns_out_and_leaves_roots_alone) {
+    Setup setup;
+    setup.ember = true;
+    World w;
+    CHECK(w.load_map(hall(':'), 1, setup).empty());
+    w.no_crits();
+    w.stop_waves();
+    const int a = place(w, EnemyKind::Cask, 26);
+    const int b = place(w, EnemyKind::Cask, 48); // out of the blade's reach, close to the first
+    steps(w, kEmergeSteps + 1);
+    bool jumped = false;
+    int burned = 0;
+    for (int i = 0; i < 600; ++i) {
+        w.step(press(i < 60 && i % 2 == 0 ? kAttack : 0));
+        jumped = jumped || (find(w, b) && find(w, b)->burn > 0);
+        burned += count(w, EventType::Burn, 1);
+    }
+    CHECK(jumped);
+    CHECK(burned > 0);
+    for (const int id : {a, b}) CHECK(!find(w, id) || find(w, id)->burn == 0); // not for ever
+}
+
 TEST(thorns_prick_whoever_strikes_and_bark_halves_the_blow) {
     for (const Variant v : {Variant::None, Variant::A}) {
         World w = move_hall(Active::Thorns, v);

@@ -116,7 +116,7 @@ func _show_line() -> void:
 		finished.emit(farm.take_talk_events())
 		return
 	_speaker = farm.get_speaker()
-	_text.text = farm.get_line()
+	_text.text = get_node("/root/Controls").fill(farm.get_line())
 	_text.modulate = Color("d8cdb8") if _speaker == "" else Color.WHITE
 	_text.visible_characters = 0
 	_letters = 0.0

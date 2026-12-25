@@ -436,6 +436,7 @@ std::uint64_t World::checksum() const {
         add_int(e.reach);
         add_int(e.fire);
         add_int(e.bleed);
+        if (e.burn != 0) add_int(e.burn); // as with the potions: replays from before the ember rune
         if (!e.knot.zero()) {
             add_int(e.knot.x);
             add_int(e.knot.y);

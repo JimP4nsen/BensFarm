@@ -70,6 +70,7 @@ struct Setup {
     bool raid = false;    // a night raid on the field (kRaids by depth), not a room of the cellar
     Dungeon dungeon = Dungeon::Cellar; // whose floors depth and room count
     bool second = false; // a full bar makes the weapon's second special (kSecondSwings)
+    bool ember = false;  // the ember rune is on his weapons (kBurnSteps)
 
     Variant variant(Active move) const { return variants[static_cast<std::size_t>(move)]; }
 
@@ -148,6 +149,7 @@ struct Enemy {
     int bleed = 0;     // steps it still bleeds (Bleed)
     int hold = kRootSteps; // steps the roots hold it, while Rooted
     bool spreads = false; // and passes it on when it falls (Spreading)
+    int burn = 0;      // steps it still burns (the ember rune); the roots' own fire is `fire`
 
     Vec pos() const { return {x, y}; }
 };
@@ -291,6 +293,7 @@ enum class EventType : std::uint8_t {
     Hurl,       // the hammer leaves his hand (value 0), turns round (1), is caught (2); at it
     Dash,       // the dash cut opens; at the place he set off from, value: how far he came in pixels
     Pin,        // the spear pinned somebody to a wall or a post; at them
+    Burn,       // the ember rune: an enemy catches fire (value 0), burns (1), or water puts it out (2); at it
 };
 
 struct Event {
@@ -417,6 +420,8 @@ private:
     void step_sprouts();
     void step_thorns();
     void bleed(Enemy &enemy, int steps, bool spreads);
+    void ignite(Enemy &enemy, int steps);
+    void step_burn(Enemy &enemy);
     Vec ahead(int pixels) const; // a point in front of Ben, up to a wall
     bool in_cloud(const Enemy &enemy) const;
     void start_swing(int index, const Input &input, Vec move);

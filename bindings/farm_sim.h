@@ -106,6 +106,7 @@ public:
     bool can_repair_well() const { return farm_.can_repair_well(); }
     bool repair_well(int stars) { return farm_.repair_well(stars); }
     bool upgrade_weapon() { return farm_.upgrade_weapon(); }
+    bool carve_rune() { return farm_.carve_rune(); }
     // WorldSim.WEAPON_*: which he has (the hammer once Marta lent it), which he takes along.
     bool has_weapon(int weapon) const { return valid_weapon(weapon) && farm_.has(static_cast<bf::Weapon>(weapon)); }
     bool hold_weapon(int weapon) { return valid_weapon(weapon) && farm_.hold(static_cast<bf::Weapon>(weapon)); }
@@ -163,6 +164,9 @@ public:
         return {now, needed};
     }
     Vector2i get_upgrade_price() const; // ore, money; zero at the last level
+    int get_upgrade_gain() const { return bf::level_damage(farm_.weapon() + 1) - bf::level_damage(farm_.weapon()); } // percent
+    Vector2i get_rune_price() const; // the ember rune: ore, money; zero before +3 and once he has it
+    bool has_ember() const { return farm_.has_ember(); }
 
     PackedStringArray load_story(const String &text); // returns what is wrong with it
     // Starts a conversation; false if there is nothing to say now.
@@ -177,6 +181,8 @@ public:
     PackedStringArray take_talk_sounds() { return to_array(talk_.take_sounds()); }
 
     bool has_flag(const String &name) const { return farm_.flag(to_std(name)); }
+    // What Ben has once done himself, so that the game stops showing him the button: flag knows_<what>.
+    void learn_button(const String &what) { farm_.set_flag("knows_" + to_std(what), true); }
     PackedStringArray get_goals() const { return to_array(story_.goals(farm_)); }
     // People by their key in the story, e.g. "marta".
     bool has_news(const String &person) const { return story_.has_news(to_std(person), farm_); }

@@ -49,7 +49,10 @@ If Windows blocks the script: `powershell -ExecutionPolicy Bypass -File build.ps
 ## Controls
 Gamepad buttons go by their printed label. On Android the Nintendo layout of the Retroid is assumed (A on the right).
 The button names on the screen follow what was used last. The training room is in the pause menu.
-The game is saved every morning, in `user://farm.save` (on Windows `%APPDATA%\Godot\app_userdata\Bens Farm`).
+The game is saved every morning and when it is closed or sent to the background, in `user://farm.save` (on Windows
+`%APPDATA%\Godot\app_userdata\Bens Farm`). Closed in the middle of a day, it goes on at home at that time of day; a run or
+a night raid that was going on has not happened. The buttons are also listed in the pause menu under "Controls".
+Debug builds note in `user://playtest.log` what a playtest wants to know (`design/playtest.md`).
 Debug builds: F8 or "Debug" in the pause menu opens the debug menu (moments of the story, floors, fights, days, skills; your own game is put aside and can be brought back). F3 timing, F5 training room, F6 the Rootmother, F7 the Miller, F9 40 enemies.
 
 | | Gamepad | Keyboard | In menus |
@@ -82,7 +85,7 @@ A move grows from the skill below it on its bough and stays locked until that on
 Head south past the field and pond to reclaim the meadow. Aim at a neighboring tree or rock and
 hold A (J or left click) to clear it and collect wood or stone. Press again on meadow grass to prepare
 a new crop plot, then use the normal planting and watering controls. Materials are shown in the bag.
-Cleared land and new plots are saved when Ben sleeps.
+Cleared land and new plots are saved with everything else.
 
 Use the workbench beside the barn with **X** or **E** to select a stone path, wooden fence, wooden gate,
 or removal. Aim at a nearby tile in the southern meadow and press **A**, **J**, or left click to place
@@ -129,6 +132,11 @@ barn takes left and right).
 | Fence | 14, 0, or 150 | press when the plank is over the gap | a second field of 16 plots south of the first |
 | Barn | 12, 6, or 180 | left or right when the call reaches the line | a brew makes two potions |
 | Forge | 4, 14, or 220 | pump the bellows and stay in the band | the anvil by the barn upgrades at home (new weapons are still Marta's) |
+
+**Weapon levels.** At the anvil ore and coins make all of Ben's weapons better, up to +10: the first three levels give 50 %
+damage each, the later ones 30 % and cost more. From +3 on Marta also cuts the **ember rune** (40 ore, 500 coins): the last
+light swing of a combo sets what it hits alight, and the fire jumps to whoever stands close. Water puts it out, and roots
+still burn only from a brazier or pepper oil.
 
 **Seasons.** Spring, summer and autumn last 14 days each and repeat; there is no winter. Carrots, cabbages and
 peppers are sold all year. Each season adds three seeds on their own page at the cart. A season only limits what is

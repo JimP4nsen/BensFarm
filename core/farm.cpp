@@ -20,7 +20,8 @@
 //   flag met_marta             what the story remembers
 //   friend marta 7             points
 //   end
-// The game is saved in the morning only, so there is no time in it.
+//   minute 870                 the time of day: also saved when the game is closed in the middle of a day
+//   descended 1                Ben has been down the well today
 // Version history:
 //   1: M2
 //   2: M3: flag, friend
@@ -37,6 +38,7 @@
 //   13: stamina (before: full)
 //   14: renovations (flags), an egg basket of 12, the second field; a ripe crop counts a day past
 //   15: the crops of the seasons, with their seeds and jars
+//   16: the time of day and whether Ben has been down (before: every save was a morning)
 // When the format changes, raise Farm::kSaveVersion, keep reading the older versions, and keep
 // a save of each version in tests/saves.
 
@@ -521,6 +523,22 @@ bool Farm::forge(Weapon weapon) {
     return true;
 }
 
+std::optional<Upgrade> Farm::rune_price() const {
+    if (weapon_ < kRuneLevel || has_ember()) return {};
+    Upgrade price = kRunePrice;
+    if (friend_level(Person::Marta) >= 2) price.money = price.money * 3 / 4;
+    return price;
+}
+
+bool Farm::carve_rune() {
+    const std::optional<Upgrade> price = rune_price();
+    if (!price || count(Item::Ore) < price->ore || money_ < price->money) return false;
+    add(Item::Ore, -price->ore);
+    money_ -= price->money;
+    set_flag("rune_ember", true);
+    return true;
+}
+
 bool Farm::hold(Weapon weapon) {
     if (!has(weapon)) return false;
     held_ = weapon;
@@ -794,6 +812,7 @@ Setup Farm::pack() {
     for (std::size_t i = 1; i < kActiveCount; ++i) setup.variants[i] = variant(static_cast<Active>(i));
     setup.special = knows_special(held_);
     setup.second = uses_second(held_);
+    setup.ember = has_ember();
     setup.food = {std::min(carry(), count(Item::Carrot)), std::min(carry(), count(Item::Pepper)),
                   std::min(kOilCharges, count(Item::Oil)), std::min(1, count(Item::HealthPotion))};
     add(Item::Carrot, -setup.food[0]);
@@ -971,7 +990,7 @@ std::string shape_farm(const Farm &farm, std::string_view map) {
 
 std::string Farm::save() const {
     std::ostringstream out;
-    out << "bensfarm " << kSaveVersion << "\nday " << day_ << "\nmoney " << money_ << "\nweapon " << weapon_
+    out << "bensfarm " << kSaveVersion << "\nday " << day_ << "\nminute " << minute_ << "\ndescended " << descended_ << "\nmoney " << money_ << "\nweapon " << weapon_
         << "\nheld " << kWeaponKeys[static_cast<std::size_t>(held_)] << "\nwell " << well_ << "\nwater " << water_
         << "\nstamina " << stamina_ << "\ndepth " << depth_ << "\nxp " << xp_ << '\n';
     for (std::size_t i = 0; i < kWeaponCount; ++i) {
@@ -1029,6 +1048,10 @@ std::string Farm::load(std::string_view text, const TileMap &map) {
             if (version > kSaveVersion) return "saved by a newer version of the game";
         } else if (first == "day") {
             read(farm.day_, 1, kMaxNumber);
+        } else if (first == "minute") { // before version 16 the game was saved in the morning only
+            read(farm.minute_, kMorning, kMidnight);
+        } else if (first == "descended") {
+            words >> farm.descended_;
         } else if (first == "money") {
             read(farm.money_, 0, kMaxNumber);
         } else if (first == "weapon") {

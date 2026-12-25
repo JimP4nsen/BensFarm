@@ -666,8 +666,21 @@ Start with Ben's skill tree and second weapon. Use the same enemies and seed to 
 - [ ] Owner checks the second specials: does each change how a room is fought (the arc against turnips, the throw against
       onions, the dash against spuds, the skewer in a room with posts)? Should the skewer be safe while he runs? Are
       6000 mastery (about seven runs) too many? Sounds are borrowed.
-- [ ] Extend upgrades to +10. Try one rune that changes the third swing before adding both slots and four loot
-      rarities. Keep or swap should be a quick decision on a handheld. Check damage in whole hits after each change.
+- [x] Upgrades to +10: +50 % each up to +3, then +30 % (`level_damage`), each still saves some weapon a hit on the strongest
+      floors. +4 to +10 cost 480 ore and 5650 coins, for the time after about week two, when everything else is bought. One
+      rune, for all weapons: **Ember** (`kBurnSteps`, flag `rune_ember`, from +3 on, 40 ore and 500 coins): the last light
+      swing of a combo sets them alight, and the fire jumps over. For the bot it changes little:
+      floor 3 at +3 clears 2.8 of 3 rooms with and without it.
+- [ ] Owner plays with the ember rune: does it make him finish combos and herd them together? Are the prices right?
+- [ ] Only then: a second rune, both slots and four loot rarities. Keep or swap should be a quick decision on a handheld.
+
+**Finding what is there (2026-12-25).** A save from the Retroid (day 39) had four unspent skill points, a scythe at +0 and
+90 ore. The bag's button is now named wherever the bag is (`<inventory>` in the story, `Controls.fill`), the bag and a page of
+controls are in the pause menu, the roll and the heavy attack are shown in a fight until used once (`LESSONS`, flags
+`knows_*`), the anvil says how much damage a level gives, and what Ben can afford stands below the goal.
+Save version 16 has the time of day: the game is also saved when it is closed (`save_now` in `main.gd`).
+- [ ] Watch somebody play for half an hour without help: `design/playtest.md`.
+- [ ] Retroid: close the game from the recent apps in the middle of a day, and in a run, and start it again.
 
 ### M6: Farm complete
 - [x] Open the meadow south of the original farm. Chop trees and break rocks for wood and stone.

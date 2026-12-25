@@ -164,13 +164,11 @@ func restore() -> void:
 func change(on: Array, off: Array = [], values: Dictionary = {}) -> bool:
 	if not _put_aside():
 		return false
-	var minute: int = main.farm.get_minute()
+	values = values.merged({"descended": 0})  # the way down is open again
 	var problem: String = main.farm.load_save(edited(main.farm.get_save(), on + [FLAG], off, values), main._map_text(main.FARM))
 	if problem != "":
 		push_error("debug menu: " + problem)
 		return false
-	while main.farm.get_minute() < minute and not main.farm.step():
-		pass  # a loaded game begins in the morning
 	return true
 
 

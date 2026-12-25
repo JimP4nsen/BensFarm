@@ -46,15 +46,16 @@ const PROJECT_NAMES := ["Roof", "Fence", "Barn", "Forge"]  # by FarmSim.PROJECT_
 const PROJECT_GAINS := ["meals at the stove, a bigger egg basket", "a second field", "two potions a brew", "upgrades at home"]
 const MEAL_NAMES := ["omelette", "vegetable stew", "baked apples", "pea soup", "tomatoes and egg", "leek soup", "roast pumpkin"]
 const HOME_NODES := {"K": "house_stove", "Q": "house_table", "a": "house_books"}
+const MORNING := 6 * 60
 const DEAD_STEPS := 70  # until the question what to do next
 const ROOT_HINT := "A root cut cold grows back. Let it lash through a brazier, then cut it while it burns"
 ## By WorldSim.ENEMY_*: what finished Ben, and how to do better. Shown after a defeat.
 const CLUES := [
-	"A turnip's leap. It crouches first: roll sideways then",
-	"A rolling cask. Roll aside and let it hit the wall",
+	"A turnip's leap. It crouches first: roll sideways then (<dodge>)",
+	"A rolling cask. Roll aside (<dodge>) and let it hit the wall",
 	"An onion's seeds. A swing bats them back",
 	"A puffball's burst. When it swells, get out or hit it hard",
-	"A spud. Its lid stops light swings: go behind it, or heavy",
+	"A spud. Its lid stops light swings: go behind it, or hold <attack> for a heavy one",
 	"A root. When the red line stops following him, step out of it",
 	"The Rootmother's shove. Keep away from her basket",
 	"A snag. Only its roots can be cut",
@@ -62,6 +63,11 @@ const CLUES := [
 	"The grindstone. Step out of its band before it rolls, or stand behind a frame of the mill",
 	"A water snail's jet. Stand on dry floor and pull it out of the water with the rope",
 ]
+## Buttons the game shows in a fight until Ben has used them once (flag knows_<what>), one after the other.
+const LESSONS := {
+	"roll": "<dodge>: roll out of the way. Nothing can hit him as he dives",
+	"heavy": "Hold <attack> a moment, then let go: a heavy attack",
+}
 const KIND := ["turnip", "cask", "onion", "puffball", "spud", "root in the floor", "the Rootmother", "snag", "the Miller",
 	"grindstone", "water snail"]
 const KINDS := ["turnips", "casks", "onions", "puffballs", "spuds", "roots in the floor", "Rootmothers", "snags", "Millers",
@@ -143,6 +149,7 @@ var skill_tree := SkillTree.new()
 var winch := WinchGame.new()
 var renovation := RenovationGame.new()
 var debug_menu := DebugMenu.new()
+var play_log := PlayLog.new()
 var trade := Trade.new(farm, sfx)
 var talk := TalkBox.new()
 var tells_story := true  ## switched off by tools that only want to see the fight
@@ -189,6 +196,8 @@ var _sleep_after_training := false  # he practises after a defeat: leaving the t
 var _defeat := []          # lines of what happened, shown while he lies there
 var _clink_in := 0         # physics steps to the next spoon on the farm
 var _collapse := 0         # physics steps since Ben collapsed from exhaustion; 0 while he is on his feet
+var _before_talk := ""     # the save from before the conversation that runs now: it is told again after loading
+var _before_run := ""      # the save from before he went down or rang the bell, until what he brings back is settled
 var _told_tired := false   # today: the warning that his stamina runs low
 
 
@@ -256,7 +265,11 @@ func _ready() -> void:
 	layer.add_child(_overlay)
 	if not save.read(farm, _map_text(FARM)):
 		farm.start(_map_text(FARM))
+	play_log.write(farm, "the game starts")
+	var minute := farm.get_minute()
 	_wake_up()
+	if minute > MORNING:  # closed in the middle of the day
+		hud.say("Day %d, %d:%02d" % [farm.get_day(), minute / 60, minute % 60])
 	if OS.get_name() == "Android":
 		# Draw the hit-flash shader once behind the map during startup. Compiling it when the
 		# first enemy appears stalls the opening wave on the Retroid.
@@ -325,6 +338,7 @@ func is_peaceful() -> bool:
 func enter(map_name: String, game_seed := -1) -> void:
 	if game_seed < 0:
 		game_seed = randi()
+	_before_run = ""
 	var text := _map_text(map_name)
 	if map_name == FARM:
 		text = farm.shape_map(text)  # the hedge and its gate
@@ -339,14 +353,19 @@ func enter(map_name: String, game_seed := -1) -> void:
 		problem = sim.load_training(text, game_seed, farm.get_weapon(), _training_weapon, _training_skill,
 				_practice if map_name == TRAINING else 0,
 				3 if map_name == BOSS and farm.get_count(FarmSim.OIL) > 0 else 0, _training_slots, _training_variants, true,
-				_training_second)
+				_training_second, farm.has_ember())
 	_build(map_name, problem)
 
 
 ## Down the well, into the first room of a floor of the cellar. Depth 0 is the first floor.
 func descend(depth := 0, game_seed := -1, mill := false) -> void:
 	var map_name := farm.get_first_map(depth, mill)
-	_build(map_name, farm.begin_run(sim, _map_text(map_name), randi() if game_seed < 0 else game_seed, depth, mill))
+	var before := farm.get_save()
+	var problem := farm.begin_run(sim, _map_text(map_name), randi() if game_seed < 0 else game_seed, depth, mill)
+	if problem == "":
+		_before_run = before
+		play_log.write(farm, "goes down: %s" % _floor_name(depth, mill))
+	_build(map_name, problem)
 	_pack_food()
 	hud.say(_floor_name(depth, mill))
 	Music.play(_song_here(), area, CLIMB_FADE)
@@ -364,7 +383,12 @@ func _pack_food() -> void:
 ## Ben rings the bell by the field, and what sleeps under it comes up. Once a day, from dusk on.
 func start_raid(game_seed := -1) -> void:
 	_own_skills()
-	_build(RAID, farm.begin_raid(sim, _map_text(RAID), randi() if game_seed < 0 else game_seed))
+	var before := farm.get_save()
+	var problem := farm.begin_raid(sim, _map_text(RAID), randi() if game_seed < 0 else game_seed)
+	if problem == "":
+		_before_run = before
+		play_log.write(farm, "rings the bell")
+	_build(RAID, problem)
 	_pack_food()
 	sfx.play("clonk", 0.0)
 	hud.say("They are coming for the field")
@@ -375,6 +399,8 @@ func _end_raid(won: bool) -> int:
 	var level := farm.get_level()
 	var knew := _specials()
 	var coins := farm.end_raid(sim, won)
+	_before_run = ""
+	play_log.write(farm, "the raid is %s" % ("won" if won else "lost"))
 	if won:
 		enter(FARM)
 		sim.stand_below(BELL)
@@ -436,6 +462,7 @@ func climb_up() -> void:
 	var level := farm.get_level()
 	var knew := _specials()
 	farm.end_run(sim, false)
+	play_log.write(farm, "comes home")
 	enter(FARM)
 	Music.play(_song_here(), area, CLIMB_FADE)
 	var now := farm.get_mill_depth() if mill else farm.get_depth()
@@ -448,7 +475,7 @@ func climb_up() -> void:
 ## After a run: a level of experience gained is a skill point.
 func _say_level(before: int) -> void:
 	if farm.get_level() > before:
-		hud.say_after("Level %d! A skill point: choose it in the bag" % (farm.get_level() + 1))
+		hud.say_after("Level %d! A skill point: open the bag (%s)" % [farm.get_level() + 1, _controls().label("inventory")])
 		sfx.play("upgrade", 0.0)
 
 
@@ -456,7 +483,8 @@ func _say_level(before: int) -> void:
 func _say_special(knew: int) -> void:
 	var weapon := farm.get_held_weapon()
 	if _specials() > knew:
-		hud.say_after("The %s's %s! See the bag" % [Trade.WEAPONS[weapon].to_lower(), Trade.special_of(weapon, _specials() == 2)[0]])
+		hud.say_after("The %s's %s! See the bag (%s)" % [Trade.WEAPONS[weapon].to_lower(),
+				Trade.special_of(weapon, _specials() == 2)[0], _controls().label("inventory")])
 		sfx.play("upgrade", 0.0)
 
 
@@ -485,6 +513,7 @@ func leave_training() -> void:
 
 func go_to_sleep() -> void:
 	farm.sleep()
+	play_log.state(farm)
 	var saved := save.write(farm.get_save())  # before the morning's story, which is told again after loading
 	sfx.play("morning", 0.0)
 	hud.say("Day %d" % farm.get_day() if saved else "The game could not be saved!")
@@ -511,7 +540,10 @@ func start_over() -> void:
 
 ## Tells a node of the story, if it has something to say now. `after` runs in any case.
 func tell(node: String, after := Callable()) -> void:
+	if _before_talk == "":
+		_before_talk = farm.get_save()
 	if not tells_story or not farm.talk(node):
+		_before_talk = ""
 		_show_story()
 		if after.is_valid():
 			after.call()
@@ -521,6 +553,7 @@ func tell(node: String, after := Callable()) -> void:
 
 
 func _end_talk(events: PackedStringArray) -> void:
+	_before_talk = ""
 	_mute_held()
 	_show_story()
 	for event in events:
@@ -600,6 +633,7 @@ func _open_anvil(at_home := false) -> void:
 
 
 func open_skills() -> void:
+	play_log.once(farm, "the skill tree")
 	skill_tree.open()
 
 
@@ -931,7 +965,8 @@ func _show_slots(controls: Node) -> void:
 	hud.slots = []
 	if is_peaceful():
 		var goals := farm.get_goals()
-		hud.goal = goals[0] if goals else trade.goal()
+		hud.goal = _controls().fill(goals[0]) if goals else trade.goal()
+		hud.goal_more = trade.affordable() if goals else ""
 	if area == FARM:
 		var tools := Items.tools(farm, _in_hand)
 		hud.slot = tools.find(_in_hand)
@@ -1168,6 +1203,7 @@ func _fill_can() -> void:
 
 func _repair_well(stars: int) -> void:
 	var before := farm.get_money()
+	_before_talk = farm.get_save()  # the note in the bowl belongs to the repair
 	if farm.repair_well(stars):
 		_map.show_well(true)
 		hud.say("The well works again  -%d" % (before - farm.get_money()))
@@ -1196,7 +1232,7 @@ func _offer(controls: Node) -> void:
 				_end_raid(false)
 				_defeat = ["They grow bored and sink back into the ground", "The crops are untouched, but there is no reward"]
 				if kind >= 0:
-					_defeat.append(CLUES[kind])
+					_defeat.append(_controls().fill(CLUES[kind]))
 			hud.note = _defeat
 			hud.prompt = "%s: crawl into bed" % controls.label("attack")
 			if _pressed("attack"):
@@ -1218,6 +1254,7 @@ func _offer(controls: Node) -> void:
 		return
 	var offer := _offer_peaceful() if is_peaceful() else _offer_cellar()
 	if offer.is_empty():
+		hud.prompt = _lesson()
 		return
 	if offer.size() == 1:  # only words
 		hud.prompt = offer[0]
@@ -1228,6 +1265,22 @@ func _offer(controls: Node) -> void:
 		offer[1].call()
 
 
+## What to press, while there is somebody to fight.
+func _lesson() -> String:
+	if is_peaceful() or sim.get_enemies().is_empty():
+		return ""
+	for what: String in LESSONS:
+		if not farm.has_flag("knows_" + what):
+			return _controls().fill(LESSONS[what])
+	return ""
+
+
+func _learn(what: String) -> void:
+	if not is_peaceful() and not farm.has_flag("knows_" + what):
+		farm.learn_button(what)
+		play_log.write(farm, "learned: " + what)
+
+
 ## After a defeat in the cellar: what he kept, what finished him, and a chance to practise against it.
 func _offer_defeat(controls: Node) -> void:
 	var kind := sim.get_last_hurt_by()
@@ -1236,6 +1289,8 @@ func _offer_defeat(controls: Node) -> void:
 		var level := farm.get_level()
 		var knew := _specials()
 		farm.end_run(sim, true)  # what he keeps is settled now, whatever he does next
+		_before_run = ""
+		play_log.write(farm, "falls to: %s" % (KIND[kind] if kind >= 0 else "?"))
 		_say_level(level)
 		_say_special(knew)
 	hud.note = _defeat
@@ -1267,7 +1322,7 @@ func _defeat_lines(kind: int) -> Array:
 	elif sim.get_miller().y > 0:
 		lines.append_array(_miller_lines())
 	elif kind >= 0:
-		lines.append(CLUES[kind])
+		lines.append(_controls().fill(CLUES[kind]))
 		if kind == WorldSim.ENEMY_ROOT:
 			lines.append(ROOT_HINT)
 	return lines
@@ -1685,6 +1740,8 @@ func _react() -> void:
 				else:
 					sfx.play("swing_heavy" if value >= 2 else "swing")
 			WorldSim.EVENT_IMPACT:
+				if value == WorldSim.HEAVY:
+					_learn("heavy")
 				if sim.get_weapon() == WorldSim.WEAPON_HAMMER and value < WorldSim.CUT:  # the scythe makes its noise when it hits
 					var heavy := value == 3
 					sfx.play("smash")
@@ -1767,6 +1824,7 @@ func _react() -> void:
 				hud.say("Ben is down")
 				_jolt(10.0, 350, 1.0)
 			WorldSim.EVENT_DODGE:
+				_learn("roll")
 				sfx.play("dodge")
 				_fight_fx.burst(at - FightFx.HEIGHT, DUST, 6, 50.0, 3.0)
 			WorldSim.EVENT_SPECIAL_READY:  # letting go now makes the special
@@ -1883,6 +1941,16 @@ func _react() -> void:
 				_fight_fx.spray(at, sim.get_player_direction().angle(), BLOOD, 8, 120.0, 0.6, 2.0)
 			WorldSim.EVENT_BLEED:  # and bleeds: the Hit with it shows the number
 				_fight_fx.burst(at, BLOOD, 3, 40.0, 2.0)
+			WorldSim.EVENT_BURN when value == 0:  # the ember rune: it catches fire
+				sfx.play("ignite")
+				_fight_fx.burst(at + FightFx.HEIGHT, EMBERS, 16, 80.0, 2.0)
+				_lights.flash(at + FightFx.HEIGHT, EMBERS, 0.7, 20)
+			WorldSim.EVENT_BURN when value == 1:  # the Hit with it shows the number
+				_fight_fx.burst(at + FightFx.HEIGHT, EMBERS, 8, 45.0, 2.0)
+				_lights.flash(at + FightFx.HEIGHT, EMBERS, 0.5, 24)
+			WorldSim.EVENT_BURN:  # the water puts it out
+				sfx.play("sizzle")
+				_fight_fx.burst(at + FightFx.HEIGHT, MillView.FOAM, 10, 50.0, 2.0)
 			WorldSim.EVENT_THORNS when value == 1:  # they prick somebody
 				sfx.play("snip")
 				_fight_fx.burst(at, THORNS, 8, 110.0, 2.0)
@@ -2089,16 +2157,45 @@ func open_menu() -> void:
 		items.append(["Back to the training", enter.bind(TRAINING), true])
 		items.append(["Back to the farm", leave_training, true])
 	elif is_peaceful():
+		items.append(["Bag", open_bag, true])
 		items.append(["Journal", open_journal, true])
 		if area == FARM:
 			items.append(["Training room", train, true])
+	items.append(["Controls", open_controls, true])
 	items.append(["Settings", open_settings, true])
 	if is_peaceful():
 		items.append(["Start a new game", _ask_start_over, true])
 	if OS.is_debug_build():
 		items.append(["Debug", debug_menu.open, true])
-	items.append(["Quit", func() -> void: get_tree().quit(), true])
-	menu.open(items, "" if area == TRAINING or area in ARENAS else "Saved every morning")
+	items.append(["Quit", _quit, true])
+	menu.open(items, "Quit now, and this fight will not have happened" if _before_run != ""
+			else "" if area == TRAINING or area in ARENAS else "Saved every morning and when you quit")
+
+
+func _quit() -> void:
+	save_now()
+	get_tree().quit()
+
+
+## Saves in the middle of a day. What cannot be cut in two, a run or a conversation, is saved as it was before.
+func save_now() -> bool:
+	return save.write(_before_talk if _before_talk != "" else _before_run if _before_run != "" else farm.get_save())
+
+
+func open_bag() -> void:
+	play_log.once(farm, "the bag")
+	menu.open(trade.bag(open_skills), trade.bag_title)
+
+
+## What the buttons do, on the device he uses now.
+func open_controls() -> void:
+	var lines := PackedStringArray(["Controls", ""])
+	for row: Array in [["Work, attack", "<attack>"], ["Heavy attack", "hold <attack>, then let go"], ["Roll", "<dodge>"],
+			["Talk, open, use", "<interact>"], ["Bag: weapons and skills", "<inventory>"], ["Rope", "<skill_1>"],
+			["Learned moves", "<skill_2>, <skill_3>, <skill_4>"], ["Choose seeds or food", "<tools>"],
+			["Eat in a fight", "<potion>"], ["Journal", "<journal>"], ["Menu", "<pause>"]]:
+		lines.append(_controls().fill("%s:  %s" % row))
+	menu.open([["Back", open_menu, true]], "\n".join(lines), 190, false, true)
 
 
 ## The switches, in a list of their own so that the pause menu fits on the screen.
@@ -2110,7 +2207,7 @@ func open_settings() -> void:
 
 
 func open_journal() -> void:
-	menu.open([["Close", func() -> void: pass, true], ["People", _open_people, true]], People.goals(farm), 190, false, true)
+	menu.open([["Close", func() -> void: pass, true], ["People", _open_people, true]], _controls().fill(People.goals(farm)), 190, false, true)
 
 
 func _open_people() -> void:
@@ -2157,7 +2254,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		open_journal()
 	elif event.is_action_pressed("inventory") and is_peaceful():
 		get_viewport().set_input_as_handled()
-		menu.open(trade.bag(open_skills), trade.bag_title)
+		open_bag()
 	elif OS.is_debug_build() and event is InputEventKey and event.pressed and not event.echo:
 		match event.keycode:
 			KEY_F3:
@@ -2179,8 +2276,12 @@ func _notification(what: int) -> void:
 		# The pad's B button can also send Android's back request, and B is the roll.
 		if Engine.get_process_frames() - _controls().last_pad_frame > 10:
 			open_menu()
-	elif what == NOTIFICATION_APPLICATION_PAUSED:
-		open_menu()
+	elif what == NOTIFICATION_APPLICATION_PAUSED:  # Android may end the game without another word
+		if _map:
+			save_now()
+			open_menu()
+	elif what == NOTIFICATION_WM_CLOSE_REQUEST and _map:
+		save_now()
 
 
 # --- Debugging (see also DebugMenu) -----------------------------------------------------

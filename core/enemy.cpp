@@ -133,6 +133,10 @@ void World::step_enemy(Enemy &e) {
             if (e.health <= 0) return;
         }
     }
+    if (e.burn > 0) {
+        step_burn(e);
+        if (e.health <= 0) return;
+    }
     if (s.anchored) {
         e.knock = {};
         e.flung = 0;
@@ -255,6 +259,32 @@ void World::bleed(Enemy &e, int steps, bool spreads) {
     e.bleed = std::max(e.bleed, steps);
     e.spreads = e.spreads || spreads;
     event(EventType::Bleed, e.pos());
+}
+
+// --- Fire (the ember rune) -----------------------------------------------------------
+
+void World::ignite(Enemy &e, int steps) {
+    if (spec(e.kind).anchored || e.health <= 0 || e.state == EnemyState::Emerge || in_water(e.pos())) return;
+    if (e.burn == 0) event(EventType::Burn, e.pos());
+    e.burn = std::max(e.burn, steps);
+}
+
+void World::step_burn(Enemy &e) {
+    if (in_water(e.pos())) {
+        e.burn = 0;
+        event(EventType::Burn, e.pos(), 2);
+        return;
+    }
+    if (--e.burn % kBurnEvery != 0) return;
+    // Before it hurts: also what falls now passes it on. The time that is left shrinks, so it burns out in the end.
+    for (Enemy &other : enemies_) {
+        if (other.id == e.id || other.burn > 0 || e.burn == 0) continue;
+        if (length(other.pos() - e.pos()) <= px(kBurnReach + spec(e.kind).radius + spec(other.kind).radius)) ignite(other, e.burn);
+    }
+    event(EventType::Burn, e.pos(), 1);
+    const Vec knock = e.knock; // fire does not stop what is flying
+    hit_enemy(e, strength(kBurnDamage), 0, {});
+    e.knock = knock;
 }
 
 void World::step_sprouts() {
